@@ -10,6 +10,7 @@ use exface\Core\Interfaces\Tasks\TaskInterface;
 use exface\Core\Interfaces\DataSources\DataTransactionInterface;
 use exface\Core\Interfaces\Tasks\ResultInterface;
 use exface\Core\Factories\ResultFactory;
+use exface\Core\Factories\ConditionGroupFactory;
 use exface\Core\Interfaces\WidgetInterface;
 use exface\Core\Interfaces\Widgets\iUseInputWidget;
 use exface\Core\Exceptions\Actions\ActionRuntimeError;
@@ -44,6 +45,26 @@ class ReadData extends AbstractAction implements iReadData
     
     private ?UxonObject $customColumnsUxon = null;
     private ?UxonObject $customSortersUxon = null;
+    private ?UxonObject $filtersUxon = null;
+
+    /**
+     * Adds fixed conditions to every read, independently of filters supplied by the caller.
+     * 
+     * Use these conditions to restrict which rows the action can read. User-supplied
+     * filters can narrow the results further but cannot override these conditions.
+     * 
+     * @uxon-property filters
+     * @uxon-type \exface\Core\CommonLogic\Model\ConditionGroup
+     * @uxon-template {"operator": "AND", "conditions": [{"expression": "", "comparator": "==", "value": ""}]}
+     * 
+     * @param UxonObject $filters
+     * @return ReadData
+     */
+    protected function setFilters(UxonObject $filters) : ReadData
+    {
+        $this->filtersUxon = $filters;
+        return $this;
+    }
 
     /**
      * @inheritDoc
@@ -96,13 +117,31 @@ class ReadData extends AbstractAction implements iReadData
         if ($dataWidget !== null && ($dataWidget instanceof iSupportLazyLoading) && $this === $dataWidget->getLazyLoadingAction()) {
             $data_sheet = $dataWidget->prepareDataSheetToRead($data_sheet);
         }
-        
+
         if ($data_sheet->getColumns()->isEmpty(false)) {
             throw new ActionRuntimeError($this, 'Cannot read data for ' . $data_sheet->getMetaObject() . ' - no columns to read specified!');
         }
         
         // Read from the data source
-        $affected_rows = $data_sheet->dataRead();
+        if ($this->filtersUxon === null) {
+            $affected_rows = $data_sheet->dataRead();
+        } else {
+            $requestFilters = $data_sheet->getFilters();
+            $filters = ConditionGroupFactory::createAND($data_sheet->getMetaObject());
+            $filters->addNestedGroup($requestFilters);
+            $filters->addNestedGroup(ConditionGroupFactory::createFromUxon(
+                $this->getWorkbench(),
+                $this->filtersUxon,
+                $data_sheet->getMetaObject()
+            ));
+            $data_sheet->setFilters($filters);
+            try {
+                $affected_rows = $data_sheet->dataRead();
+            } finally {
+                // Fixed filters should not be stored in the user's window context.
+                $data_sheet->setFilters($requestFilters);
+            }
+        }
         
         // Replace the filter conditions in the current window context by the ones in this data sheet
         // It is important to do it after the data had been read, because otherwise the newly set
