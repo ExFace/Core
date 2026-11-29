@@ -1,0 +1,201 @@
+.slick-carousel[tabindex]:focus {
+    outline: var(--exf-gallery-focus-outline, 2px solid currentColor);
+    outline-offset: var(--exf-gallery-focus-offset, -2px);
+    box-shadow: var(--exf-gallery-focus-shadow, none);
+}
+
+.exf-gallery-editor-popover::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: -6px;
+    left: calc(var(--exf-gallery-editor-anchor) - 6px);
+    width: 10px;
+    height: 10px;
+    border: solid #aaa;
+    border-width: 1px 0 0 1px;
+    background: inherit;
+    transform: rotate(45deg);
+    pointer-events: none;
+}
+
+.exf-gallery-editor-popover.exf-gallery-editor-above::before {
+    top: auto;
+    bottom: -6px;
+    transform: rotate(225deg);
+}
+
+/* Slick moves the track; focusing an offscreen control must not also scroll the viewport. */
+.slick-carousel > .slick-list {
+    overflow: clip;
+}
+
+.slick-carousel,
+.slick-carousel > .slick-list {
+    container-type: inline-size;
+}
+
+.slick-carousel .imagecarousel-file {
+    max-width: 100cqw;
+}
+
+.slick-carousel .slick-slide.imagecarousel-item.selected {
+    outline: 5px solid var(--exf-gallery-selection-color, Highlight);
+    outline-offset: -5px;
+}
+
+.slick-carousel > input[type="file"][hidden],
+.exf-gallery-drop[hidden],
+.exf-gallery-upload-status[hidden] {
+    display: none;
+}
+
+.exf-gallery-drop {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    border: 2px dashed #176092;
+    background: rgba(235, 248, 255, .92);
+    color: #173a53;
+    font-weight: bold;
+    pointer-events: none;
+}
+
+.slick-carousel .imagecarousel-pending {
+    position: relative;
+    height: 100%;
+}
+
+.slick-carousel .slick-slide:has(> .exf-gallery-thumbnail),
+.slick-carousel .exf-gallery-upload-status .imagecarousel-pending {
+    align-content: center;
+}
+
+.slick-carousel .slick-slide > img.exf-gallery-thumbnail,
+.slick-carousel .exf-gallery-upload-status img.exf-gallery-thumbnail {
+    height: var(--exf-gallery-thumbnail-height);
+    width: auto;
+    max-width: min(100cqw, calc(var(--exf-gallery-thumbnail-height) * (var(--exf-gallery-thumbnail-ratio))));
+    object-fit: contain;
+}
+
+.slick-carousel .exf-gallery-new {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem;
+    padding: 0 .25rem 0 .5rem;
+    background: rgba(235, 248, 255, .8);
+    color: #173a53;
+    font-size: .75rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.slick-carousel .exf-gallery-pending-actions {
+    display: flex;
+    flex: none;
+}
+
+.slick-carousel .imagecarousel-pending .exf-gallery-pending-actions > button {
+    position: static;
+    flex: none;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 1;
+    cursor: pointer;
+    font-size: 1rem;
+    pointer-events: auto;
+}
+
+.slick-carousel .imagecarousel-pending .exf-gallery-pending-actions > button:hover,
+.slick-carousel .imagecarousel-pending .exf-gallery-pending-actions > button:focus-visible {
+    background: rgba(23, 58, 83, .12);
+}
+
+.exf-gallery-upload-status {
+    --exf-gallery-thumbnail-height: 4rem;
+    position: absolute;
+    z-index: 2;
+    bottom: .5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 90%;
+    padding: .25rem;
+    background: #fff;
+    box-shadow: 0 0 0 1px #53677a;
+    border-radius: .25rem;
+    text-align: center;
+}
+
+.exf-gallery-upload-status .imagecarousel-pending {
+    height: var(--exf-gallery-thumbnail-height);
+}
+
+.exf-gallery-upload-status .exf-gallery-thumbnail {
+    display: block;
+    margin: auto;
+}
+
+.exf-gallery-upload-status progress {
+    display: block;
+    width: 10rem;
+    max-width: 100%;
+}
+
+.slick-lightbox .exf-gallery-lightbox-arrow {
+    z-index: 2;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    background: #252525;
+}
+
+.slick-lightbox .slick-prev.exf-gallery-lightbox-arrow {
+    left: .75rem;
+    right: auto;
+}
+
+.slick-lightbox .slick-next.exf-gallery-lightbox-arrow {
+    left: auto;
+    right: .75rem;
+}
+
+.slick-lightbox .exf-gallery-lightbox-arrow:hover,
+.slick-lightbox .exf-gallery-lightbox-arrow:focus {
+    background: #454545;
+}
+
+.slick-lightbox .exf-gallery-lightbox-arrow:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+}
+
+.slick-lightbox .exf-gallery-lightbox-arrow::before {
+    content: "";
+    display: block;
+    width: .65rem;
+    height: .65rem;
+    margin: auto;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    opacity: 1;
+}
+
+.slick-lightbox .slick-prev.exf-gallery-lightbox-arrow::before {
+    transform: translateX(2px) rotate(135deg);
+}
+
+.slick-lightbox .slick-next.exf-gallery-lightbox-arrow::before {
+    transform: translateX(-2px) rotate(-45deg);
+}

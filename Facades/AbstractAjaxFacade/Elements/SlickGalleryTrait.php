@@ -68,7 +68,6 @@ use exface\Core\Widgets\DataButton;
 .slick-carousel.horizontal .slick-next.slick-arrow {right: 5px; z-index: 1;}
 .slick-carousel.horizontal .slick-arrow:before {color: #404040}
 .slick-carousel .slick-slide {overflow: hidden;}
-.slick-carousel .slick-slide.selected {border: 5px solid #9cc8f7}
 .slick-lightbox .slick-prev.slick-arrow {z-index: 1}
 .imagecarousel-file {height: 100%; width: 150px; position: relative; background-color: #f5f5f5; cursor: pointer;}
 .imagecarousel-file > i {position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 200%}
@@ -77,6 +76,7 @@ use exface\Core\Widgets\DataButton;
  * ```
  * 
  * @link https://kenwheeler.github.io/slick/
+ * @link https://github.com/exface/core/blob/1.x-dev/Docs/developer_docs/Facades/Common_JS_libraries/SlickGallery.md
  * 
  * @author Andrej Kabachnik
  * 
@@ -91,19 +91,48 @@ trait SlickGalleryTrait
     
     private $btnZoom = null;
     
-    private $btnMinus = null;
-    
     private $btnBrowse = null;
     
     private $btnDownload = null;
+
+    /**
+     * Builds JavaScript that returns a callback for removing the selected slide via the toolbar button.
+     */
+    protected function buildJsToRemoveSelectedSlide() : string
+    {
+        $button = $this->getWidget()->getButtonToRemoveSlide();
+        if ($button === null || $button->isHidden() || $button->isDisabled()) {
+            return 'return null;';
+        }
+
+        return $this->buildJsGetRemoveButtonPress($this->getFacade()->getElement($button)->getId());
+    }
+
+    /**
+     * Builds JavaScript that returns a press callback if the rendered button is enabled.
+     */
+    protected function buildJsGetRemoveButtonPress(string $buttonId) : string
+    {
+        $idJs = $this->escapeString($buttonId, true, false);
+        return <<<JS
+            const domButton = document.getElementById({$idJs});
+            return domButton && !domButton.matches(':disabled, .l-btn-disabled, [aria-disabled="true"]')
+                ? () => domButton.click()
+                : null;
+JS;
+    }
     
     /**
+     * Send one instant-upload row through the facade's action transport.
+     * Run exactly one completion snippet, and call the progress handler with XHR upload events when available.
      *
      * @param string $oParamsJs
      * @param string $onUploadCompleteJs
+     * @param string $onUploadErrorJs
+     * @param string $fnUploadProgressJs
      * @return string
      */
-    protected abstract function buildJsUploadSend(string $oParamsJs, string $onUploadCompleteJs) : string;
+    protected abstract function buildJsUploadSend(string $oParamsJs, string $onUploadCompleteJs, string $onUploadErrorJs, string $fnUploadProgressJs) : string;
     
     /**
      * Returns the HTML code of the carousel.
@@ -126,9 +155,13 @@ HTML;
         return $this->getId();
     }
     
+    /**
+     * Initializes the carousel and binds zoom without taking over configured double-click actions.
+     */
     protected function buildJsSlickInit() : string
     {
         if ($this->getWidget()->isZoomable()) {
+            $lightboxCaption = '';
             if ($this->getWidget()->hasImageTitleColumn()) {
                 $lightboxCaption = <<<JS
             caption: function(element, info){ 
@@ -139,6 +172,20 @@ JS;
             }
             
             $zoomOnClickJs = $this->getWidget()->isZoomOnClick() ? 'true' : 'false';
+            $doubleClickJs = '';
+            if (!$this->getWidget()->isZoomOnClick() && !$this->getWidget()->getButtonsBoundToMouseAction(EXF_MOUSE_ACTION_DOUBLE_CLICK)) {
+                $doubleClickJs = <<<JS
+    .on('dblclick.exfGalleryZoom', '.imagecarousel-item', function() {
+        $(this).find('img[src-download]').first().trigger('click.slickLightbox');
+    })
+JS;
+            }
+            $translator = $this->getWorkbench()->getCoreApp()->getTranslator();
+            // Slick expects HTML inside a JavaScript string, even in facades that default to HTML escaping.
+            $prevJs = $this->escapeString('<button type="button" class="slick-prev exf-gallery-lightbox-arrow" aria-label="'
+                . htmlspecialchars($translator->translate('WIDGET.IMAGEGALLERY.BUTTON_PREVIOUS_IMAGE'), ENT_QUOTES, 'UTF-8') . '"></button>', true, false);
+            $nextJs = $this->escapeString('<button type="button" class="slick-next exf-gallery-lightbox-arrow" aria-label="'
+                . htmlspecialchars($translator->translate('WIDGET.IMAGEGALLERY.BUTTON_NEXT_IMAGE'), ENT_QUOTES, 'UTF-8') . '"></button>', true, false);
             
             // Initialize the Slick LightBox plugin. This adds another Slick gallery, that
             // shows in a full-page overlay and allows to loop through all zoomable images
@@ -152,12 +199,18 @@ JS;
     $("#{$this->getIdOfSlick()}")
     .slickLightbox({
         src: 'src-download',
-        itemSelector: '.imagecarousel-item img',
-        shouldOpen: function(slick, element, event){
-            return $("#{$this->getIdOfSlick()}").data('_exfZoomOnClick') || false;
+        itemSelector: '.imagecarousel-item img[src-download]',
+        shouldOpen: function(oLightbox, jqItem, oEvent){
+            return {$zoomOnClickJs} || oEvent.namespace === 'slickLightbox';
+        },
+        slick: {
+            arrows: true,
+            prevArrow: {$prevJs},
+            nextArrow: {$nextJs}
         },
         {$lightboxCaption}
     })
+    {$doubleClickJs}
     .on({
         'show.slickLightbox': function(p1, p2){ 
             var jqSlickBig = $($("#{$this->getIdOfSlick()}")[0].slickLightbox.slick[0]);
@@ -174,18 +227,22 @@ JS;
                 } 
             });          
         }
-    })
-    .data('_exfZoomOnClick', {$zoomOnClickJs});
+    });
 
 JS;
         } else {
             $lightboxInit = '';
         }
         
+        $thumbnailRatioCss = str_replace('*', ' / ', $this->getWidget()->getThumbnailAspectRatio());
         return <<<JS
 
-    $("#{$this->getIdOfSlick()}").slick({
+    $("#{$this->getIdOfSlick()}").css({
+        '--exf-gallery-thumbnail-height': '{$this->getSlickThumbHeight()}px',
+        '--exf-gallery-thumbnail-ratio': '{$thumbnailRatioCss}'
+    }).slick({
         infinite: false,
+        rows: 0,
         {$this->buildJsSlickOrientationOptions()}
         {$this->buildJsSlickOptions()}
     });
@@ -220,9 +277,7 @@ JS;
         
     protected function buildJsSlickOrientationOptions() : string
     {
-        if ($this->getWidget()->isVertical() === true) {
-            $verticalOptions = 'vertical: true,';
-        }
+        $verticalOptions = $this->getWidget()->isVertical() === true ? 'vertical: true,' : '';
         return <<<JS
         
         variableWidth: true,
@@ -242,32 +297,11 @@ JS;
         $includes[] = '<script type="text/javascript" src="' . $facade->buildUrlToSource('LIBS.SLICK.SLICK_JS') . '"></script>';
         $includes[] = '<link rel="stylesheet" type="text/css" href="' . $facade->buildUrlToSource('LIBS.SLICK.SLICK_CSS') . '">';
         $includes[] = '<link rel="stylesheet" type="text/css" href="' . $facade->buildUrlToSource('LIBS.SLICK.THEME_CSS') . '">';
+        $includes[] = '<link rel="stylesheet" type="text/css" href="' . $facade->buildUrlToVendorFile('exface/core/Facades/AbstractAjaxFacade/js/slick-gallery-upload.css') . '">';
         
         if ($this->getWidget()->isZoomable()) {
             $includes[] = '<script type="text/javascript" src="' . $facade->buildUrlToSource('LIBS.SLICK.LIGHTBOX_JS') . '"></script>';
             $includes[] = '<link rel="stylesheet" type="text/css" href="' . $facade->buildUrlToSource('LIBS.SLICK.LIGHTBOX_CSS') . '">';
-        }
-        
-        if ($this->getWidget()->isUploadEnabled()) {
-            // The jQuery UI widget factory, can be omitted if jQuery UI is already included -->
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/vendor/jquery.ui.widget.js"></script>';
-            // The Load Image plugin is included for the preview images and image resizing functionality -->
-            $includes[] = '<script src="vendor/npm-asset/blueimp-load-image/js/load-image.all.min.js"></script>';
-            // The Iframe Transport is required for browsers without support for XHR file uploads -->
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/jquery.iframe-transport.js"></script>';
-            // The basic File Upload plugin -->
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/jquery.fileupload.js"></script>';
-            // The File Upload processing plugin -->
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/jquery.fileupload-process.js"></script>';
-            // The File Upload image preview & resize plugin -->
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/jquery.fileupload-image.js"></script>';
-            if ($this->getUploader()->hasImageResize()) {
-                $includes[] = '<script src="vendor/bower-asset/blueimp-canvas-to-blob/js/canvas-to-blob.min.js"></script>';
-            }
-            
-            $includes[] = '<script src="vendor/bower-asset/blueimp-file-upload/js/jquery.fileupload-validate.js"></script>';
-            $includes[] = '<script src="vendor/bower-asset/paste.js/paste.js"></script>';
-            $includes = array_merge($includes, $this->getDateFormatter()->buildHtmlHeadIncludes($this->getFacade()), $this->getDateFormatter()->buildHtmlBodyIncludes($this->getFacade()));
         }
         
         return $includes;
@@ -298,16 +332,12 @@ JS
                 ]
             ])), $index);
             
-            if ($widget->getUploader()->isInstantUpload() === false) {
-                $this->btnMinus = $btnGrp->addButton($btnGrp->createButton(new UxonObject([
-                'widget_type' => 'DataButton',
-                'icon' => Icons::TRASH,
-                'caption' => $translator->translate('WIDGET.IMAGEGALLERY.BUTTON_REMOVE'),
-                'hide_caption' => true,
-                'align' => 'right',
-                'action' => [
-                    'alias' => 'exface.Core.CustomFacadeScript',
-                    'script' => <<<JS
+            $removeButton = $widget->getButtonToRemoveSlide();
+            if ($removeButton !== null && ! in_array($removeButton, $btnGrp->getButtons(), true)) {
+                if (! $removeButton->hasAction()) {
+                    $removeButton->setAction(new UxonObject([
+                        'alias' => 'exface.Core.CustomFacadeScript',
+                        'script' => <<<JS
                         var jqCarousel = $('#{$this->getIdOfSlick()}');
                         var jqActiveSlide = jqCarousel.find('.imagecarousel-item.selected');
                         var iSlideIdx = jqActiveSlide.index();
@@ -321,8 +351,9 @@ JS
                             jqCarousel.data({$this->getJqDataProperty()}, oData);
                         }
 JS
-                    ]
-                ])), $index);
+                    ]));
+                }
+                $btnGrp->addButton($removeButton, $index);
             }
         }
         
@@ -366,17 +397,11 @@ JS
                 'action' => [
                     'alias' => 'exface.Core.CustomFacadeScript',
                     'script' => <<<JS
-                        var jqActiveSlide;
                         var jqCarousel = $('#{$this->getIdOfSlick()}');
-                        jqCarousel.data('_exfZoomOnClick', true); 
-                        jqActiveSlide = jqCarousel.find('.imagecarousel-item.selected');
-                        if (jqActiveSlide.length === 0) {
-                            jqActiveSlide = jqCarousel.find('.imagecarousel-item:first-of-type'); 
-                        }
-                        jqActiveSlide.find('img').click();
-                        setTimeout(function(){ 
-                            jqCarousel.data('_exfZoomOnClick', false) 
-                        }, 100);
+                        var jqActiveSlide = jqCarousel.find('.imagecarousel-item.selected');
+                        var jqImage = (jqActiveSlide.length ? jqActiveSlide : jqCarousel.find('.imagecarousel-item'))
+                            .find('img[src-download]').first();
+                        jqImage.trigger('click.slickLightbox');
 JS
                 ]
             ])), $index);
@@ -753,6 +778,7 @@ JS;
 
                 (function(){
                     var aRows = ($oDataJs.rows || []);
+                    $jqSlickJs.triggerHandler('exfGalleryDataReplaced');
                     $jqSlickJs.data({$this->getJqDataProperty()}, $oDataJs);
                     var oLastLoaded = {
                         oId: $oDataJs.oId || '{$this->getMetaObject()->getId()}',
@@ -774,7 +800,7 @@ JS;
                         {$tooltipJs}
 
                         if (sMimeType === null || sMimeType.startsWith('image')) {
-                            $jqSlickJs.slick('slickAdd', {$this->buildJsSlideTemplate("'<img src=\"' + sSrc + '\" src-download=\"' + sSrcLarge + '\" alt=\"' + sTitle + '\" />'", '', 'sTooltip')});
+                            $jqSlickJs.slick('slickAdd', {$this->buildJsSlideTemplate("'<img class=\"exf-gallery-thumbnail\" src=\"' + sSrc + '\" src-download=\"' + sSrcLarge + '\" alt=\"' + sTitle + '\" />'", '', 'sTooltip')});
                         } else {
                             switch (sMimeType.toLowerCase()) {
                                 case 'application/pdf': sIcon = 'fa fa-file-pdf-o'; break;
@@ -789,6 +815,7 @@ JS;
                     } else {
                         {$this->buildJsShowNoDataOverlay()};
                     }
+                    $jqSlickJs.triggerHandler('exfGallerySlidesRendered', [aRows]);
 
                 })();
 
@@ -796,12 +823,13 @@ JS;
     }
     
     /**
-     * 
+     * Maximum width of a generated thumbnail at the configured slide height.
      * @return int
      */
     protected function getSlickThumbWidth() : int
     {
-        return 260;
+        [$width, $height] = explode('*', $this->getWidget()->getThumbnailAspectRatio());
+        return max(1, (int) floor($this->getSlickThumbHeight() * ($width / $height)));
     }
     
     /**
@@ -865,6 +893,7 @@ JS;
     {
         return <<<JS
         
+            $('#{$this->getIdOfSlick()}').triggerHandler('exfGalleryDataReplaced');
             $('#{$this->getIdOfSlick()}')
                 .data({$this->getJqDataProperty()}, {})
                 .data({$this->getJqLastLoadedProperty()}, {})
@@ -894,7 +923,7 @@ JS;
     }
     
     /**
-     * TODO move this method to a JquerFileUploaderTrait
+     * Bind native file input, drop and paste events to a shared per-gallery upload queue.
      *
      * @param string $jqSlickJs
      * @return string
@@ -906,156 +935,297 @@ JS;
         }
         
         $widget = $this->getWidget();
-        $uploader = $this->getWidget()->getUploader();
-        $uploadButtonEl = $this->getFacade()->getElement($uploader->getInstantUploadButton());
-        if ($widget->getUploader()->isInstantUpload()) {
-            $uploadJs = $this->buildJsUploadSend('oParams', $this->buildJsBusyIconHide() . $uploadButtonEl->buildJsTriggerActionEffects($uploader->getInstantUploadAction()));
+        $uploader = $this->getUploader();
+        $instant = $uploader->isInstantUpload();
+        $instantJs = $instant ? 'true' : 'false';
+        $actionParams = [];
+        $actionEffectsJs = '';
+        if ($instant) {
+            $uploadButton = $uploader->getInstantUploadButton();
+            $uploadAction = $uploader->getInstantUploadAction();
+            $actionParams = [
+                'resource' => $this->getPageId(),
+                'element' => $uploadButton->getId(),
+                'object' => $widget->getMetaObject()->getId(),
+                'action' => $uploadAction->getAliasWithNamespace(),
+            ];
+            $sendJs = $this->buildJsUploadSend('oParams', 'fnDone(true);', 'fnDone(false);', 'fnProgress');
+            $uploadJs = <<<JS
+                const bUploaded = await new Promise(function(fnDone) { {$sendJs} });
+                if (bUploaded && iVersion === iDataVersion) {
+                    sLastUploadedName = oFile.name;
+                }
+                return bUploaded;
+JS;
+            $actionEffectsJs = $this->getFacade()->getElement($uploadButton)->buildJsTriggerActionEffects($uploadAction);
         } else {
-            $uploadJs = $this->buildJsUploadStore('oParams', $this->buildJsBusyIconHide());
+            $uploadJs = $this->buildJsUploadStore('oParams', <<<JS
+                jqGallery.slick('slickAdd', jqPreview[0]);
+                jqNoData.hide();
+                fnRevealSlide(jqPreview.index());
+JS);
         }
+        $actionParamsJs = json_encode((object) $actionParams, JSON_THROW_ON_ERROR);
         
         $filenameColName = DataColumn::sanitizeColumnName($uploader->getFilenameAttribute()->getAliasWithRelationPath());
         $contentColName = DataColumn::sanitizeColumnName($uploader->getFileContentAttribute()->getAliasWithRelationPath());
         $fileColumnsJs = '';
         if ($uploader->hasFileModificationTimeAttribute()) {
-            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileModificationTimeAttribute()->getAliasWithRelationPath()) . ": file.lastModified,";
+            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileModificationTimeAttribute()->getAliasWithRelationPath()) . ": oFile.lastModified,";
         }
         if ($uploader->hasFileSizeAttribute()) {
-            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileSizeAttribute()->getAliasWithRelationPath()) . ": file.size,";
+            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileSizeAttribute()->getAliasWithRelationPath()) . ": oFile.size,";
         }
         if ($uploader->hasFileMimeTypeAttribute()) {
-            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileMimeTypeAttribute()->getAliasWithRelationPath()) . ": file.type,";
+            $fileColumnsJs .= DataColumn::sanitizeColumnName($uploader->getFileMimeTypeAttribute()->getAliasWithRelationPath()) . ": oFile.type,";
         }
 
-        if ($uploader->hasImageResize()) {
-            $quality = $uploader->getImageResizeQuality() / 100;
-            $imageResizeOptions = <<<JS
-
-        disableImageResize: false,
-        imageMaxWidth: {$uploader->getImageResizeToMaxSide()},
-        imageMaxHeight: {$uploader->getImageResizeToMaxSide()},
-        imageQuality: {$quality},
-JS;
+        $resizeJs = '';
+        if ($uploader->getImageResizeToMaxSide() > 0) {
+            $resize = $this->buildJsResizeImageFile('oFile', (string) $uploader->getImageResizeToMaxSide(), (string) ($uploader->getImageResizeQuality() / 100));
+            $resizeJs = "if (['image/jpeg', 'image/png'].includes(oFile.type)) { oFile = await {$resize}; }";
         }
-            
-        // TODO Use built-in file uploading instead of a custom $.ajax request to
-        // be able to take advantage of callbacks like fileuploadfail, fileuploadprogressall
-        // etc. To get the files from the XHR on server-side, we could replace their names
-        // by the corresponding data column names and teach the data reader middleware to
-        // place $_FILES in the data sheet if the column names match.
-        // TODO There was a very strange bug with the file.preview in OpenUI5 if the carousel was placed
-        // inside a Wizard: the preview was empty and its data URL length was 1614. A workaround for this
-        // case was added to use the object URL of the file in an <img> tag instead. Need to find a better
-        // solution in future!
-        $output = <<<JS
-            
-    /*$jqSlickJs.slick('slickAdd', '<a class="imagecarousel-upload pastearea"><i class="fa fa-upload"></i></a>');
-    $jqSlickJs.find('.imagecarousel-upload').on('click', function(){
-        var jqA = $(this);
-        if (! jqA.hasClass('armed')) {
-            jqA.addClass('armed');
-            jqA.children('.fa-upload').hide();
-            jqA.append('<span>Paste or drag file here</span>');
-        } else {
-            jqA.removeClass('armed');
-            jqA.children('span').remove();
-            jqA.children('.fa-upload').show();
+        $acceptJs = json_encode(implode(',', array_merge(
+            array_map(fn ($extension) => '.' . $extension, $uploader->getAllowedFileExtensions()),
+            $uploader->getAllowedMimeTypes()
+        )), JSON_THROW_ON_ERROR);
+        $multipleJs = $uploader->getMaxFiles() === 1 ? 'false' : 'true';
+        $translator = $this->getWorkbench()->getCoreApp()->getTranslator();
+        $dropTextJs = $this->escapeString($translator->translate('WIDGET.IMAGEGALLERY.HINT_DROP_HERE'));
+        $uploadTextJs = $this->escapeString($translator->translate('WIDGET.IMAGEGALLERY.UPLOADING'));
+        $newTextJs = $this->escapeString($translator->translate('WIDGET.IMAGEGALLERY.NEW_UNSAVED'));
+        $editTextJs = $this->escapeString($translator->translate('WIDGET.UPLOADER.UPLOAD_EDIT_POPUP.TITLE'));
+        $removeTextJs = $this->escapeString($this->getWidget()->getButtonToRemoveSlide()?->getCaption(), true, false);
+        $removePressJs = $this->buildJsToRemoveSelectedSlide();
+        $errorTextJs = $this->escapeString($translator->translate('WIDGET.IMAGEGALLERY.ERROR_PREPARE_UPLOAD'));
+        $encoderJs = $this->buildJsFileContentEncoder($uploader->getFileContentAttribute()->getDataType(), 'sBinary', 'oFile.type');
+        $slideClassJs = $this->escapeString(trim('imagecarousel-pending ' . $uploaderSlideCssClass));
+
+        return <<<JS
+    (function(jqGallery) {
+        if (!jqGallery.length || jqGallery.data('_exfGalleryUploader')) {
+            return;
         }
-    });*/
+        const bInstant = {$instantJs};
+        const jqNoData = jqGallery.children('.imagecarousel-overlay');
+        const jqInput = $('<input type="file" hidden>').attr({
+            id: '{$this->getIdOfSlick()}-uploader',
+            accept: {$acceptJs}
+        }).prop('multiple', {$multipleJs});
+        const jqDrop = $('<div class="exf-gallery-drop" hidden>').text({$dropTextJs});
+        const jqProgress = $('<progress max="100">').attr('aria-label', {$uploadTextJs});
+        const jqStatus = $('<div class="exf-gallery-upload-status" hidden>').append(jqProgress);
+        const aQueue = [];
+        let bProcessing = false;
+        let iActive = 0;
+        let iCompleted = 0;
+        let iDataVersion = 0;
+        let iDragDepth = 0;
+        let sLastUploadedName = null;
 
-    /*
-    $('#{$this->getId()}').on('dragenter', function(){
-        $('#{$this->getIdOfSlick()}-nodata').hide();
-        $('#{$this->getIdOfSlick()}-dropzone').show();
-    })
-
-    $('#{$this->getId()}').on('dragleave', function(){
-        $('#{$this->getIdOfSlick()}-dropzone').hide();
-        {$this->buildJsShowNoDataOverlay()};
-    })*/
-
-    $('#{$this->getIdOfSlick()}')
-        .addClass('pastearea')
-    	.pastableNonInputable()
-    	.on('pasteImage', function(ev, data){
-            $('#{$this->getIdOfSlick()}').fileupload('add', {files: [data.blob]});
-        });
-
-    $('#{$this->getIdOfSlick()}').append('<input id="{$this->getIdOfSlick()}-uploader" style="display:none" type="file" name="files[]" multiple="">');
-   
-    $('#{$this->getIdOfSlick()}').fileupload({
-        url: '{$this->getAjaxUrl()}',
-        dataType: 'json',
-        autoUpload: true,
-        {$imageResizeOptions}
-        previewMaxHeight: ($('#{$this->getIdOfSlick()}').height() - 20),
-        previewMaxWidth: $('#{$this->getIdOfSlick()}').width(),
-        previewCrop: false,
-        formData: {
-            resource: '{$this->getPageId()}',
-            element: '{$uploader->getInstantUploadButton()->getId()}',
-            object: '{$widget->getMetaObject()->getId()}',
-            action: '{$uploader->getInstantUploadAction()->getAliasWithNamespace()}'
-        },
-        dropZone: $('#{$this->getIdOfSlick()}')
-    })
-    .on('fileuploadsend', function(e, data) {
-        var oParams = data.formData;
-        
-        var bWithinMaxFiles = {$this->buildJsMaxFilesValidator("($jqSlickJs.slick('getSlick') ? $jqSlickJs.slick('getSlick').slideCount : 0)", 'data.files.length', "function(sError) { {$this->buildJsShowError('sError')} }")};
-        if (bWithinMaxFiles === false) {
-            return false;
-        }
-        
-        data.files.forEach(function(file){
-            var fileReader = new FileReader();
-            var bFileValid = false; 
-
-            if (file.name === undefined || file.name === '') {
-                file.name = 'Upload_' + {$this->getDateFormatter()->buildJsFormatDateObject('(new Date())', 'yyyyMMdd_HHmmss')} + '.png';
+        const fnRevealSlide = function(iSlide) {
+            if (iSlide >= 0) {
+                jqGallery.slick('slickGoTo', iSlide, true);
+                jqGallery.slick('setPosition');
             }
-
-            bFileValid = {$this->buildJsFileValidator('file', "function(sError, oFileObj) { {$this->buildJsShowError('sError')} }")}
-                
-            if (bFileValid === false) {
+        };
+        const fnGetRemovePress = function() {
+            {$removePressJs}
+        };
+        const fnShowError = function(sError) { {$this->buildJsShowError('sError')} };
+        const fnProgress = function(oEvent) {
+            if (oEvent.lengthComputable && oEvent.total > 0) {
+                jqProgress.val(100 * oEvent.loaded / oEvent.total);
+            }
+        };
+        const fnPrepare = async function(oFile, iVersion) {
+            {$resizeJs}
+            if (!{$this->buildJsFileValidator('oFile', 'fnShowError')}) {
+                return false;
+            }
+            const sBinary = await new Promise(function(fnResolve, fnReject) {
+                const oReader = new FileReader();
+                oReader.onload = () => fnResolve(oReader.result);
+                oReader.onerror = () => fnReject(oReader.error);
+                oReader.onabort = fnReject;
+                oReader.readAsBinaryString(oFile);
+            });
+            if (!jqGallery[0].isConnected || iVersion !== iDataVersion) {
+                return false;
+            }
+            const oParams = {$actionParamsJs};
+            oParams.data = {
+                oId: '{$widget->getMetaObject()->getId()}',
+                rows: [{
+                    {$filenameColName}: oFile.name,
+                    {$fileColumnsJs}
+                    {$contentColName}: {$encoderJs},
+                }]
+            };
+            const jqPreview = $('<div class="imagecarousel-item">').attr('title', oFile.name).addClass({$slideClassJs});
+            const jqFile = $('<div class="imagecarousel-file">')
+                .append($('<i aria-hidden="true">').addClass(oFile.type === 'application/pdf' ? 'fa fa-file-pdf-o' : 'fa fa-file-o'))
+                .append($('<div class="imagecarousel-title">').text(oFile.name));
+            if (oFile.type.startsWith('image/')) {
+                $('<img class="exf-gallery-thumbnail">').attr('alt', oFile.name)
+                    .one('error', function() { $(this).replaceWith(jqFile); jqGallery.slick('setPosition'); })
+                    .one('load', function() { jqGallery.slick('setPosition'); })
+                    .attr('src', 'data:' + oFile.type + ';base64,' + btoa(sBinary)).appendTo(jqPreview);
+            } else {
+                jqPreview.append(jqFile);
+            }
+            if (bInstant) {
+                jqStatus.prepend(jqPreview);
+            } else {
+                const jqActions = $('<span class="exf-gallery-pending-actions">').append(
+                    $('<button type="button" class="exf-gallery-edit">').attr({title: {$editTextJs}, 'aria-label': {$editTextJs}})
+                        .append('<i class="fa fa-pencil-square" aria-hidden="true"></i>')
+                );
+                if (fnGetRemovePress()) {
+                    jqActions.append(
+                        $('<button type="button" class="exf-gallery-remove">').attr({title: {$removeTextJs}, 'aria-label': {$removeTextJs}})
+                            .append('<i class="fa fa-trash" aria-hidden="true"></i>')
+                            .on('click', function(oEvent) {
+                                oEvent.stopPropagation();
+                                const fnPress = fnGetRemovePress();
+                                if (fnPress) {
+                                    jqPreview.trigger('click');
+                                    fnPress();
+                                }
+                            })
+                    );
+                }
+                jqPreview.append($('<div class="exf-gallery-new">').append($('<span>').text({$newTextJs}), jqActions));
+            }
+            {$uploadJs}
+        };
+        const fnDrain = async function() {
+            bProcessing = true;
+            jqGallery.data('_exfGalleryPreparing', !bInstant);
+            let bUploaded = false;
+            try {
+                while (aQueue.length && jqGallery[0].isConnected) {
+                    const oEntry = aQueue.shift();
+                    if (oEntry.iVersion !== iDataVersion) {
+                        continue;
+                    }
+                    iActive = 1;
+                    if (bInstant) {
+                        jqProgress.removeAttr('value');
+                        jqStatus.prop('hidden', false);
+                    }
+                    try {
+                        if (await fnPrepare(oEntry.oFile, oEntry.iVersion)) {
+                            iCompleted++;
+                            bUploaded = true;
+                        }
+                    } catch (oError) {
+                        console.error(oError);
+                        fnShowError({$errorTextJs});
+                    } finally {
+                        iActive = 0;
+                        jqStatus.children('.imagecarousel-item').remove();
+                    }
+                }
+            } finally {
+                aQueue.length = 0;
+                jqStatus.prop('hidden', true);
+                bProcessing = false;
+                jqGallery.removeData('_exfGalleryPreparing');
+            }
+            if (bUploaded && jqGallery[0].isConnected) {
+                {$actionEffectsJs}
+            }
+        };
+        const fnAdd = function(aFiles) {
+            if (!aFiles.length) {
                 return;
             }
-
-            $('#{$this->getIdOfSlick()}-nodata').hide();
-            if (file.type.toLowerCase().startsWith('image')){
-                // If upload preview is available, use it - otherwise use an <img> with src set to the object URL
-                if (file.preview && file.preview.toDataURL().length > 1614) {
-                    $jqSlickJs.slick('slickAdd', $({$this->buildJsSlideTemplate('""', 'imagecarousel-pending', 'file.name', $uploader->hasUploadEditPopup())}).append(file.preview)[0]);
-                } else {
-                    $jqSlickJs.slick('slickAdd', $({$this->buildJsSlideTemplate('""', 'imagecarousel-pending', 'file.name', $uploader->hasUploadEditPopup())}).append('<img src="' + URL.createObjectURL(file) + '">')[0]);
-                }
-            } else {
-                $jqSlickJs.slick('slickAdd', $({$this->buildJsSlideTemplateFile('file.name', 'file.type', 'imagecarousel-pending', 'file.name', $uploader->hasUploadEditPopup())}));
+            const iCurrent = (jqGallery.data({$this->getJqDataProperty()})?.rows?.length || 0) + aQueue.length + iActive + iCompleted;
+            if (!{$this->buildJsMaxFilesValidator('iCurrent', 'aFiles.length', 'fnShowError')}) {
+                return;
             }
-            fileReader.onload = function () {
-                var sContent = {$this->buildJsFileContentEncoder($uploader->getFileContentAttribute()->getDataType(), 'fileReader.result', 'file.type')};
-
-                {$this->buildJsBusyIconShow()};
-
-                    oParams.data = {
-                        oId: '{$this->getMetaObject()->getId()}',
-                        rows: [{
-                            {$filenameColName}: file.name,
-                            {$fileColumnsJs}
-                            {$contentColName}: sContent,
-                        }]
-                    };
-                    {$this->buildJsBusyIconShow()}
-                    {$uploadJs}
-                };
-            fileReader.readAsBinaryString(file);
+            aFiles.forEach(function(oFile) {
+                let sName = oFile.name;
+                if (!sName) {
+                    const sType = oFile.type.split('/')[1] || '';
+                    const sExtension = sType === 'jpeg' ? 'jpg' : sType.split('+')[0];
+                    sName = 'Upload_' + Date.now() + (sExtension ? '.' + sExtension : '');
+                }
+                sName = sName.normalize('NFC');
+                if (sName !== oFile.name) {
+                    oFile = new File([oFile], sName, {type: oFile.type, lastModified: oFile.lastModified});
+                }
+                aQueue.push({oFile: oFile, iVersion: iDataVersion});
+            });
+            if (!bProcessing) {
+                fnDrain();
+            }
+        };
+        const fnIsFileDrag = oEvent => Array.from(oEvent.originalEvent?.dataTransfer?.types || []).includes('Files');
+        jqInput.on('change', function() {
+            fnAdd(Array.from(this.files));
+            this.value = '';
         });
-            return false;
-    });
+        jqGallery.data('_exfGalleryUploader', true)
+            .attr('tabindex', '0')
+            .append(jqInput, jqDrop, jqStatus)
+            .on('click.exfGalleryPaste', function(oEvent) {
+                if (!$(oEvent.target).closest('.imagecarousel-item, button, a, input').length) {
+                    this.focus({preventScroll: true});
+                }
+            })
+            .on('exfGallerySlidesRendered', function(oEvent, aRows) {
+                if (sLastUploadedName !== null) {
+                    const iSlide = aRows.findLastIndex(oRow => oRow['{$filenameColName}'] === sLastUploadedName);
+                    sLastUploadedName = null;
+                    fnRevealSlide(iSlide);
+                }
+            })
+            .on('exfGalleryDataReplaced', function() {
+                iCompleted = 0;
+                iDataVersion++;
+                aQueue.length = 0;
+            })
+            .on('dragenter dragover', function(oEvent) {
+                if (!fnIsFileDrag(oEvent)) {
+                    return;
+                }
+                oEvent.preventDefault();
+                oEvent.stopPropagation();
+                if (oEvent.type === 'dragenter') {
+                    iDragDepth++;
+                }
+                oEvent.originalEvent.dataTransfer.dropEffect = 'copy';
+                jqDrop.prop('hidden', false);
+            })
+            .on('dragleave', function() {
+                iDragDepth = Math.max(0, iDragDepth - 1);
+                if (!iDragDepth) {
+                    jqDrop.prop('hidden', true);
+                }
+            })
+            .on('drop', function(oEvent) {
+                iDragDepth = 0;
+                jqDrop.prop('hidden', true);
+                if (!fnIsFileDrag(oEvent)) {
+                    return;
+                }
+                oEvent.preventDefault();
+                oEvent.stopPropagation();
+                fnAdd(Array.from(oEvent.originalEvent.dataTransfer.files));
+            })
+            .on('paste', function(oEvent) {
+                const aFiles = Array.from(oEvent.originalEvent.clipboardData?.files || []);
+                if (aFiles.length && !$(oEvent.target).closest('input, textarea, [contenteditable="true"]').length) {
+                    oEvent.preventDefault();
+                    oEvent.stopPropagation();
+                    fnAdd(aFiles);
+                }
+            });
+    })({$jqSlickJs});
 JS;
-                    
-            return $output;
-        }
+    }
     
     /**
      *
@@ -1077,13 +1247,10 @@ JS;
         return <<<JS
 
             (function(){
-                var oData = $('#{$this->getIdOfSlick()}').data({$this->getJqDataProperty()}) || {};
                 var oNew = $oParamsJs.data;
-                if (Object.keys(oData).length === 0) {
-                    oData = oNew;
-                } else {
-                    oData.rows = oData.rows.concat(oNew.rows);
-                }
+                var oData = $('#{$this->getIdOfSlick()}').data({$this->getJqDataProperty()}) || {};
+                oData.oId = oData.oId || oNew.oId;
+                oData.rows = (oData.rows || []).concat(oNew.rows);
                 $('#{$this->getIdOfSlick()}').data({$this->getJqDataProperty()}, oData);
                 {$onUploadCompleteJs}
             })();
@@ -1157,15 +1324,18 @@ JS;
      */
     public function buildJsValidator(?string $valJs = null) : string
     {
+        $readyJs = $this->getWidget()->isUploadEnabled() && !$this->getUploader()->isInstantUpload()
+            ? "!$('#{$this->getIdOfSlick()}').data('_exfGalleryPreparing')"
+            : 'true';
         if (!$this->getWidget()->isRequired()) {
-            return 'true';
+            return $readyJs;
         }
         
         return <<<JS
 
 (function () {
     var aData = {$this->buildJsDataGetter()};
-    return aData?.rows?.length > 0;
+    return {$readyJs} && aData?.rows?.length > 0;
 })()
 JS;
     }
@@ -1179,9 +1349,15 @@ JS;
      */
     public function buildJsValidationError()
     {
+        $translator = $this->getWorkbench()->getCoreApp()->getTranslator();
+        $errorJs = $this->escapeString($translator->translate('WIDGET.IMAGEGALLERY.PREPARING_UPLOAD'));
         return <<<JS
 
-{$this->buildJsShowNoDataOverlay(true)}
+if ($('#{$this->getIdOfSlick()}').data('_exfGalleryPreparing')) {
+    {$this->buildJsShowError($errorJs)}
+} else {
+    {$this->buildJsShowNoDataOverlay(true)}
+}
 JS;
 
     }
