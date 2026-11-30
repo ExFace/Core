@@ -2,17 +2,27 @@
 namespace exface\Core\Facades\DocsFacade;
 
 use exface\Core\CommonLogic\TemplateRenderer\AbstractTemplateRenderer;
-use exface\Core\Exceptions\FileNotFoundError;
 
+/**
+ * Renders documentation placeholders while preserving surrounding Markdown.
+ */
 class DocsTemplateRenderer extends AbstractTemplateRenderer 
 {
+    /**
+     * Reads documentation templates through canonical containment validation because callers may derive paths from URLs.
+     *
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\TemplateRenderers\TemplateRendererInterface::render()
+     *
+     * @param string|null $filePathAbsolute
+     * @return string
+     */
 	public function render(string $filePathAbsolute = null)
 	{
-        // Check if the file exists
-        if (!file_exists($filePathAbsolute)) {
-            throw new FileNotFoundError("File not found: $filePathAbsolute");
-        }
-        $markdown = file_get_contents($filePathAbsolute);
+        $markdown = $this->getWorkbench()->filemanager()->readFileSecure(
+            $filePathAbsolute ?? '',
+            $this->getAllowedBasePaths()
+        );
 		$phs = $this->getPlaceholders($markdown);
         $vals = $this->getPlaceholderValues($phs);
         
@@ -28,7 +38,24 @@ class DocsTemplateRenderer extends AbstractTemplateRenderer
 
         return $markdown;
 	}
+
+    /**
+     * Returns the proposed default documentation template roots, pending team decision.
+     *
+     * Vendor is the only expected source for app documentation and excludes installation secrets.
+     *
+     * @return string[]
+     */
+    protected function getAllowedBasePaths() : array
+    {
+        return [$this->getWorkbench()->filemanager()->getPathToVendorFolder()];
+    }
     
+    /**
+     * Replaces a placeholder using its existing line endings, or the document's for inline blocks.
+     *
+     * @return string
+     */
     function replaceAtOffset(string $markdown, string $startTag, string $endTag, string $replacement, int $offset, string $placeholderName, string $noprint): string
     {
         if ($offset > strlen($markdown)) {
@@ -47,11 +74,18 @@ class DocsTemplateRenderer extends AbstractTemplateRenderer
 
         $endPos += strlen($endTag);
 
+        if (!preg_match('/\r\n|\r|\n/', substr($markdown, $startPos, $endPos - $startPos), $lineEndings)) {
+            preg_match('/\r\n|\r|\n/', $markdown, $lineEndings);
+        }
+        $lineEnding = $lineEndings[0] ?? "\n";
+        $replacement = $this->checkPrintStatus($replacement, $noprint);
+        $replacement = str_replace("\n", $lineEnding, str_replace(["\r\n", "\r"], "\n", $replacement));
+
         if ($placeholderName === 'ImageRef') {
-            $newBlock = $startTag . $this->checkPrintStatus($replacement, $noprint) . $endTag;
+            $newBlock = $startTag . $replacement . $endTag;
         }
         else {
-            $newBlock = $startTag . PHP_EOL . $this->checkPrintStatus($replacement, $noprint) . PHP_EOL . $endTag;
+            $newBlock = $startTag . $lineEnding . $replacement . $lineEnding . $endTag;
         }
 
         return substr_replace($markdown, $newBlock, $startPos, $endPos - $startPos);

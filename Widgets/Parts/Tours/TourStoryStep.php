@@ -9,6 +9,7 @@ use exface\Core\Interfaces\Tours\TourInterface;
 use exface\Core\Interfaces\WidgetInterface;
 use exface\Core\Interfaces\Widgets\WidgetLinkInterface;
 use exface\Core\Interfaces\Widgets\WidgetPartInterface;
+use exface\Core\Widgets\Filter;
 
 /**
  *
@@ -21,7 +22,7 @@ use exface\Core\Interfaces\Widgets\WidgetPartInterface;
  * 
  * - `widget_to_focus` property is a WidgetLink to a widget that will be highlighted when the step is active.
  * 
- *  ##Examples:
+ * ## Examples:
  *
  *  ```
  *   "steps": [
@@ -34,6 +35,7 @@ use exface\Core\Interfaces\Widgets\WidgetPartInterface;
  *           "align": "center",
  *      },
  *  ]
+ * 
  *  ```
  * 
  * @author Sergej Riel
@@ -60,6 +62,21 @@ class TourStoryStep extends AbstractTourStep implements WidgetPartInterface
     public function getWorkbench(): Workbench
     {
         return $this->tour->getWorkbench();
+    }
+
+    /**
+     * Story steps describe the widget in `widget_to_focus` - not the widget, that holds the tour.
+     * 
+     * {@inheritDoc}
+     * @see AbstractTourStep::getSubrouteWidget()
+     */
+    protected function getSubrouteWidget() : ?WidgetInterface
+    {
+        $widget = $this->getWidgetToFocus()?->getTargetWidget();
+        if ($widget instanceof Filter) {
+            $widget = $widget->getInputWidget();
+        }
+        return $widget;
     }
 
     /**

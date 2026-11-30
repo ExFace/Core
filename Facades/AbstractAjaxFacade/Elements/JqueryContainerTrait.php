@@ -1,6 +1,10 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
+use exface\Core\Factories\WidgetLinkFactory;
+use exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface;
+use exface\Core\Exceptions\Widgets\WidgetCoordinateUnresolvableError;
+
 use exface\Core\Interfaces\Actions\ActionInterface;
 use exface\Core\Interfaces\Widgets\iShowSingleAttribute;
 use exface\Core\CommonLogic\DataSheets\DataColumn;
@@ -104,10 +108,24 @@ trait JqueryContainerTrait {
     /**
      *
      * {@inheritDoc}
-     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsValueGetter()
+     * @see AbstractJqueryElement::validateValueGetterCoordinate()
      */
-    public function buildJsValueGetter($dataColumnName = null)
+    protected function validateValueGetterCoordinate(WidgetLinkCoordinateInterface $coord) : void
     {
+        if ($coord->getRowCoordinate() !== null || $coord->hasAggregator()) {
+            throw new WidgetCoordinateUnresolvableError($this->getWidget(), $coord, 'Row coordinates are not supported by this container!');
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see AbstractJqueryElement::buildJsValueGetter()
+     */
+    public function buildJsValueGetter(string|WidgetLinkCoordinateInterface|null $coord = null) : string
+    {
+        $coord = WidgetLinkFactory::createCoordinateFromAnything($coord);
+        $this->validateValueGetterCoordinate($coord);
+        $dataColumnName = $coord->getColumnCoordinate();
         if ($dataColumnName === null) {
             if ($this->getMetaObject()->hasUidAttribute()) {
                 $dataColumnName = DataColumn::sanitizeColumnName($this->getMetaObject()->getUidAttributeAlias());
@@ -262,6 +280,7 @@ JS;
      * **Exclusions:**
      * - By default, the script will not be executed if the container has changes and the action does not
      * handle those changes directly - i.e. there is no direct action effect with `handles_changes` set to `true`. 
+     * In this case, a toast tells the user, that the data was not refreshed (only if the container is visible).
      *- The container is not refreshed if it is explicitly excluded via `refresh_input`
      * being set to `false` on the button.
      * 
@@ -350,9 +369,14 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
         if (bCheckChanges && ! (oHit.direct === true && oHit.handles_changes === true)) {
             aChanges = {$this->buildJsChangesGetter(true)};
             if (aChanges.length > 0) {
+                // Let the user know, why the data is outdated - but only if the container is actually on screen
+                if ($('#{$this->getId()}').is(':visible')) {
+                    {$this->buildJsShowMessageSuccess($this->escapeString($this->getWorkbench()->getCoreApp()->getTranslator()->translate('WIDGET.DIALOG.REFRESH_SKIPPED_UNSAVED_CHANGES')))}
+                }
                 return;
             }
         }
+
         fnRefresh(oParams, oHit);
     }
 });

@@ -25,6 +25,8 @@ use exface\Core\Interfaces\Actions\ActionInterface;
 use exface\Core\Exceptions\UnexpectedValueException;
 use exface\Core\Factories\SelectorFactory;
 use exface\Core\Exceptions\AppComponentNotFoundError;
+use exface\Core\Interfaces\Exceptions\NotFoundExceptionInterface;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Interfaces\Selectors\FacadeSelectorInterface;
 use exface\Core\Interfaces\Selectors\QueryBuilderSelectorInterface;
 use exface\Core\Interfaces\Selectors\BehaviorSelectorInterface;
@@ -47,6 +49,7 @@ use exface\Core\CommonLogic\Traits\ImportUxonObjectTrait;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\CommonLogic\AppInstallers\MetaModelInstaller;
+use exface\Core\CommonLogic\AppInstallers\ComponentRegistryInstaller;
 
 /**
  * This is the base implementation of the AppInterface aimed at providing an
@@ -485,6 +488,7 @@ class App implements AppInterface
         
         // Add the model installer by default
         $installerContainer->addInstaller(new MetaModelInstaller($this->getSelector()));
+        $installerContainer->addInstaller(new ComponentRegistryInstaller($this->getSelector()));
         
         // DEPRECATED! Add the injected installer if provided
         if ($injected_installer !== null) {
@@ -749,7 +753,9 @@ class App implements AppInterface
                     return false;
                 }
             }
-        } catch(\Throwable $e) {
+        } catch (NotFoundExceptionInterface $e) {
+            return false;
+        } catch (\Throwable $e) {
             throw new LogicException('Cannot check if ' . $selector->getComponentType() . ' exists in app ' . $this->getAliasWithNamespace() . ': cannot load prototype class for selector "' . $selectorString . '" of class "' . $selectorClass . '"!', null, $e);
         }
         

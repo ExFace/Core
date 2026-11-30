@@ -1,13 +1,37 @@
 [
     {
         "name": "npm-asset/echarts",
-        "version": "4.9.0",
+        "version": "6.1.0",
         "license": ["Apache-2.0"],
         "license_link": [
-            "https://github.com/apache/echarts/blob/4.9.0/LICENSE"
+            "https://github.com/apache/echarts/blob/6.1.0/LICENSE"
         ],
         "description": "Custom build of Apache ECharts for interactive charts",
         "homepage": "https://echarts.apache.org/"
+    },
+    {
+        "name": "npm-asset/turf--helpers",
+        "version": "6.5.0",
+        "license": ["MIT"],
+        "license_file": "exface/core/Facades/AbstractAjaxFacade/js/leaflet/LICENSE.txt",
+        "description": "Turf.js GeoJSON constructors and utility helpers bundled in the custom Leaflet turf.min.js.",
+        "homepage": "https://turfjs.org/"
+    },
+    {
+        "name": "npm-asset/turf--invariant",
+        "version": "6.5.0",
+        "license": ["MIT"],
+        "license_file": "exface/core/Facades/AbstractAjaxFacade/js/leaflet/LICENSE.txt",
+        "description": "Turf.js GeoJSON validation and coordinate/geometry accessors bundled in the custom Leaflet turf.min.js.",
+        "homepage": "https://turfjs.org/"
+    },
+    {
+        "name": "npm-asset/turf--boolean-point-in-polygon",
+        "version": "6.5.0",
+        "license": ["MIT"],
+        "license_file": "exface/core/Facades/AbstractAjaxFacade/js/leaflet/LICENSE.txt",
+        "description": "Turf.js point-in-polygon detection bundled in the custom Leaflet turf.min.js for drag-and-drop hit testing.",
+        "homepage": "https://turfjs.org/"
     },
     {
         "name": "mk-j/php_xlsxwriter",
@@ -20,13 +44,5 @@
         ],
         "description": "Lightweight XLSX Excel Spreadsheet Writer in PHP",
         "homepage": "https://github.com/mk-j/PHP_XLSXWriter"
-    }, 
-    {
-        "name": "npm-asset/mermaid",
-        "version": "11.17.2",
-        "license": ["MIT"],
-        "license_file": "exface/ui5facade/Facades/js/mermaid/LICENSE.txt",
-        "description": "Generation of diagrams like flowcharts or sequence diagrams from text in a similar manner as markdown",
-        "homepage": "https://mermaid.js.org/"
     }
 ]

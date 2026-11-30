@@ -1,7 +1,6 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
-use exface\Core\DataTypes\StringDataType;
 use exface\Core\Widgets\Parts\Uploader;
 use exface\Core\Interfaces\DataTypes\DataTypeInterface;
 use exface\Core\DataTypes\BinaryDataType;
@@ -97,7 +96,7 @@ trait JsUploaderTrait
                 }
                 // Validate file name.
 
-                sFileNameError = {$fileNameIssuesJs};
+                var sFileNameError = {$fileNameIssuesJs};
                 if(sFileNameError !== '') {
                     sError = sFileNameError;
                 }
@@ -220,7 +219,7 @@ JS;
     }
 
     /**
-     * Returns a JS promise that will resolve to a JS File object with a resized image
+     * Returns a JS promise resolving to the original file or a smaller-dimension image of the same type.
      * 
      * Usage in JS facade elements:
      * 
@@ -241,50 +240,36 @@ JS;
 
             (function(oFile, iMaxSize, fQuality) {
                 return new Promise((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.readAsDataURL(oFile);
-                    reader.onload = event => {
-                        const img = new Image();
-                        img.src = event.target.result;
-                        img.onload = () => {
-                            const { width, height } = img;
-                            let newWidth = width;
-                            let newHeight = height;
-
-                            // Maintain aspect ratio
-                            if (width > height) {
-                                if (width > iMaxSize) {
-                                    newWidth = iMaxSize;
-                                    newHeight = (height * iMaxSize) / width;
+                    const domImage = new Image();
+                    const sUrl = URL.createObjectURL(oFile);
+                    domImage.onload = () => {
+                        URL.revokeObjectURL(sUrl);
+                        const fScale = iMaxSize / Math.max(domImage.naturalWidth, domImage.naturalHeight);
+                        if (fScale >= 1) {
+                            resolve(oFile);
+                            return;
+                        }
+                        try {
+                            const domCanvas = document.createElement('canvas');
+                            domCanvas.width = Math.max(1, Math.round(domImage.naturalWidth * fScale));
+                            domCanvas.height = Math.max(1, Math.round(domImage.naturalHeight * fScale));
+                            domCanvas.getContext('2d').drawImage(domImage, 0, 0, domCanvas.width, domCanvas.height);
+                            domCanvas.toBlob(oBlob => {
+                                if (!oBlob || oBlob.type !== oFile.type) {
+                                    reject(new Error('Cannot resize image in its original format'));
+                                    return;
                                 }
-                            } else {
-                                if (height > iMaxSize) {
-                                    newHeight = iMaxSize;
-                                    newWidth = (width * iMaxSize) / height;
-                                }
-                            }
-
-                            const canvas = document.createElement('canvas');
-                            canvas.width = newWidth;
-                            canvas.height = newHeight;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(img, 0, 0, newWidth, newHeight);
-
-                            // Convert to Blob and create new File
-                            canvas.toBlob(blob => {
-                                if (!blob) {
-                                    return reject(new Error("Failed to create blob"));
-                                }
-                                const newFile = new File([blob], oFile.name, {
-                                    type: oFile.type,
-                                    lastModified: oFile.lastModified
-                                });
-                                resolve(newFile);
-                            }, oFile.type, fQuality); // Adjust quality if needed (0.0 to 1.0)
-                        };
-                        img.onerror = error => reject(error);
+                                resolve(new File([oBlob], oFile.name, {type: oBlob.type, lastModified: oFile.lastModified}));
+                            }, oFile.type, fQuality);
+                        } catch (oError) {
+                            reject(oError);
+                        }
                     };
-                    reader.onerror = error => reject(error);
+                    domImage.onerror = () => {
+                        URL.revokeObjectURL(sUrl);
+                        reject(new Error('Cannot decode image'));
+                    };
+                    domImage.src = sUrl;
                 });
             })($fileObjectJs, $maxSizeJs, $blobQualityJs)
 JS;

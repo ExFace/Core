@@ -1316,21 +1316,10 @@ class DataColumn extends AbstractWidget implements iShowDataColumn, iShowSingleA
         // If there is no caption and its calculated column, try to derive a caption from
         // the calculation expression.
         if ($caption === null && $this->isCalculated()) {
-            $expr = $this->getCalculationExpression();
-            
-            // If it's a data-based (non-static) formula, use the first attribute's name
-            // if available
-            if (! $expr->isStatic()) {
-                $firstAlias = $expr->getRequiredAttributes()[0];
-                if ($firstAlias && $this->getMetaObject()->hasAttribute($firstAlias)) {
-                    $attr = $this->getMetaObject()->getAttribute($firstAlias);
-                    $caption = $attr->getName();
-                }
-            }
-            
+            $expr = $this->getCalculationExpression();            
             // Otherwise just use the entire expression as caption
             if ($caption === null) {
-                $caption = $expr->toString();
+                $caption = $expr->__toString();
             }
         }
         return $caption;
@@ -1363,8 +1352,23 @@ class DataColumn extends AbstractWidget implements iShowDataColumn, iShowSingleA
     }
     
     /**
+     * Additional explanation typically used as tooltip on column headers
      * 
-     * {@inheritDoc}
+     * If not set, the widget will attempt to generate a meaningful hint automatically:
+     * 
+     * - If the widget is bound to an attribute
+     *      - If it has an aggregation like `:SUM`, the hint will remain empty
+     *      - If it is relation and the left-most attribute is the LABEL of its object, the description
+     *      of the relation attribute in the model will be used (not the description of the LABEL attribute)
+     *      - otherwise the description of the attribute will be used as hint
+     * - otherwise the hint will remain empty
+     * 
+     * You can use a static formula as widget hint: e.g. `=Translate()` or `=GetConfg()` or even `=Lookup()`.
+     * 
+     * @uxon-property hint
+     * @uxon-type string|metamodel:formula
+     * @uxon-translatable true
+     * 
      * @see \exface\Core\Widgets\AbstractWidget::setHint()
      */
     public function setHint($value)

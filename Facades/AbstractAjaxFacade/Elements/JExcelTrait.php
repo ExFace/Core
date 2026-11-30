@@ -1,8 +1,14 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
+use exface\Core\Factories\WidgetLinkFactory;
+use exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface;
+use exface\Core\Exceptions\Widgets\WidgetCoordinateUnresolvableError;
+
 use exface\Core\DataTypes\NumberEnumDataType;
+use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
 use exface\Core\Widgets\ButtonGroup;
+use exface\Core\Widgets\Data;
 use exface\Core\Widgets\DataColumn;
 use exface\Core\Interfaces\Actions\ActionInterface;
 use exface\Core\Widgets\InputSelect;
@@ -35,6 +41,7 @@ use exface\Core\Interfaces\Widgets\iCanBeRequired;
 use exface\Core\Widgets\DataButton;
 use exface\Core\Widgets\DataTable;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\SortingDirectionsDataType;
 
 /**
  * Common methods for facade elements based on the jExcel library.
@@ -138,6 +145,8 @@ use exface\Core\CommonLogic\UxonObject;
  */
 trait JExcelTrait 
 {
+    use JsDataValueTrait;
+
     use JsConditionalPropertyTrait;
     
     private $onInitScripts = [];
@@ -180,7 +189,7 @@ trait JExcelTrait
         }
         
         var oFirstRow = {$this->buildJsDataGetter()}.rows[0] || {};
-        oFirstRow["{$columnName}"] = {$linked_element->buildJsValueGetter($link->getTargetColumnId())};
+        oFirstRow["{$columnName}"] = {$linked_element->buildJsValueGetter($link->getTargetCoordinate())};
         {$this->buildJsDataSetter('{rows: [oFirstRow]}')};
         {$this->buildJsFixedFootersSpread()}
     }();
@@ -217,7 +226,7 @@ JS;
         var oData = {
             footer: [
                 {
-                    {$col->getDataColumnName()}: {$linked_element->buildJsValueGetter($link->getTargetColumnId())}
+                    {$col->getDataColumnName()}: {$linked_element->buildJsValueGetter($link->getTargetCoordinate())}
                 }
             ]
         }
@@ -283,6 +292,52 @@ JS;
 
     }
 
+    
+    /**
+     * {@inheritDoc}
+     * 
+     * Supported areas:
+     * 
+     * - `column.<data_column_name>` - the header and all cells of a column
+     * - `column.<data_column_name>$<n>` - the cell of a column in the n-th row from the top of the data (1-based)
+     * - `table` - the entire sheet
+     * 
+     * Unknown areas and columns resolve to the whole widget.
+     * 
+     * @see AbstractJqueryElement::buildCssFocusAreaSelector()
+     */
+    public function buildCssFocusAreaSelector(?string $areaId = null) : string
+    {
+        $sheetSelector = '#' . $this->getId();
+        if ($areaId === null || $areaId === 'table') {
+            return $sheetSelector;
+        }
+        if (! StringDataType::startsWith($areaId, 'column.')) {
+            return $sheetSelector;
+        }
+        $columnName = StringDataType::substringAfter($areaId, 'column.');
+        $rowNumber = null;
+        if (strpos($columnName, '$') !== false) {
+            $rowNumber = StringDataType::substringAfter($columnName, '$', false, false, true);
+            $columnName = StringDataType::substringBefore($columnName, '$', false, false, true);
+        }
+        // jExcel cells have the index of the column in `data-x`. jExcel columns are rendered for all
+        // widget columns in the same order (hidden columns included) - see buildJsJExcelColumns()
+        $colIdx = null;
+        foreach (array_values($this->getWidget()->getColumns()) as $idx => $col) {
+            if ($col->getDataColumnName() === $columnName) {
+                $colIdx = $idx;
+                break;
+            }
+        }
+        if ($colIdx === null) {
+            return $sheetSelector;
+        }
+        if ($rowNumber !== null && is_numeric($rowNumber) && intval($rowNumber) > 0) {
+            return "{$sheetSelector} tbody > tr:nth-child(" . intval($rowNumber) . ") > td[data-x=\"{$colIdx}\"]";
+        }
+        return "{$sheetSelector} thead > tr:first-child > td[data-x=\"{$colIdx}\"], {$sheetSelector} tbody > tr > td[data-x=\"{$colIdx}\"]";
+    }
     
     /**
      * Returns the jQuery element for jExcel - e.g. $('#element_id') in most cases.
@@ -971,7 +1026,7 @@ JS;
             // https://github.com/jspreadsheet/ce/issues/1139
             // https://github.com/jspreadsheet/ce/issues/176 (exactly the same use case/issue)
             // this works as a workaround, but might cause other issues?
-            //  data = data.replace(/"{1,3}/g, '″');
+            //  data = data.replace(/"{1,3}/g, 'â€³');
 
             // OLD PARSING
             // el.jspreadsheet.parseCSV(data, "\\n").forEach(function(aRow){
@@ -1139,7 +1194,6 @@ JS;
         _autoColumnWidth: {$autoColumnWidth},
         _dropdownColWidthLocks: {},
         _valueGetterRow: null,
-        _jsColsCfgCache: null,
         _doNotValidate: {$this->escapeBool($this->getWidget()->getDoNotValidateDynamically())}, 
         getDoNotValidate: function(){
             return this._doNotValidate;
@@ -1197,11 +1251,7 @@ JS;
             return (this._cols[this.getColumnName(iColIdx)] || {});
         },
         getJExcelColumnConfig: function(iColIdx) {
-            // getConfig() is expensive; the returned columns config is stable, so cache it
-            if (this._jsColsCfgCache === null) {
-                this._jsColsCfgCache = this.getJExcel().getConfig().columns;
-            }
-            return (this._jsColsCfgCache[iColIdx] || {});
+            return (this.getJExcel().options.columns[iColIdx] || {});
         },
         lockDropdownColumnWidth: function(iColIdx, domCell) {
             // only needed in auto column width mode
@@ -1498,7 +1548,7 @@ JS;
 
             // if a dropdown source has filters, check if the set value is in the filtered source (jexcel by default just consideres the unfiltered source array)
             // if not, set to empty
-            for (i = 0; i < oJExcel.getConfig().columns.length; i++) {
+            for (i = 0; i < oJExcel.options.columns.length; i++) {
                 if (!this.getColumnModel(i).subsheet && oJExcel.getColumnOptions(i).type == 'autocomplete' && typeof(oJExcel.getColumnOptions(i).filter) == 'function' ) {
                     for (let rowIndex = 0; rowIndex < numRows; rowIndex++) {
                         
@@ -1534,6 +1584,10 @@ JS;
 
             // value is invalid if it does not match any id or name in the filtered source 
             // (check name, in case inital value is passed as parameter (label))
+            // values that were loaded but are not selectable (see _exfKeep) stay valid
+            if (oJExcel.getColumnOptions(iCol).source.some(entry => entry._exfKeep && entry.id == mCellValue)) {
+                return true;
+            }
             if (!aFilteredSrc.some(entry => entry.id == mCellValue || entry.name == mCellValue)) {
                 return false;
             }
@@ -1764,7 +1818,7 @@ JS;
             var oJExcel = oWidget.getJExcel();
             var iColNo = 1;
             oWidget._disabled = bDisable;
-            oJExcel.getConfig().columns.forEach(function(oColCfg, iColIdx){
+            oJExcel.options.columns.forEach(function(oColCfg, iColIdx){
                 var fnDisabler;
                 var aCells = [];
                 if (oColCfg.type === 'hidden') {
@@ -1856,7 +1910,7 @@ JS;
                                 });
                                 //overwrite dropdown source array and resolve promise
                                 if (newData != null){
-                                    oJExcel.getConfig().columns[iColIdx].source =  newData; 
+                                    oJExcel.options.columns[iColIdx].source = newData;
                                 }
                                 resolve();
                             }
@@ -1942,10 +1996,48 @@ JS;
 JS;
     }
     
-    protected function buildJsJExcelColumnModels(?DataColumn $rowNumberCol = null) : string
+    /**
+     * Validates the child-collection selectors supported by this renderer.
+     *
+     * @return void
+     * @throws WidgetConfigurationError
+     */
+    protected function validateSubsheetColumns() : void
     {
         $widget = $this->getWidget();
-        $widget->validateSubsheetColumns();
+        $relations = [];
+        foreach ($widget->getColumns() as $column) {
+            if (! $column->isSubsheetColumn()) {
+                continue;
+            }
+            $relation = $column->getSubsheetRelationAlias();
+            $path = $column->getObjectRelationPathToParent();
+            // The selector currently replaces children through one direct parent relation.
+            if (count($path->getRelations()) !== 1 || ! $path->getRelationFirst()->isForwardRelation()) {
+                throw new WidgetConfigurationError($column, 'Spreadsheet subsheet selectors require a direct forward object_relation_path_to_parent from the child object to the spreadsheet object.');
+            }
+            // Stable parent and child identities are needed to retain existing linking records.
+            if (! $widget->getMetaObject()->hasUidAttribute()
+                || $path->getRelationFirst()->getRightKeyAttribute()->getAlias() !== $widget->getMetaObject()->getUidAttribute()->getAlias()) {
+                throw new WidgetConfigurationError($column, 'Spreadsheet subsheet selectors require a relation to the parent UID attribute.');
+            }
+            if (! $column->getMetaObject()->hasUidAttribute()) {
+                throw new WidgetConfigurationError($column, 'Spreadsheet subsheet selectors require a child UID attribute.');
+            }
+            // Multiple selectors could otherwise replace the same collection independently.
+            if (isset($relations[$relation]) || ! ($column->getCellWidget() instanceof InputSelect)
+                || ! $column->isBoundToAttribute() || ! $column->getAttribute()->isRelation()
+                || $column->isCalculated() || $column->hasFooter()) {
+                throw new WidgetConfigurationError($column, 'Subsheet editing supports one relation selector column per child relation, without calculations or footers.');
+            }
+            $relations[$relation] = true;
+        }
+    }
+
+    protected function buildJsJExcelColumnModels(?DataColumn $rowNumberCol = null) : string
+    {
+        $this->validateSubsheetColumns();
+        $widget = $this->getWidget();
         $columnsJson = '';
         /* @var $col \exface\Core\Widgets\DataColumn */
         foreach ($widget->getColumns() as $colIdx => $col) {
@@ -2295,7 +2387,7 @@ JS;
                         if ($linked_element) {
                             $js .= <<<JS
                     
-             jqFooter.find('td[data-x="{$colIdx}"]').text({$linked_element->buildJsValueGetter($link->getTargetColumnId())});
+             jqFooter.find('td[data-x="{$colIdx}"]').text({$linked_element->buildJsValueGetter($link->getTargetCoordinate())});
     
 JS;
                     }
@@ -2627,6 +2719,7 @@ JS;
             throw new FacadeLogicError('Dropdowns that are used in a DataSpreadSheet must be bound to an attribute.');
         }
         $filterJs = '';
+        $keepUnknownJs = '';
 
         // only use lazy loading is it is explicitly set (e.g. in uxon)
         if (! ($cellWidget instanceof InputCombo) || $cellWidget->getLazyLoading(null) !== true) {
@@ -2739,7 +2832,14 @@ JS;
                     foreach ($cellWidget->getSelectableOptions() as $key => $val) {
                         $srcData[] = ['id' => $key, 'name' => $val]; 
                     } 
-                }         
+                }
+                $keepUnknownJs = 'exfKeepUnknownValues: true,';
+                $valueType = $cellWidget->getValueDataType();
+                if ($valueType instanceof EnumDataTypeInterface) {
+                    // Labels of all enum values: used to display loaded values, that are not selectable
+                    $keepUnknownJs .= 'exfAllLabels: ' . json_encode((object) $valueType->getLabels()) . ',';
+                }
+                $filterJs = 'filter: function(instance, cell, x, y, source) { return source.filter(function(oOpt) { return ! oOpt._exfKeep; }); },';
             }
             $srcJson = json_encode($srcData);
         } else {
@@ -2815,7 +2915,7 @@ JS;
             $this->addOnInitScript($refreshDropdownJs);
         }
         
-        return "options: {newOptions: false}, source: {$srcJson}, {$filterJs}";
+        return "options: {newOptions: false}, source: {$srcJson}, {$keepUnknownJs} {$filterJs}";
     }
     
     /**
@@ -3091,7 +3191,6 @@ JS;
     // when re-setting data (e.g. zwischenspeichern), the element doesnt get destroyed, 
     // so we need to set the loading flag again
     jqCtrl[0].exfWidget.bLoaded = false;
-    jqCtrl[0].exfWidget._jsColsCfgCache = null;
 
     if (oData !== undefined && Array.isArray(oData.rows)) {
         aData = {$this->buildJsConvertDataToArray('oData.rows')}
@@ -3104,7 +3203,26 @@ JS;
             aData.push([]);
         }
     }
+    // Make sure values missing in the static dropdown options are still displayed.
+    // They are marked as `_exfKeep` and hidden from the dropdown list by the column filter.
+    jqCtrl[0].exfWidget.getJExcel().options.columns.forEach(function(oColCfg, iColIdx) {
+        if (! oColCfg.exfKeepUnknownValues || ! Array.isArray(oColCfg.source)) {
+            return;
+        }
+        var aKnown = {};
+        oColCfg.source.forEach(function(oOpt) { aKnown[String(oOpt.id)] = true; });
+        aData.forEach(function(aRow) {
+            var mVal = aRow[iColIdx];
+            if (mVal === undefined || mVal === null || mVal === '' || aKnown[String(mVal)]) {
+                return;
+            }
+            aKnown[String(mVal)] = true;
+            var sLabel = (oColCfg.exfAllLabels || {})[String(mVal)];
+            oColCfg.source.push({id: String(mVal), name: sLabel !== undefined && sLabel !== null ? String(sLabel) : String(mVal), _exfKeep: true});
+        });
+    });
     jqCtrl.jspreadsheet('setData', aData);
+    {$this->buildJsJExcelSortIndicators('jqCtrl[0].exfWidget.getJExcel()')};
     jqCtrl[0].exfWidget.refreshConditionalColumnVisibility(true);
     {$this->buildJsResetSelection('jqCtrl')};
 
@@ -3280,7 +3398,7 @@ JS;
                 $link = $valueExpr->getWidgetLink($cellWidget);
                 $linkedEl = $this->getFacade()->getElement($link->getTargetWidget());
                 $addLocalValuesToRowJs .= <<<JS
-                $oExcelElJs.jspreadsheet.setValueFromCoords({$colIdx}, parseInt({$iRowJs}), {$linkedEl->buildJsValueGetter($link->getTargetColumnId())}, true);
+                $oExcelElJs.jspreadsheet.setValueFromCoords({$colIdx}, parseInt({$iRowJs}), {$linkedEl->buildJsValueGetter($link->getTargetCoordinate())}, true);
 
 JS;
             } 
@@ -3297,33 +3415,75 @@ JS;
     }
     
     /**
+     * Supports the spreadsheet row-count coordinate and standard data coordinates.
      *
+     * {@inheritDoc}
+     * @see AbstractJqueryElement::validateValueGetterCoordinate()
+     */
+    protected function validateValueGetterCoordinate(WidgetLinkCoordinateInterface $coord) : void
+    {
+        $column = $coord->getColumnCoordinate();
+        if ($column !== null && mb_strtolower($column) === Data::COORDINATE_ROWCOUNT) {
+            return;
+        }
+        $this->validateDataValueGetterCoordinate($coord);
+    }
+
+    /**
+     * {@inheritDoc}
      * @see AbstractJqueryElement::buildJsValueGetter()
      */
-    public function buildJsValueGetter($columnName = null, $row = null, bool $filterTargetIsSpreadsheet = false) : string
+    public function buildJsValueGetter(string|WidgetLinkCoordinateInterface|null $coord = null) : string
     {
-        if (is_null($columnName)) {
-            if ($this->getWidget()->hasUidColumn() === true) {
-                $col = $this->getWidget()->getUidColumn();
-            } else {
-                throw new FacadeRuntimeError('Cannot create a value getter for a data widget without a UID column: either specify a column to get the value from or a UID column for the table.');
-            }
-        } else {
-            if (! $col = $this->getWidget()->getColumnByDataColumnName($columnName)) {
-                $col = $this->getWidget()->getColumnByAttributeAlias($columnName);
-            }
-        }
+        return $this->buildJsSpreadsheetValueGetter(WidgetLinkFactory::createCoordinateFromAnything($coord));
+    }
 
+    /**
+     * Keeps current-row spreadsheet filter evaluation separate from explicit link coordinates.
+     *
+     * @param \exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface $coord
+     * @param bool $filterTargetIsSpreadsheet
+     * @return string
+     */
+    protected function buildJsSpreadsheetValueGetter(WidgetLinkCoordinateInterface $coord, bool $filterTargetIsSpreadsheet = false) : string
+    {
+        $this->validateValueGetterCoordinate($coord);
+        $columnName = $coord->getColumnCoordinate();
         // handle rowcount col for ui5 facade
-        if (mb_strtolower($columnName) === '~rowcount') {
+        if ($columnName !== null && mb_strtolower($columnName) === Data::COORDINATE_ROWCOUNT) {
                 return $this->buildJsCountRows();
         }
-
+        $col = $coord->findColumn($this->getWidget());
         if ($col === null) {
-            throw new WidgetConfigurationError($this->getWidget(), 'Cannot create a filter for column "' . $columnName . '" in the spreadsheet widget "' . $this->getWidget()->getId() . '": column does not exist!');
+            throw new WidgetCoordinateUnresolvableError($this->getWidget(), $coord, 'Cannot create a filter for column "' . $columnName . '" in the spreadsheet widget "' . $this->getWidget()->getId() . '": column does not exist!');
         }
 
         $delimiter = $col->isBoundToAttribute() ? $col->getAttribute()->getValueListDelimiter() : EXF_LIST_SEPARATOR;
+        $row = $coord->getRowCoordinate();
+        if ($row !== null) {
+            if ($coord->isTargetingRowNumber()) {
+                $rowsJs = "rows[{$row}] === undefined ? [] : [rows[{$row}]]";
+            } elseif ($coord->isTargetingLoadedRows() === true) {
+                $rowsJs = 'rows';
+            } else {
+                $rowsJs = "jqEl.jspreadsheet('getSelectedRows', true).map(function(index){ return rows[index]; }).filter(function(row){ return row !== undefined; })";
+            }
+            $nameJs = json_encode($col->getDataColumnName(), JSON_THROW_ON_ERROR);
+            $valueJs = $coord->isTargetingRowNumber() && ! $coord->hasAggregator()
+                ? "(selected[0] === undefined ? '' : (selected[0][{$nameJs}] ?? ''))"
+                : $this->buildJsAggregateColumnValues('selected', $col, $coord);
+            return <<<JS
+(function(jqEl){
+    var widget = jqEl[0]?.exfWidget;
+    if (! widget || widget.bLoaded !== true) {
+        return '';
+    }
+    var rows = widget.getData() || [];
+    var selected = {$rowsJs};
+    return {$valueJs};
+})({$this->buildJsJqueryElement()})
+JS;
+        }
 
         // check if requested data is for filter, or conditionize (disabled if/required if)
         // -> if it is for a self-referencing filter, use value from the current row
@@ -3570,7 +3730,9 @@ JS;
                     $targetWidget = $expr->getWidgetLink($cellWidget)->getTargetWidget()->getId(); 
                     $isTargetWidget = ($targetWidget === $this->getWidget()->getId(true)) ? true : false;
 
-                    $valueJs = $linked_element->buildJsValueGetter($link->getTargetColumnId(), null, $isTargetWidget);
+                    $valueJs = $isTargetWidget
+                        ? $this->buildJsSpreadsheetValueGetter(WidgetLinkFactory::createCoordinateFromAnything($link->getTargetCoordinate()), true)
+                        : $linked_element->buildJsValueGetter($link->getTargetCoordinate());
                 }
                 break;
             case $expr->isFormula() === false && $expr->isMetaAttribute() === false:
@@ -3716,6 +3878,36 @@ JS;
     {
         $scripts = array_unique($this->onInitScripts);
         return implode("\n", $scripts);
+    }
+
+        /**
+     * Reflect server-side sorting without reordering rows or creating edit history.
+     */
+    protected function buildJsJExcelSortIndicators(string $jExcelJs) : string
+    {
+        $sorters = [];
+        foreach ($this->getWidget()->getSorters() as $sorter) {
+            $sorters[$sorter->getProperty('attribute_alias')] =
+                strtoupper($sorter->getProperty('direction') ?? '') === SortingDirectionsDataType::DESC
+                    ? 'arrow-up'
+                    : 'arrow-down';
+        }
+        $classes = [];
+        foreach ($this->getWidget()->getColumns() as $column) {
+            $classes[] = $sorters[$column->getAttributeAlias()] ?? null;
+        }
+        $classesJs = json_encode($classes);
+        return <<<JS
+    (function(oJExcel) {
+        var aSortClasses = {$classesJs};
+        oJExcel.headers.forEach(function(oHeader, iCol) {
+            oHeader.classList.remove('arrow-up', 'arrow-down');
+            if (aSortClasses[iCol] !== null && aSortClasses[iCol] !== undefined) {
+                oHeader.classList.add(aSortClasses[iCol]);
+            }
+        });
+    })({$jExcelJs});
+JS;
     }
 
 }
