@@ -38,6 +38,8 @@ Now let's crate a meta object for the language.
 
 This will send us one step further in the main menu to the list of meta objects. Since we wanted to see the objects of our app specifically, the list is already filtered by app. You should now see the new `Language` object in the table.
 
+For PostgreSQL, `COMMENT ON TABLE` supplies the short description of the new meta object, and `COMMENT ON COLUMN` supplies the short description of a new attribute. These comments are imported on creation; generating the model again does not overwrite descriptions of existing objects or attributes.
+
 ## 2. Get to know the meta object structure
 
 Double click it to open the object editor (or press the <kbd>Edit</kbd> at the top of the table). 
