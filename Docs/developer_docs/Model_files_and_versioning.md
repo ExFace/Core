@@ -12,6 +12,11 @@ files in the `Model` folder of every app. When an app is exported, the
 repaired, its model in the database is completely replaced by the data in
 the exported JSON files.
 
+When writing model rows, the exporter uses the declared column type. Numeric
+columns are written as JSON numbers, while semantic versions and numeric-looking
+text retain their spelling (for example, `"2.0"` and `"00123"`). Existing files
+that are reused because their data has not changed are not automatically rewritten.
+
 Page exports keep the existing JSON file unchanged when only creation or
 modification timestamps or users differ. Page templates are local to the
 installation and are not exported. Real page changes write the full current
