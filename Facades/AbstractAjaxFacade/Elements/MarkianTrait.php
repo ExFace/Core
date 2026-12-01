@@ -74,6 +74,12 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
  * same host. A different host value intentionally discards pending drafts and
  * resets editor history; identical projected values are left unchanged.
  * 
+ * The adapter destroys its handle as soon as the host element leaves the document
+ * (e.g. a closed dialog). Elements that keep their own reference to the handle must
+ * pass `fnOnDetach` to `MarkianAdapter.mount()`; elements that look it up via
+ * `_exfMarkian` on every access need nothing, but lose their draft. See
+ * https://github.com/exface/core/blob/1.x-dev/Docs/developer_docs/Facades/Common_JS_libraries/Markian_adapter_lifecycle.md
+ * 
  * `buildJsMarkdownInitEditor()` always creates an editor, even if its compatibility
  * argument is true. Display elements must initialize `MarkianViewer` through
  * `MarkianAdapter.mount()` with viewer mode enabled and use
