@@ -117,6 +117,14 @@ Server validation waits for a typing pause (about 700 ms after JSONEditor's own
 autosuggest request aborts the previous one; superseded results never update
 the editor and aborted requests are not reported as errors.
 
+If background validation fails to run, a separate warning triangle appears in the
+editor toolbar. Open it to read the latest diagnostics and their Log-IDs, when
+available. Diagnostics are entries with `path: null` in the same JSON array as
+ordinary validation findings. They do not mark a field or open a dialog; a finding
+with `path: []` still marks the root. The warning clears on a response with no
+global diagnostics. The server logs validation failures and includes technical
+exception details in diagnostics only when debug mode is active.
+
 Consequently, every server operation is gated by browser connectivity, the
 launcher's `isOnline()` state when present, and `serverAvailable()`. UI5 permits
 these endpoints only when the configured online backend is

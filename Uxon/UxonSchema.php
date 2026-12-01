@@ -1139,15 +1139,7 @@ class UxonSchema implements UxonSchemaInterface
             return $this;
         }
         
-        $cache = $this->schemaCache[$class];
-        if ($cache !== null) {
-            return $cache;
-        } else {
-            $schema = new $class($this->getWorkbench(), $this);
-            $this->schemaCache[$class] = $schema;
-        }
-        
-        return $schema;
+        return $this->schemaCache[$class] ??= new $class($this->getWorkbench(), $this);
     }
     
     /**

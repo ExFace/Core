@@ -76,6 +76,7 @@ use exface\Core\Exceptions\Contexts\ContextAccessDeniedError;
 use exface\Core\DataTypes\BooleanDataType;
 use exface\Core\Exceptions\DataSheets\DataNotFoundError;
 use exface\Core\Exceptions\UxonParserError;
+use exface\Core\Uxon\DataSheetSchema;
 
 /**
  * Default implementation of DataSheetInterface
@@ -3831,7 +3832,7 @@ class DataSheet implements DataSheetInterface
      */
     public static function getUxonSchemaClass() : ?string
     {
-        return null;
+        return DataSheetSchema::class;
     }
     
     /**

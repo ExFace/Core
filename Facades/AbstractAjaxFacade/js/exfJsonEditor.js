@@ -54,6 +54,7 @@
         var jqEditor = $(domEditor);
         var jqHint;
         var jqUnavailable;
+        var jqValidationFailure;
         // Only the latest validation and autosuggest request matter - older ones are aborted.
         var oPendingValidation = null;
         var oAutosuggestAbort = null;
@@ -94,6 +95,7 @@
                 if (!bAvailable) {
                     delete oEditor._autosuggestLastResult;
                     jqEditor.find('[id$="_warning"]').remove();
+                    clearValidationFailure();
                 }
                 updatePresetHint();
             }
@@ -166,7 +168,7 @@
          */
         function validateLater(oJson) {
             cancelValidation();
-            return new Promise(function (fnResolve, fnReject) {
+            return new Promise(function (fnResolve) {
                 var oPending = {resolve: fnResolve, abort: null};
                 oPendingValidation = oPending;
                 oPending.timer = later(function () {
@@ -178,26 +180,30 @@
                     oPending.abort = new AbortController();
                     exf_performValidation('', JSON.stringify(oJson), oPending.abort.signal).then(function (aErrors) {
                         if (oPendingValidation !== oPending) return;
-                        oPendingValidation = null;
                         if (!refreshServerAvailability()) {
+                            oPendingValidation = null;
                             fnResolve([]);
                             return;
                         }
                         if (!Array.isArray(aErrors)) {
                             throw new Error(t('ERROR.MALFORMED_RESPONSE'));
                         }
-                        exf_toggleErrorWarning($, domEditor.id, aErrors[0]);
-                        fnResolve(aErrors);
-                    }).catch(function (oError) {
-                        // Superseded or destroyed - the promise was resolved by cancelValidation()
-                        if (oPending.abort.signal.aborted) return;
+                        // An empty path denotes a root finding; only null denotes a global diagnostic.
+                        var aFindings = aErrors.filter(function (oError) { return Array.isArray(oError.path); });
+                        var aFailures = aErrors.filter(function (oError) { return oError.path === null; });
+                        exf_toggleErrorWarning($, domEditor.id, aFindings[0]);
+                        showValidationFailures(aFailures);
                         oPendingValidation = null;
-                        if (!refreshServerAvailability()) {
-                            fnResolve([]);
-                            return;
+                        fnResolve(aFindings);
+                    }).catch(function (oError) {
+                        if (oPendingValidation !== oPending) return;
+                        oPendingValidation = null;
+                        if (refreshServerAvailability()) {
+                            console.error(oError);
+                            exf_toggleErrorWarning($, domEditor.id, null);
+                            showValidationFailures([{message: oError.message}]);
                         }
-                        reportError(oError);
-                        fnReject(oError);
+                        fnResolve([]);
                     });
                 }, VALIDATION_DELAY_MS);
             });
@@ -422,6 +428,12 @@
         	      body: formData, // body data type must match "Content-Type" header
         	   }
             )
+            .then(function (oResponse) {
+                if (!oResponse.ok) {
+                    throw new Error([oResponse.status, oResponse.statusText].filter(Boolean).join(' '));
+                }
+                return oResponse;
+            })
           	.then(exf_validateResponse);
         }
 
@@ -579,6 +591,58 @@
                     false,
                      "jsoneditor-modal-nopadding jsoneditor-modal-maximized"
                 );
+            });
+        }
+
+        function placeValidationFailure() {
+            if (!jqValidationFailure) return;
+            var jqMenu = jqEditor.children('.jsoneditor').children('.jsoneditor-menu');
+            var jqSearch = jqMenu.children('.jsoneditor-search');
+            jqValidationFailure.toggleClass('exf-jsoneditor-validation-failure-floating', !jqMenu.length);
+            if (jqSearch.length) {
+                jqValidationFailure.insertBefore(jqSearch);
+            } else {
+                jqValidationFailure.appendTo(jqMenu.length ? jqMenu : jqEditor);
+            }
+        }
+
+        function clearValidationFailure() {
+            if (jqValidationFailure) {
+                jqValidationFailure.remove();
+                jqValidationFailure = null;
+            }
+        }
+
+        function showValidationFailures(aFailures) {
+            if (!aFailures.length) {
+                clearValidationFailure();
+                return;
+            }
+            var sTitle = t('WARNING.CAPTION') || 'Warning';
+
+            if (!jqValidationFailure) {
+                jqValidationFailure = $('<details class="exf-jsoneditor-validation-failure"></details>');
+                $('<summary><span aria-hidden="true">&#9888;</span></summary>')
+                    .attr({title: sTitle, 'aria-label': sTitle})
+                    .appendTo(jqValidationFailure);
+                $('<div class="exf-jsoneditor-validation-failure-body" tabindex="0"></div>')
+                    .append($('<strong></strong>').text(sTitle), $('<ul></ul>'))
+                    .appendTo(jqValidationFailure);
+                jqValidationFailure.on('keydown', function (oEvent) {
+                    if (oEvent.key === 'Escape' && this.open) {
+                        oEvent.stopPropagation();
+                        this.open = false;
+                        this.querySelector('summary').focus();
+                    }
+                }).on('focusout', function (oEvent) {
+                    if (!this.contains(oEvent.relatedTarget)) this.open = false;
+                });
+                placeValidationFailure();
+            }
+            var jqList = jqValidationFailure.find('ul').empty();
+            aFailures.forEach(function (oFailure) {
+                var aLines = [oFailure.message, oFailure.logid && 'LOG-' + oFailure.logid].filter(Boolean);
+                $('<li></li>').text(aLines.join('\n') || sTitle).appendTo(jqList);
             });
         }
 
@@ -1758,6 +1822,7 @@
                 exf_addHelpButton($, domEditor.id, oConfig.helpUrl, t('HELP'));
             }
             refreshServerAvailability();
+            placeValidationFailure();
         }
 
         if (oConfig.uxon && oConfig.autosuggest) {
@@ -1878,6 +1943,7 @@
                 oGlobal.removeEventListener('online', refreshServerAvailability);
                 oGlobal.removeEventListener('offline', refreshServerAvailability);
                 cancelValidation();
+                clearValidationFailure();
                 if (oAutosuggestAbort) {
                     oAutosuggestAbort.abort();
                     oAutosuggestAbort = null;
