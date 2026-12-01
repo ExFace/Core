@@ -17,53 +17,15 @@
     "save_component_data": {
       "object_alias": "exface.Core.OBJECT",
       "columns": [
-        {
-          "attribute_alias": "UID"
-        },
-        {
-          "attribute_alias": "NAME"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        },
-        {
-          "attribute_alias": "APP"
-        },
-        {
-          "attribute_alias": "DATA_ADDRESS"
-        },
+        {"attribute_alias": "UID"},
+        {"attribute_group_alias": "~EDITABLE"},
         {
           "attribute_alias": "ATTRIBUTE",
           "nested_data": {
             "object_alias": "exface.Core.ATTRIBUTE",
             "columns": [
-              {
-                "attribute_alias": "UID"
-              },
-              {
-                "attribute_alias": "NAME"
-              },
-              {
-                "attribute_alias": "ALIAS"
-              },
-              {
-                "attribute_alias": "DATATYPE"
-              },
-              {
-                "attribute_alias": "DATA_ADDRESS"
-              },
-              {
-                "attribute_alias": "TYPE"
-              },
-              {
-                "attribute_alias": "REQUIREDFLAG"
-              },
-              {
-                "attribute_alias": "EDITABLEFLAG"
-              },
-              {
-                "attribute_alias": "WRITABLEFLAG"
-              }
+              {"attribute_alias": "UID"},
+              {"attribute_group_alias": "~EDITABLE"}
             ]
           }
         }
@@ -92,36 +54,8 @@
     "save_component_data": {
       "object_alias": "exface.Core.ATTRIBUTE",
       "columns": [
-        {
-          "attribute_alias": "UID"
-        },
-        {
-          "attribute_alias": "OBJECT"
-        },
-        {
-          "attribute_alias": "NAME"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        },
-        {
-          "attribute_alias": "DATATYPE"
-        },
-        {
-          "attribute_alias": "DATA_ADDRESS"
-        },
-        {
-          "attribute_alias": "TYPE"
-        },
-        {
-          "attribute_alias": "REQUIREDFLAG"
-        },
-        {
-          "attribute_alias": "EDITABLEFLAG"
-        },
-        {
-          "attribute_alias": "WRITABLEFLAG"
-        }
+        {"attribute_alias": "UID"},
+        {"attribute_group_alias": "~EDITABLE"}
       ]
     },
     "search_selector_data": {
@@ -129,30 +63,14 @@
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "OBJECT__ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "ALIAS", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "OBJECT__ALIAS_WITH_NS", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias": "OBJECT__ALIAS_WITH_NS"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        }
+        {"attribute_alias": "OBJECT__ALIAS_WITH_NS"},
+        {"attribute_alias": "ALIAS"}
       ]
     }
   },
@@ -232,11 +150,7 @@
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
@@ -269,22 +183,7 @@
       "object_alias": "exface.Core.PAGE",
       "columns": [
         { "attribute_alias": "UID" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "TEMPLATE" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "INTRO" },
-        { "attribute_alias": "CONTENT" },
-        { "attribute_alias": "MENU_PARENT" },
-        { "attribute_alias": "MENU_POSITION" },
-        { "attribute_alias": "REPLACE_PAGE" },
-        { "attribute_alias": "AUTO_UPDATE_WITH_APP" },
-        { "attribute_alias": "MENU_VISIBLE" },
-        { "attribute_alias": "PUBLISHED" },
-        { "attribute_alias": "MENU_HOME" },
-        { "attribute_alias": "ICON_SET" },
-        { "attribute_alias": "ICON" }
+        { "attribute_group_alias": "~EDITABLE" }
       ]
     },
     "search_selector_data": {
@@ -320,6 +219,10 @@
     "selector":  {
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataTypeSelector",
       "factory": "\\exface\\Core\\Factories\\DataTypeFactory::create"
+    },
+    "prototypes": {
+      "app_subfolder": "DataTypes",
+      "class_suffix": "DataType"
     },
     "documentation": {
       "app_docs": null,
@@ -379,6 +282,10 @@
     "selector":  {
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\BehaviorSelector",
       "factory": "\\exface\\Core\\Factories\\BehaviorFactory::createFromSelector"
+    },
+    "prototypes": {
+      "app_subfolder": "Behaviors",
+      "class_suffix": "Behavior"
     },
     "documentation": {
       "app_docs": null,
@@ -703,6 +610,10 @@
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataConnectionSelector",
       "factory": "\\exface\\Core\\Factories\\DataConnectionFactory::createFromSelector"
     },
+    "prototypes": {
+      "app_subfolder": "DataConnectors",
+      "class_suffix": "Connector"
+    },
     "documentation": {
       "app_docs": null,
       "ai_instructions": null,
@@ -786,6 +697,34 @@
       ]
     }
   },
+  "communication_message": {
+    "name": "Communication message",
+    "description": "Messages are sent through communication channels. They can be created from templates. Messages have different prototypes for email, in-app notifications, etc. Messages have no separate model - their models are stored in templates or inside triggers like actions or behaviors, that send messages.",
+    "uxon_properties": [
+      "message"
+    ],
+    "selector": {
+      "class": "\\exface\\Core\\CommonLogic\\Selectors\\CommunicationChannelSelector",
+      "factory": "\\exface\\Core\\Factories\\CommunicationFactory::createMessageFromPrototype"
+    },
+    "prototypes": {
+      "app_subfolder": "Communication/Messages",
+      "class_suffix": "Message"
+    },
+    "search_selector_data": {
+      "object_alias": "exface.Core.COMMUNICATION_MESSAGE_PROTOTYPE",
+      "filters": {
+        "operator": "OR",
+        "conditions": [
+          { "expression": "NAME", "comparator": "=", "value": "[#~query#]" }
+        ]
+      },
+      "columns": [
+        { "attribute_alias": "NAME" },
+        { "attribute_alias": "PATHNAME_RELATIVE", "name": "Selector" }
+      ]
+    }
+  },
   "scheduler": {
     "name": "Scheduler",
     "description": "Scheduled background tasks with a schedule, action configuration and task parameters",
@@ -849,80 +788,6 @@
       "columns": [
         { "attribute_alias": "UID" },
         { "attribute_alias": "NAME" }
-      ]
-    }
-  },
-  "connection": {
-    "name": "Data connection",
-    "description": "Connections to external data sources (databases, APIs, etc.). While the data source defines the type of source (e.g. MySQL, JSON API, etc.), the connection defines the concrete IP address or URL, the authentication credentials, etc.",
-    "uxon_properties": [
-      "connection_alias"
-    ],
-    "selector":  {
-      "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataConnectionSelector",
-      "factory": "\\exface\\Core\\Factories\\DataConnectionFactory::createFromSelector"
-    },
-    "documentation": {
-      "app_docs": null,
-      "ai_instructions": null,
-      "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
-    },
-    "save_component_data": {
-      "object_alias": "exface.Core.CONNECTION",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "TIME_ZONE" },
-        { "attribute_alias": "LABEL" },
-        { "attribute_alias": "CONNECTOR" },
-        { "attribute_alias": "CONFIG" },
-        { "attribute_alias": "READONLY" },
-        { "attribute_alias": "ALIAS" }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.CONNECTION",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "ALIAS_WITH_NS"
-        }
-      ]
-    },
-    "search_prototype_data": {
-      "object_alias": "exface.Core.DATA_CONNECTOR",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
       ]
     }
   }
