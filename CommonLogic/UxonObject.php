@@ -163,14 +163,17 @@ class UxonObject implements \IteratorAggregate
      * The output can be optionally prettified, improving human readability
      *
      * @param boolean $prettify            
+     * @param boolean $numericsAsNumbers
      */
-    public function toJson($prettify = false)
+    public function toJson(bool $prettify = false, bool $numericsAsNumbers = true)
     {
         $options = $prettify ? JSON_PRETTY_PRINT : null;
-        // Force number to be numbers and not numeric strings to make sure
-        // the JSON looks the same on different systems (e.g. Microsoft IIS would
-        // otherwise use numbers and Apache - numeric strings)
-        $options = $options | JSON_NUMERIC_CHECK;
+        if ($numericsAsNumbers) {
+            // Force number to be numbers and not numeric strings to make sure
+            // the JSON looks the same on different systems (e.g. Microsoft IIS would
+            // otherwise use numbers and Apache - numeric strings)
+            $options = $options | JSON_NUMERIC_CHECK;
+        }
         // Do not hex unicode characters
         $options = $options | JSON_UNESCAPED_UNICODE;
         // Leave forward slashes
