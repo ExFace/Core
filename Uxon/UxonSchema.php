@@ -1135,7 +1135,11 @@ class UxonSchema implements UxonSchemaInterface
             $class = $prototypeClass::getUxonSchemaClass();
         } 
         
-        if ($class === null || is_a($this, $class, true)) {
+        if ($class === null) {
+            $class = UxonSchema::class;
+        }
+
+        if (is_a($this, $class, true)) {
             return $this;
         }
         
