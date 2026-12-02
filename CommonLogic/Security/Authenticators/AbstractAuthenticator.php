@@ -307,7 +307,8 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             $dataSheet = DataSheetFactory::createFromObjectIdOrAlias($exface, 'exface.Core.USER_AUTHENTICATOR');
             $dataSheet->getColumns()->addMultiple([
                 'DISABLED_FLAG',
-                'PROPERTIES_UXON'
+                'PROPERTIES_UXON',
+                'AUTHENTICATOR_USER_ID'
             ]);
             $dataSheet->getFilters()
             ->addConditionFromString('AUTHENTICATOR_USERNAME', $username, ComparatorDataType::EQUALS)
@@ -320,11 +321,21 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     
     /**
      * Writes/Updates log for successful login for this authenticator and given user and username.
+     * 
+     * The log is the user-authenticator mapping (`exface.Core.USER_AUTHENTICATOR`) of THIS authenticator
+     * and the given external username - other authentication methods of the same user are not touched.
+     * 
+     * If `$authenticatorUserId` is passed (e.g. the `oid` from Microsoft Entra ID), it is saved in that
+     * mapping too. An already saved ID is never overwritten. Pass `null` if the authenticator does not
+     * know a stable external user id - nothing is saved then.
      *
      * @param UserInterface $user
      * @param string $username
+     * @param UxonObject|null $properties
+     * @param string|null $authenticatorUserId
+     * @return AbstractAuthenticator
      */
-    protected function logSuccessfulAuthentication(UserInterface $user, string $username, UxonObject $properties = null) : AbstractAuthenticator
+    protected function logSuccessfulAuthentication(UserInterface $user, string $username, UxonObject $properties = null, ?string $authenticatorUserId = null) : AbstractAuthenticator
     {
         $dataSheet = $this->getAuthenticatorData($username);
         $row = [
@@ -335,6 +346,9 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
         ];
         if ($properties !== null) {
             $row['PROPERTIES_UXON'] = $properties->isEmpty() ? null : $properties->toJson();
+        }
+        if ($this->isAuthenticatorUserIdToBeSaved($dataSheet, $username, $authenticatorUserId)) {
+            $row['AUTHENTICATOR_USER_ID'] = $authenticatorUserId;
         }
         if ($dataSheet->isEmpty()) {
             $dataSheet->addRow($row);
@@ -347,6 +361,56 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
         }
         
         return $this;
+    }
+    
+    /**
+     * Checks if the external user id should be written to the mapping of the current login.
+     * 
+     * Simple rules:
+     * - no id given: save nothing
+     * - no mapping yet: save the id in the new mapping
+     * - more than one mapping: save nothing, because it is not clear which one is meant
+     * - mapping has no id yet: save the id
+     * - mapping has the same id: nothing to do
+     * - mapping has a different id: keep the old id and write a warning to the log TODO SR: discuss this behavior with Andrej
+     * 
+     * @param DataSheetInterface $authenticatorData
+     * @param string $username
+     * @param string|null $authenticatorUserId
+     * @return bool
+     */
+    protected function isAuthenticatorUserIdToBeSaved(DataSheetInterface $authenticatorData, string $username, ?string $authenticatorUserId) : bool
+    {
+        if ($authenticatorUserId === null || $authenticatorUserId === '') {
+            return false;
+        }
+        
+        switch ($authenticatorData->countRows()) {
+            case 0:
+                return true;
+            case 1:
+                break;
+            default:
+                return false;
+        }
+        
+        $savedId = $authenticatorData->getCellValue('AUTHENTICATOR_USER_ID', 0);
+        if ($savedId === null || $savedId === '') {
+            return true;
+        }
+        
+        if ($savedId !== $authenticatorUserId) {
+            $this->getWorkbench()->getLogger()->warning(
+                'Authenticator "' . $this->getId() . '" received a different external user id for "' . $username . '" than the one saved. The saved id was not changed.',
+                [
+                    'authenticator' => $this->getId(),
+                    'authenticator_username' => $username,
+                    'saved_authenticator_user_id' => $savedId,
+                    'received_authenticator_user_id' => $authenticatorUserId
+                ]
+            );
+        }
+        return false;
     }
     
     /**
