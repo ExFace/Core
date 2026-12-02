@@ -1024,10 +1024,27 @@ JS);
         let sLastUploadedName = null;
 
         const fnRevealSlide = function(iSlide) {
-            if (iSlide >= 0) {
-                jqGallery.slick('slickGoTo', iSlide, true);
-                jqGallery.slick('setPosition');
+            if (iSlide < 0) {
+                return;
             }
+            const oSlick = jqGallery.slick('getSlick');
+            let iFirstSlide = iSlide;
+            if (oSlick.options.variableWidth && !oSlick.options.vertical && !oSlick.options.centerMode) {
+                const domSlide = oSlick.\$slides[iSlide];
+                const fViewportWidth = oSlick.\$list.width();
+                const oSlideRect = domSlide.getBoundingClientRect();
+                // Start at the earliest thumbnail that fits alongside the new one.
+                while (iFirstSlide > 0) {
+                    const oPreviousRect = oSlick.\$slides[iFirstSlide - 1].getBoundingClientRect();
+                    const fSpan = oSlick.options.rtl ? oPreviousRect.right - oSlideRect.left : oSlideRect.right - oPreviousRect.left;
+                    if (fSpan > fViewportWidth) {
+                        break;
+                    }
+                    iFirstSlide--;
+                }
+            }
+            jqGallery.slick('slickGoTo', iFirstSlide, true);
+            jqGallery.slick('setPosition');
         };
         const fnGetRemovePress = function() {
             {$removePressJs}
@@ -1067,10 +1084,18 @@ JS);
                 .append($('<i aria-hidden="true">').addClass(oFile.type === 'application/pdf' ? 'fa fa-file-pdf-o' : 'fa fa-file-o'))
                 .append($('<div class="imagecarousel-title">').text(oFile.name));
             if (oFile.type.startsWith('image/')) {
-                $('<img class="exf-gallery-thumbnail">').attr('alt', oFile.name)
-                    .one('error', function() { $(this).replaceWith(jqFile); jqGallery.slick('setPosition'); })
-                    .one('load', function() { jqGallery.slick('setPosition'); })
+                const jqImage = $('<img class="exf-gallery-thumbnail">').attr('alt', oFile.name)
                     .attr('src', 'data:' + oFile.type + ';base64,' + btoa(sBinary)).appendTo(jqPreview);
+                // Measure the preview only after its intrinsic width is available.
+                try {
+                    await jqImage[0].decode();
+                } catch (oError) {
+                    console.warn('Could not decode the gallery thumbnail; showing the file icon instead.', oError);
+                    jqImage.replaceWith(jqFile);
+                }
+                if (!jqGallery[0].isConnected || iVersion !== iDataVersion) {
+                    return false;
+                }
             } else {
                 jqPreview.append(jqFile);
             }
@@ -1163,18 +1188,40 @@ JS);
             }
         };
         const fnIsFileDrag = oEvent => Array.from(oEvent.originalEvent?.dataTransfer?.types || []).includes('Files');
+        const fnPaste = function(oEvent) {
+            const aFiles = Array.from(oEvent.clipboardData?.files || []);
+            if (aFiles.length) {
+                oEvent.preventDefault();
+                oEvent.stopPropagation();
+                fnAdd(aFiles);
+            }
+        };
+        const domDocument = jqGallery[0].ownerDocument;
+        if (!$(domDocument).data('_exfGalleryPasteRouter')) {
+            $(domDocument).data('_exfGalleryPasteRouter', true);
+            // A native paste can target the document selection instead of the focused carousel.
+            domDocument.addEventListener('paste', function(oEvent) {
+                const domFocused = this.activeElement;
+                const fnFocusedPaste = $(domFocused).data('_exfGalleryPaste');
+                if (fnFocusedPaste && !domFocused.contains(oEvent.target)) {
+                    fnFocusedPaste(oEvent);
+                }
+            }, {capture: true});
+        }
         jqInput.on('change', function() {
             fnAdd(Array.from(this.files));
             this.value = '';
         });
+        // Slick can stop clicks on the track from bubbling after a swipe.
+        jqGallery[0].addEventListener('click', function(oEvent) {
+            if (!$(oEvent.target).closest('button, a, input, textarea, select, [contenteditable="true"]').length) {
+                this.focus({preventScroll: true});
+            }
+        }, {capture: true});
         jqGallery.data('_exfGalleryUploader', true)
+            .data('_exfGalleryPaste', fnPaste)
             .attr('tabindex', '0')
             .append(jqInput, jqDrop, jqStatus)
-            .on('click.exfGalleryPaste', function(oEvent) {
-                if (!$(oEvent.target).closest('.imagecarousel-item, button, a, input').length) {
-                    this.focus({preventScroll: true});
-                }
-            })
             .on('exfGallerySlidesRendered', function(oEvent, aRows) {
                 if (sLastUploadedName !== null) {
                     const iSlide = aRows.findLastIndex(oRow => oRow['{$filenameColName}'] === sLastUploadedName);
@@ -1216,11 +1263,8 @@ JS);
                 fnAdd(Array.from(oEvent.originalEvent.dataTransfer.files));
             })
             .on('paste', function(oEvent) {
-                const aFiles = Array.from(oEvent.originalEvent.clipboardData?.files || []);
-                if (aFiles.length && !$(oEvent.target).closest('input, textarea, [contenteditable="true"]').length) {
-                    oEvent.preventDefault();
-                    oEvent.stopPropagation();
-                    fnAdd(aFiles);
+                if (!$(oEvent.target).closest('input, textarea, [contenteditable="true"]').length && oEvent.originalEvent) {
+                    fnPaste(oEvent.originalEvent);
                 }
             });
     })({$jqSlickJs});

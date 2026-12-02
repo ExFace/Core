@@ -44,6 +44,11 @@
     outline-offset: -5px;
 }
 
+/* jEasyUI renders the missing-filters message beside the carousel, not inside it. */
+.slick-carousel:has(> .slick-list > .slick-track > .imagecarousel-item) + .datagrid-empty {
+    display: none;
+}
+
 .slick-carousel > input[type="file"][hidden],
 .exf-gallery-drop[hidden],
 .exf-gallery-upload-status[hidden] {
