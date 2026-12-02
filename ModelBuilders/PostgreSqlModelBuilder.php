@@ -133,14 +133,19 @@ class PostgreSqlModelBuilder extends AbstractSqlModelBuilder
             $filter = ' WHERE ' . $filter;
         }
 
-        $sql = "SELECT tablename as \"ALIAS\", tablename as \"NAME\", CONCAT(schemaname, '.', tablename) as \"DATA_ADDRESS\", '' as \"SHORT_DESCRIPTION\" FROM pg_catalog.pg_tables {$filter}";
+        $sql = "
+            SELECT tablename AS \"ALIAS\", tablename AS \"NAME\",
+                CONCAT(schemaname, '.', tablename) AS \"DATA_ADDRESS\",
+                COALESCE(pg_catalog.obj_description(pg_catalog.format('%I.%I', schemaname, tablename)::regclass, 'pg_class'), '') AS \"SHORT_DESCRIPTION\"
+            FROM pg_catalog.pg_tables {$filter}
+        ";
         $rows = $this->getDataConnection()->runSql($sql)->getResultArray();
         foreach ($rows as $nr => $row) {
             if (substr($row['ALIAS'], 0, 1) === '_') {
                 $rows[$nr]['ALIAS'] = ltrim($row['ALIAS'], '_');
             }
 
-            $rows[$nr]['NAME'] = $this->generateLabel($row['NAME'], $row['SHORT_DESCRIPTION']);
+            $rows[$nr]['NAME'] = $this->generateLabel($row['NAME']);
         }
 
         return $rows;
