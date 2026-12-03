@@ -5,6 +5,8 @@ use exface\Core\Interfaces\DataSources\DataConnectionInterface;
 use exface\Core\Interfaces\DataSources\DataQueryInterface;
 use exface\Core\Interfaces\Exceptions\DataConnectorExceptionInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
+use exface\Core\Interfaces\Model\MessageInterface;
+use exface\Core\Interfaces\WorkbenchInterface;
 
 /**
  * Exception thrown if a query fails due to a constraint violation within the data source.
@@ -46,6 +48,31 @@ class DataQueryConstraintError extends DataQueryFailedError implements DataConne
     public function getConnector() : DataConnectionInterface
     {
         return $this->connection;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getMessageModel(WorkbenchInterface $workbench) : MessageInterface
+    {
+        $previous = $this->getPrevious();
+        if ($previous instanceof PostgreSqlError && null !== $message = $previous->getTriggerMessageModel($workbench)) {
+            return $message;
+        }
+        return parent::getMessageModel($workbench);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getAlias()
+    {
+        $previous = $this->getPrevious();
+        if ($previous instanceof PostgreSqlError
+            && null !== $message = $previous->getTriggerMessageModel($this->connection->getWorkbench())) {
+            return $message->getCode();
+        }
+        return parent::getAlias();
     }
 
     /**

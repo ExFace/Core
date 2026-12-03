@@ -3,6 +3,7 @@
 ## Understanding the basics
 - [Data addresses in SQL models](SQL_data_addresses.md)
 - [Relations and SQL JOINs](Relations_and_JOINs.md)
+- [Translatable PostgreSQL trigger errors](../PostgreSQL_trigger_messages.md)
 
 ## Advanced data address properties
 

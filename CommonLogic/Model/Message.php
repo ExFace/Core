@@ -4,6 +4,7 @@ namespace exface\Core\CommonLogic\Model;
 use exface\Core\CommonLogic\Traits\ImportUxonObjectTrait;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataTypes\StringDataType;
+use exface\Core\Exceptions\TemplateRenderer\TemplateRendererRuntimeError;
 use exface\Core\Factories\UxonSnippetFactory;
 use exface\Core\Interfaces\iCanBeConvertedToUxon;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
@@ -14,6 +15,8 @@ use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\CommonLogic\Selectors\AppSelector;
 use exface\Core\Interfaces\Selectors\AppSelectorInterface;
 use exface\Core\Interfaces\Model\MessageInterface;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
+use exface\Core\Templates\Placeholders\ArrayPlaceholders;
 
 /**
  * Messages used in errors, warnings, etc. with additional information like hints, descriptions, etc.
@@ -48,6 +51,9 @@ class Message implements MessageInterface
     private ?string $hint = null;
     private ?string $description = null;
     private ?string $docsPath = null;
+    /** @var array<string, string> */
+    private array $placeholders = [];
+    private ?BracketHashStringTemplateRenderer $renderer = null;
     
     private bool $modelLoaded = false;
     private UxonObject $uxon;
@@ -153,7 +159,7 @@ class Message implements MessageInterface
         if ($this->title === null) {
             $this->loadModelData();
         }
-        return $this->title ?? '';
+        return $this->renderText($this->title ?? '');
     }
 
     /**
@@ -185,7 +191,7 @@ class Message implements MessageInterface
         if ($this->hint === null) {
             $this->loadModelData();
         }
-        return $this->hint;
+        return $this->renderText($this->hint);
     }
 
     /**
@@ -216,7 +222,38 @@ class Message implements MessageInterface
         if ($this->description === null) {
             $this->loadModelData();
         }
-        return $this->description;
+        return $this->renderText($this->description);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function setPlaceholders(array $placeholders) : MessageInterface
+    {
+        $this->placeholders = $placeholders;
+        $this->renderer = null;
+        return $this;
+    }
+
+    /**
+     * Render a text without modifying the loaded message template.
+     */
+    private function renderText(?string $text) : ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+        if ($this->renderer === null) {
+            $this->renderer = new BracketHashStringTemplateRenderer($this->workbench);
+            $this->renderer->addPlaceholder(new ArrayPlaceholders($this->placeholders));
+        }
+        try {
+            return $this->renderer->render($text);
+        } catch (TemplateRendererRuntimeError $e) {
+            // Preserve the existing strict missing-placeholder error for callers.
+            StringDataType::replacePlaceholders($text, $this->placeholders);
+            throw $e;
+        }
     }
     
     /**

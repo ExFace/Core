@@ -5,14 +5,18 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataConnectors\PostgreSqlConnector;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\MarkdownDataType;
+use exface\Core\DataTypes\MessageCodeDataType;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\Factories\DataSheetFactory;
+use exface\Core\Factories\MessageFactory;
 use exface\Core\Factories\MetaObjectFactory;
 use exface\Core\Factories\WidgetFactory;
 use exface\Core\Interfaces\DataSources\DataConnectionInterface;
 use exface\Core\Interfaces\Exceptions\DataConnectorExceptionInterface;
 use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
+use exface\Core\Interfaces\Model\MessageInterface;
+use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Widgets\DebugMessage;
 use PgSql\Result;
 
@@ -40,6 +44,8 @@ class PostgreSqlError extends RuntimeException implements DataConnectorException
     private bool $otherObjResolved = false;
     
     private array $details;
+    private bool $triggerMessageResolved = false;
+    private ?MessageInterface $triggerMessage = null;
 
     public function __construct(PostgreSqlConnector $connector, $message, $alias = null, $previous = null, ?Result $res = null)
     {
@@ -143,6 +149,80 @@ MD;
     }
 
     /**
+     * Resolve an explicitly structured trigger message, retaining the normal error on failure.
+     */
+    public function getTriggerMessageModel(WorkbenchInterface $workbench) : ?MessageInterface
+    {
+        if ($this->triggerMessageResolved) {
+            return $this->triggerMessage;
+        }
+        $this->triggerMessageResolved = true;
+
+        foreach (['MESSAGE_DETAIL', 'MESSAGE_PRIMARY'] as $field) {
+            $json = $this->details[$field] ?? null;
+            if (! is_string($json) || substr(ltrim($json), 0, 1) !== '{') {
+                continue;
+            }
+            try {
+                $payload = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $e) {
+                $workbench->getLogger()->warning('Invalid JSON in PostgreSQL error diagnostics.');
+                continue;
+            }
+            if (! is_object($payload) || ! property_exists($payload, 'exface')) {
+                continue;
+            }
+            $data = $payload->exface;
+            if (! is_object($data) || ! isset($data->message_code) || ! is_string($data->message_code)
+                || preg_match(MessageCodeDataType::VALIDATION_REGEX, $data->message_code) !== 1
+                || (isset($data->parameters) && ! is_object($data->parameters))
+                || (property_exists($data, 'parameters') && $data->parameters === null)) {
+                $workbench->getLogger()->warning('Invalid ExFace message payload in PostgreSQL error diagnostics.');
+                return null;
+            }
+            $parameters = isset($data->parameters) ? get_object_vars($data->parameters) : [];
+            foreach ($parameters as $name => $value) {
+                if (! is_string($value)) {
+                    $workbench->getLogger()->warning('PostgreSQL message parameters must be strings.');
+                    return null;
+                }
+            }
+            try {
+                $message = MessageFactory::createFromCode($workbench, $data->message_code);
+                $message->setPlaceholders($parameters);
+                if ($message->getTitle() === '') {
+                    $workbench->getLogger()->warning('PostgreSQL trigger references an unknown or empty message.');
+                    return null;
+                }
+                $message->getHint();
+                $message->getDescription();
+                $this->triggerMessage = $message;
+            } catch (\Throwable $e) {
+                $workbench->getLogger()->logException($e);
+            }
+            return $this->triggerMessage;
+        }
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getMessageModel(WorkbenchInterface $workbench) : MessageInterface
+    {
+        return $this->getTriggerMessageModel($workbench) ?? parent::getMessageModel($workbench);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getAlias()
+    {
+        $message = $this->getTriggerMessageModel($this->connector->getWorkbench());
+        return $message !== null ? $message->getCode() : parent::getAlias();
+    }
+
+    /**
      * @return string[]
      */
     public function getErrorDetailFields() : array
@@ -173,7 +253,7 @@ MD;
      */
     public function getAffectedTableName() : ?string
     {
-        if ($this->details['TABLE_NAME']) {
+        if ($this->details['TABLE_NAME'] ?? null) {
             return ($this->details['SCHEMA_NAME'] ? $this->details['SCHEMA_NAME'] . '.' : '') . $this->details['TABLE_NAME'];
         }
         return null;
@@ -206,7 +286,7 @@ MD;
         switch (intval($this->getSqlState())) {
             case self::SQL_STATE_UNIQUE_VIOLATION:
             case self::SQL_STATE_FOREIGN_KEY_VIOLATION:
-                $keyVals = $this->parsePgUniqueViolationKeys($this->details['MESSAGE_DETAIL']);
+                $keyVals = $this->parsePgUniqueViolationKeys($this->details['MESSAGE_DETAIL'] ?? '');
                 return $keyVals;
             case self::SQL_STATE_NOT_NULL_VIOLATION:
                 $col = $this->details['COLUMN_NAME'] ?? null;

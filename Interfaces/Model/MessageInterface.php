@@ -14,6 +14,14 @@ use exface\Core\Interfaces\Selectors\AppSelectorInterface;
 interface MessageInterface extends WorkbenchDependantInterface, iCanBeConvertedToUxon
 {
     /**
+     * Replaces the runtime values used to render message text.
+     *
+     * @param array<string, string> $placeholders
+     * @return MessageInterface
+     */
+    public function setPlaceholders(array $placeholders) : MessageInterface;
+
+    /**
      * @return string
      */
     public function getCode() : string;
