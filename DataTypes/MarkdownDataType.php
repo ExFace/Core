@@ -60,6 +60,28 @@ class MarkdownDataType
         return $this->enableNewlines;
     }
 
+    /**
+     * Removes Markdown editor escapes from standard [#...#] placeholders before template rendering.
+     *
+     * For example, `\[#\~input:UID#]` becomes `[#~input:UID#]`. Only escaped opening brackets
+     * and tildes within complete placeholders are normalized. Other Markdown escapes remain
+     * unchanged; this method does not sanitize HTML or minimize general Markdown escaping.
+     *
+     * @param string $markdown
+     * @return string
+     */
+    public static function sanitizePlaceholders(string $markdown) : string
+    {
+        $replacements = [];
+        foreach (StringDataType::findPlaceholders($markdown) as $placeholder) {
+            $original = '[#' . $placeholder . '#]';
+            $sanitized = '[#' . str_replace('\\~', '~', $placeholder) . '#]';
+            $replacements['\\' . $original] = $sanitized;
+            $replacements[$original] = $sanitized;
+        }
+        return strtr($markdown, $replacements);
+    }
+
     public static function escapeString(string $text) : string
     {
         return str_replace([
