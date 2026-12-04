@@ -18,6 +18,12 @@ use exface\Core\Interfaces\Widgets\iSupportLazyLoading;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Factories\WidgetFactory;
 use exface\Core\Interfaces\Widgets\iHaveColumns;
+use exface\Core\CommonLogic\DataSheets\DataCollector;
+use exface\Core\CommonLogic\DataSheets\Mappings\DataJoinMapping;
+use exface\Core\Factories\DataSheetFactory;
+use exface\Core\Factories\DataSheetMapperFactory;
+use exface\Core\Factories\RelationPathFactory;
+use exface\Core\Interfaces\Debug\LogBookInterface;
 
 /**
  * Reads data required for its widget or explicitly requestend in the config of the action.
@@ -34,8 +40,59 @@ use exface\Core\Interfaces\Widgets\iHaveColumns;
  * for the data sheet it receives as input. You can also explicitly define `columns` to read in the
  * configuration of the action.
  * 
+ * Use `joins` to append or match data from other sources before output mapping. Joined reads are
+ * sorted and paged in memory; aggregations and footer totals are not supported.
+ * See [ReadData joins](https://github.com/ExFace/Core/blob/1.x-dev/Docs/Creating_UIs/ReadData_joins.md)
+ * for complete examples and limitations.
+ * 
+ * A simple read action with explicitly selected columns:
+ * 
+ * ```json
+ * {
+ *   "alias": "exface.Core.ReadData",
+ *   "object_alias": "exface.Core.OBJECT",
+ *   "columns": [
+ *     {"attribute_alias": "ALIAS"},
+ *     {"attribute_alias": "NAME"}
+ *   ]
+ * }
+ * 
+ * ```
+ * 
+ * Example with a join (mocked objects of an example app):
+ * 
+ * ```json
+ * {
+ *   "alias": "exface.Core.ReadData",
+ *   "object_alias": "app.Planning.PLAN_ITEM",
+ *   "joins": [
+ *     {
+ *       "join": "left",
+ *       "join_on_columns": [
+ *         {"left": "REPORT", "right": "REPORT"},
+ *         {"left": "TASK", "right": "TASK"}
+ *       ],
+ *       "join_on_filters": [
+ *         {"left": "REPORT", "right": "REPORT"}
+ *       ],
+ *       "join_data_sheet_mapper": {
+ *         "from_object_alias": "app.Planning.EVENT",
+ *         "to_object_alias": "app.Planning.PLAN_ITEM",
+ *         "inherit_columns": false,
+ *         "column_to_column_mappings": [
+ *           {"from": "REPORT", "to": "REPORT"},
+ *           {"from": "TASK", "to": "TASK"},
+ *           {"from": "PROGRESS", "to": "PROGRESS"}
+ *         ]
+ *       }
+ *     }
+ *   ]
+ * }
+ * 
+ * ```
+ * 
  * @author Andrej Kabachnik
- *
+ * 
  */
 class ReadData extends AbstractAction implements iReadData
 {
@@ -46,6 +103,30 @@ class ReadData extends AbstractAction implements iReadData
     private ?UxonObject $customColumnsUxon = null;
     private ?UxonObject $customSortersUxon = null;
     private ?UxonObject $filtersUxon = null;
+
+    private ?UxonObject $joinsUxon = null;
+
+    /**
+     * Join additional data after reading and before output mapping.
+     * 
+     * Configure entries like a data mapper's joins. With joins, all matching rows are read before
+     * sorting and paging in memory. Aggregations and footer totals are not supported. With
+     * `join_on_columns`, original values win on matches, including null values; entries using the
+     * legacy single-key properties let the joined values overwrite them. Right joins can add rows
+     * without a UID.
+     * 
+     * @uxon-property joins
+     * @uxon-type \exface\Core\CommonLogic\DataSheets\Mappings\DataJoinMapping[]
+     * @uxon-template [{"join":"right","join_on_columns":[{"left":"","right":""}],"join_data_sheet_mapper":{"from_object_alias":"","to_object_alias":"","inherit_columns":false,"column_to_column_mappings":[{"from":"","to":""}]}}]
+     * 
+     * @param UxonObject $joins
+     * @return ReadData
+     */
+    protected function setJoins(UxonObject $joins) : ReadData
+    {
+        $this->joinsUxon = $joins;
+        return $this;
+    }
 
     /**
      * Adds fixed conditions to every read, independently of filters supplied by the caller.
@@ -123,7 +204,10 @@ class ReadData extends AbstractAction implements iReadData
         }
         
         // Read from the data source
-        if ($this->filtersUxon === null) {
+        if ($this->joinsUxon !== null && ! $this->joinsUxon->isEmpty()) {
+            $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task));
+            $affected_rows = $data_sheet->countRows();
+        } elseif ($this->filtersUxon === null) {
             $affected_rows = $data_sheet->dataRead();
         } else {
             $requestFilters = $data_sheet->getFilters();
@@ -160,6 +244,146 @@ class ReadData extends AbstractAction implements iReadData
         $result->setMessage($message);
         
         return $result;
+    }
+
+    /**
+     * Reads and joins a copy of the input, then applies result sorting and paging to that copy.
+     * 
+     * Fixed action filters constrain the read on the copy but are excluded from the result.
+     * 
+     * @param DataSheetInterface $sheet
+     * @param LogBookInterface $logbook
+     * @return DataSheetInterface
+     */
+    protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook) : DataSheetInterface
+    {
+        if ($sheet->hasAggregations() || $sheet->hasColumTotals()) {
+            throw new ActionRuntimeError($this, 'ReadData joins do not support aggregations or footer totals.');
+        }
+        $sheet = $sheet->copy();
+        $requestFilters = $sheet->getFilters();
+        if ($this->filtersUxon !== null) {
+            $filters = ConditionGroupFactory::createAND($sheet->getMetaObject());
+            $filters->addNestedGroup($requestFilters);
+            $filters->addNestedGroup(ConditionGroupFactory::createFromUxon(
+                $this->getWorkbench(),
+                $this->filtersUxon,
+                $sheet->getMetaObject()
+            ));
+            $sheet->setFilters($filters);
+        }
+        $limit = $sheet->getRowsLimit();
+        $offset = $sheet->getRowsOffset();
+        $mapper = DataSheetMapperFactory::createFromUxon(
+            $this->getWorkbench(),
+            new UxonObject(['joins' => $this->joinsUxon->toArray()]),
+            $sheet->getMetaObject(),
+            $sheet->getMetaObject()
+        );
+        /** @var DataJoinMapping[] $joins */
+        $joins = $mapper->getMappings();
+        $tieBreakers = [];
+        foreach ($joins as $join) {
+            foreach ($join->getLeftRequiredExpressions($sheet) as $expression) {
+                if (! $sheet->getColumns()->getByExpression($expression)) {
+                    $sheet->getColumns()->addFromExpression($expression, null, true);
+                }
+            }
+            $tieBreakers = array_merge($tieBreakers, $join->getLeftKeyExpressions());
+        }
+        if ($sheet->getMetaObject()->hasUidAttribute()) {
+            $tieBreakers[] = $sheet->getMetaObject()->getUidAttribute()->getAliasWithRelationPath();
+        }
+        if ($sheet->getSorters()->isEmpty() && $sheet->getAutoSort()) {
+            foreach ($sheet->getMetaObject()->getDefaultSorters() as $sorter) {
+                $sheet->getSorters()->addFromString($sorter->getAttributeAlias(), $sorter->getDirection());
+            }
+        }
+        $used = [];
+        foreach ($sheet->getSorters() as $sorter) {
+            $used[] = $sorter->getAttributeAlias();
+        }
+        foreach (array_unique($tieBreakers) as $alias) {
+            if (! in_array($alias, $used, true)) {
+                $sheet->getSorters()->addFromString($alias, 'ASC');
+                $used[] = $alias;
+            }
+        }
+        foreach ($sheet->getSorters() as $sorter) {
+            if (! $sheet->getColumns()->getByAttribute($sorter->getAttribute())) {
+                $sheet->getColumns()->addFromAttribute($sorter->getAttribute(), true);
+            }
+        }
+        $sheet->setRowsLimit(null)->setRowsOffset(0);
+        $sheet->dataRead();
+        // Execute mappings directly: mapper preparation would reread an already-read empty main sheet.
+        foreach ($joins as $join) {
+            $sheet = $join->map($sheet, $sheet, $logbook);
+        }
+        $this->reloadMissingRelatedColumns($sheet, $logbook);
+        $sheet->sort();
+        $total = $sheet->countRows();
+        $rows = array_slice($sheet->getRows(), $offset, $limit > 0 ? $limit : null);
+        $sheet->removeRows()->addRows($rows, false, false);
+        $sheet->setRowsLimit($limit)->setRowsOffset($offset);
+        $sheet->setCounterForRowsInDataSource($total);
+        $sheet->setPaged($offset + count($rows) < $total);
+        $sheet->setFresh(true);
+        // Fixed filters must not become request filters in the result or window context.
+        $sheet->setFilters($requestFilters);
+        return $sheet;
+    }
+
+    /**
+     * Collects missing related cells through relation keys, never through a template row's absent UID.
+     * 
+     * @param DataSheetInterface $sheet
+     * @param LogBookInterface $logbook
+     * @return void
+     */
+    protected function reloadMissingRelatedColumns(DataSheetInterface $sheet, LogBookInterface $logbook) : void
+    {
+        foreach ($sheet->getColumns() as $column) {
+            if (! $column->isAttribute() || ! $column->getAttribute()->isRelated()) {
+                continue;
+            }
+            $path = $column->getAttribute()->getRelationPath();
+            $keyColumn = null;
+            $keyPath = RelationPathFactory::createForObject($sheet->getMetaObject());
+            foreach ($path->getRelations() as $relation) {
+                if (! $relation->isForwardRelation()) {
+                    continue 2;
+                }
+                $keyPath = $keyPath->appendRelation($relation);
+                if ($candidate = $sheet->getColumns()->getByExpression($keyPath->toString())) {
+                    $keyColumn = $candidate;
+                }
+            }
+            if ($keyColumn === null) {
+                continue;
+            }
+            $indexes = [];
+            $collection = DataSheetFactory::createFromObject($sheet->getMetaObject());
+            $collectionKey = $collection->getColumns()->addFromExpression($keyColumn->getExpressionObj());
+            foreach ($sheet->getRows() as $index => $row) {
+                $value = $row[$column->getName()] ?? null;
+                $key = $row[$keyColumn->getName()] ?? null;
+                if (($value === null || $value === '') && $key !== null && $key !== '') {
+                    $indexes[] = $index;
+                    $collection->addRow([$collectionKey->getName() => $key], false, false);
+                }
+            }
+            if ($indexes === []) {
+                continue;
+            }
+            $collector = new DataCollector($sheet->getMetaObject());
+            $collector->addExpression($column->getExpressionObj());
+            $data = $collector->enrich($collection, $logbook)->getRequiredData();
+            $collected = $data->getColumns()->getByExpression($column->getExpressionObj());
+            foreach ($indexes as $position => $index) {
+                $column->setValue($index, $collected->getValue($position));
+            }
+        }
     }
     
     /**
