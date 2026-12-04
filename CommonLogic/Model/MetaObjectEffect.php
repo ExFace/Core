@@ -15,20 +15,22 @@ use exface\Core\Interfaces\WorkbenchInterface;
  * Use object effects to notify widgets about data changed by tools or other non-action operations.
  * The supplied object is used directly unless `effected_object` overrides it. Set `handles_changes`
  * to FALSE when the operation does not save pending widget edits; omit it to leave this unspecified.
- * An optional `name` labels the effect. Effects do not guarantee that data changed or was committed.
+ * An optional `name` labels the effect; export always includes it, using an empty string if unnamed.
+ * Effects do not guarantee that data changed or was committed.
+ * 
+ * Effects can be exported as UXON. This is particularly helpful when passing them to UI facades as
+ * JS objects.
  *
  * ```json
  * {
+ *     "name": "Orders changed",
  *     "effected_object": "my.App.ORDER",
  *     "handles_changes": false
  * }
  * 
  * ```
  *
- * @author GitHub Copilot
- *
- * Retains ImportUxonObjectTrait so ActionEffect keeps its public ordered-import API.
- * Export is based on resolved state rather than a copy of the imported configuration.
+ * @author Andrej Kabachnik
  */
 class MetaObjectEffect implements MetaObjectEffectInterface
 {
@@ -176,10 +178,7 @@ class MetaObjectEffect implements MetaObjectEffectInterface
      */
     public function exportUxonObject()
     {
-        $uxon = new UxonObject();
-        if ($this->hasName()) {
-            $uxon->setProperty('name', $this->getName());
-        }
+        $uxon = new UxonObject(['name' => $this->getName()]);
         $this->exportObjectReference($uxon);
         if ($this->willHandleChanges() !== null) {
             $uxon->setProperty('handles_changes', $this->willHandleChanges());

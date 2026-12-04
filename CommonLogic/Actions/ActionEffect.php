@@ -35,11 +35,17 @@ use exface\Core\Exceptions\Actions\ActionConfigurationError;
  *
  * ```json
  * {
+ *     "name": "Orders changed",
  *     "effected_object": "my.App.ORDER",
+ *     "relation_path_to_effected_object": "ORDER",
  *     "handles_changes": false
  * }
  *
  * ```
+ *
+ * This example lists all supported properties. Normally use either `effected_object` or
+ * `relation_path_to_effected_object`: a relation path resolves the target relative to the action's
+ * object and is preserved instead of the object alias when exporting.
  * 
  * @author andrej.kabachnik
  *
@@ -165,17 +171,6 @@ class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
         return $this;
     }
     
-    /**
-     * 
-     * {@inheritDoc}
-     * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::exportUxonObject()
-     */
-    public function exportUxonObject()
-    {
-        $name = $this->getName();
-        return new UxonObject(array_merge(['name' => $name], parent::exportUxonObject()->toArray()));
-    }
-
     /**
      * {@inheritDoc}
      * @see MetaObjectEffect::exportObjectReference()

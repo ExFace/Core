@@ -36,12 +36,13 @@ final class MetaObjectEffectTest extends TestCase
         $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'object-effect-test']);
         $object = $this->createObject(new Model($workbench));
         $effect = new MetaObjectEffect($object);
-        self::assertSame(['effected_object' => 'test.Effects.ITEM'], $effect->exportUxonObject()->toArray());
+        self::assertSame(['name' => '', 'effected_object' => 'test.Effects.ITEM'], $effect->exportUxonObject()->toArray());
         self::assertSame($object, $effect->getEffectedObject());
         self::assertNull($effect->willHandleChanges());
 
         $refreshEffect = MetaObjectEffectFactory::createForEffectedObject($object, null, false);
         self::assertSame([
+            'name' => '',
             'effected_object' => 'test.Effects.ITEM',
             'handles_changes' => false,
         ], $refreshEffect->exportUxonObject()->toArray());
