@@ -6,9 +6,8 @@ use exface\Core\Interfaces\Actions\ActionEffectInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Interfaces\Model\MetaRelationPathInterface;
 use exface\Core\CommonLogic\UxonObject;
-use exface\Core\CommonLogic\Traits\ImportUxonObjectTrait;
+use exface\Core\CommonLogic\Model\MetaObjectEffect;
 use exface\Core\Factories\RelationPathFactory;
-use exface\Core\Factories\MetaObjectFactory;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Exceptions\Actions\ActionConfigurationError;
 
@@ -29,32 +28,32 @@ use exface\Core\Exceptions\Actions\ActionConfigurationError;
  * This is why action effects are part of the action model and can be manually added manually 
  * to tell the workbench, that the action is likely to effect an object even if that is 
  * not obvious.
+ *
+ * Set `effected_object` to an object alias, or `relation_path_to_effected_object` to a relation from
+ * the action's object. The optional `name` defaults to the triggering widget caption or action name.
+ * Set `handles_changes` only when the action explicitly handles (or does not handle) pending edits.
+ *
+ * ```json
+ * {
+ *     "effected_object": "my.App.ORDER",
+ *     "handles_changes": false
+ * }
+ *
+ * ```
  * 
  * @author andrej.kabachnik
  *
  */
-class ActionEffect implements ActionEffectInterface
+class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
 {
-    use ImportUxonObjectTrait;
-    
-    private $name = null;
-    
     private $action = null;
-    
-    private $effectedObjectAlias = null;
-    
-    private $effectedObject = null;
     
     private $effectedObjectRelationPath = null;
 
-    private $savesData = null;
-    
     /**
      * 
      * @param ActionInterface $action
-     * @param string $name
-     * @param MetaObjectInterface $effectedObject
-     * @param MetaRelationPathInterface $relationPathToEffectedObject
+     * @param UxonObject $uxon
      */
     public function __construct(ActionInterface $action, UxonObject $uxon)
     {
@@ -69,15 +68,19 @@ class ActionEffect implements ActionEffectInterface
      */
     public function getName() : string
     {
-        if ($this->name === null) {
+        if (!$this->hasName()) {
+            $name = null;
             if ($this->getAction()->isDefinedInWidget()) {
-                $this->name = $this->getAction()->getWidgetDefinedIn()->getCaption();
+                $name = $this->getAction()->getWidgetDefinedIn()->getCaption();
             }
-            if ($this->name === null) {
-                $this->name = $this->getAction()->getName();
+            if ($name === null) {
+                $name = $this->getAction()->getName();
+            }
+            if ($name !== null) {
+                $this->setName($name);
             }
         }
-        return $this->name ?? '';
+        return parent::getName();
     }
     
     /**
@@ -94,27 +97,21 @@ class ActionEffect implements ActionEffectInterface
      */
     protected function setName(string $value) : ActionEffectInterface
     {
-        $this->name = $value;
+        parent::setName($value);
         return $this;
     }
 
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Interfaces\Actions\ActionEffectInterface::getEffectedObject()
+     * @see MetaObjectEffect::resolveEffectedObject()
      */
-    public function getEffectedObject() : MetaObjectInterface
+    protected function resolveEffectedObject() : MetaObjectInterface
     {
-        if ($this->effectedObject === null) {
-            if ($this->effectedObjectAlias !== null) {
-                $this->effectedObject = MetaObjectFactory::createFromString($this->getWorkbench(), $this->effectedObjectAlias);
-            } elseif ($this->effectedObjectRelationPath !== null) {
-                $this->effectedObject = $this->getRelationPathToEffectedObject()->getEndObject();
-            } else {
-                throw new ActionConfigurationError($this->getAction(), 'Cannot determin meta object for action effect "' . $this->getName() . '": either specify `effected_object` or `relation_path_to_effected_object` in the configuration of the effect!');
-            }
+        if ($this->effectedObjectRelationPath !== null) {
+            return $this->getRelationPathToEffectedObject()->getEndObject();
         }
-        return $this->effectedObject;
+        throw new ActionConfigurationError($this->getAction(), 'Cannot determin meta object for action effect "' . $this->getName() . '": either specify `effected_object` or `relation_path_to_effected_object` in the configuration of the effect!');
     }
     
     /**
@@ -128,8 +125,7 @@ class ActionEffect implements ActionEffectInterface
      */
     protected function setEffectedObject(string $selector) : ActionEffectInterface
     {
-        $this->effectedObject = null;
-        $this->effectedObjectAlias = $selector;
+        parent::setEffectedObject($selector);
         return $this;
     }
 
@@ -164,8 +160,7 @@ class ActionEffect implements ActionEffectInterface
      */
     protected function setRelationPathToEffectedObject(string $value) : ActionEffectInterface
     {
-        $this->effectedObject = null;
-        $this->effectedObjectAlias = null;
+        $this->clearEffectedObject();
         $this->effectedObjectRelationPath = $value;
         return $this;
     }
@@ -177,18 +172,21 @@ class ActionEffect implements ActionEffectInterface
      */
     public function exportUxonObject()
     {
-        $uxon = new UxonObject([
-            'name' => $this->getName()
-        ]);
+        $name = $this->getName();
+        return new UxonObject(array_merge(['name' => $name], parent::exportUxonObject()->toArray()));
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see MetaObjectEffect::exportObjectReference()
+     */
+    protected function exportObjectReference(UxonObject $uxon) : void
+    {
         if ($this->effectedObjectRelationPath !== null) {
             $uxon->setProperty('relation_path_to_effected_object', $this->effectedObjectRelationPath);
         } else {
-            $uxon->setProperty('effected_object', $this->getEffectedObject()->getAliasWithNamespace());
+            parent::exportObjectReference($uxon);
         }
-        if (null !== $val = $this->willHandleChanges()) {
-            $uxon->setProperty('handles_changes', $val);
-        }
-        return $uxon;
     }
 
     /**
@@ -202,18 +200,10 @@ class ActionEffect implements ActionEffectInterface
      */
     protected function setHandlesChanges(bool $trueOrFalse) : ActionEffectInterface
     {
-        $this->savesData = $trueOrFalse;
+        parent::setHandlesChanges($trueOrFalse);
         return $this;
     }
 
-    /**
-     * @return bool|null
-     */
-    public function willHandleChanges() : ?bool
-    {
-        return $this->savesData;
-    }
-    
     /**
      * 
      * @return WorkbenchInterface
