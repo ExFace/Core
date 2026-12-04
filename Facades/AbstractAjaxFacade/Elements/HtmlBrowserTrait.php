@@ -2,7 +2,10 @@
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
 /**
- * Renders an HTML IFrame for a Browser widget
+ * Renders an HTML IFrame for a Browser widget.
+ *
+ * Attribute-bound browsers reload when an action affects the attribute's object,
+ * unless the browser is explicitly excluded from the action's refresh targets.
  * 
  * @method \exface\Core\Widgets\Browser getWidget()
  * 
@@ -64,9 +67,48 @@ HTML;
                 {$this->buildJsBusyIconShow()}
             };
         });
+        {$this->buildJsIFrameRefreshOnActionPerformed()}
 JS;
     }
     
+    /**
+     * Registers one action-effect listener per attribute-bound browser.
+     *
+     * Shared by jEasyUI initialization and UI5's afterRendering handler.
+     *
+     * @return string
+     */
+    protected function buildJsIFrameRefreshOnActionPerformed() : string
+    {
+        $widget = $this->getWidget();
+        if (! $widget->isBoundToAttribute()) {
+            return '';
+        }
+        $objectAliasJs = json_encode($widget->getAttribute()->getObject()->getAliasWithNamespace());
+        $widgetIdJs = json_encode($widget->getId());
+        $eventName = AbstractJqueryElement::EVENT_NAME_ACTIONPERFORMED . '.' . $this->getId();
+
+        return <<<JS
+
+        $(document).off("{$eventName}").on("{$eventName}", function(oEvent, oParams) {
+            if (document.getElementById('{$this->getId()}') === null) {
+                return;
+            }
+            if (oParams.refresh_not_widgets.indexOf({$widgetIdJs}) !== -1) {
+                return;
+            }
+            if (
+                oParams.refresh_widgets.indexOf({$widgetIdJs}) !== -1
+                || oParams.effects.some(function(oEffect) {
+                    return oEffect.effected_object === {$objectAliasJs};
+                })
+            ) {
+                {$this->buildJsRefresh()};
+            }
+        });
+JS;
+    }
+
     /**
      * 
      * @see AbstractJqueryElement::buildJsRefresh()
