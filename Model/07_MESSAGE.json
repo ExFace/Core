@@ -3195,6 +3195,36 @@
             "HINT": "",
             "TYPE": "ERROR",
             "DOCS": ""
+        },
+        {
+            "_EXPORT_SUMMARY": "89375QJ Cannot join data sheets for different objects",
+            "CREATED_ON": "2026-12-04 11:13:15",
+            "MODIFIED_ON": "2026-12-04 11:13:15",
+            "CREATED_BY_USER": "0x00000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x00000000000000000000000000000000",
+            "UID": "0x11f18b6c51a4c59a8b6c025041000001",
+            "APP": "0x31000000000000000000000000000000",
+            "CODE": "89375QJ",
+            "TITLE": "Cannot join data sheets for different objects",
+            "DESCRIPTION": "This join requires both data sheets to describe the same meta object. For enrichment, map the source data to the destination object before joining it. Cross-object joins must be configured with rules that permit different objects.",
+            "HINT": "Check the objects of both data sheets and the join configuration.",
+            "TYPE": "ERROR",
+            "DOCS": ""
+        },
+        {
+            "_EXPORT_SUMMARY": "89375QL Row-index joins require a left join without a relation path",
+            "CREATED_ON": "2026-12-04 11:54:22",
+            "MODIFIED_ON": "2026-12-04 11:54:22",
+            "CREATED_BY_USER": "0x00000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x00000000000000000000000000000000",
+            "UID": "0x7aa49a9a56d64f02bb2e94e58d09a896",
+            "APP": "0x31000000000000000000000000000000",
+            "CODE": "89375QL",
+            "TITLE": "Row-index joins require a left join without a relation path",
+            "DESCRIPTION": "Without join key columns, rows are matched by their position. This is supported only for a left join without a relation path. Configure a complete pair of left and right key columns when using a right join, an inner join or a relation path.",
+            "HINT": "Specify join key columns, or use a left join without a relation path.",
+            "TYPE": "ERROR",
+            "DOCS": ""
         }
     ],
     "totals_rows": [],
