@@ -3,8 +3,6 @@ namespace exface\Core\CommonLogic\Model;
 
 use exface\Core\CommonLogic\Traits\ImportUxonObjectTrait;
 use exface\Core\CommonLogic\UxonObject;
-use exface\Core\DataTypes\StringDataType;
-use exface\Core\Exceptions\TemplateRenderer\TemplateRendererRuntimeError;
 use exface\Core\Factories\UxonSnippetFactory;
 use exface\Core\Interfaces\iCanBeConvertedToUxon;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
@@ -16,7 +14,6 @@ use exface\Core\CommonLogic\Selectors\AppSelector;
 use exface\Core\Interfaces\Selectors\AppSelectorInterface;
 use exface\Core\Interfaces\Model\MessageInterface;
 use exface\Core\Templates\BracketHashStringTemplateRenderer;
-use exface\Core\Templates\Placeholders\ArrayPlaceholders;
 
 /**
  * Messages used in errors, warnings, etc. with additional information like hints, descriptions, etc.
@@ -51,8 +48,6 @@ class Message implements MessageInterface
     private ?string $hint = null;
     private ?string $description = null;
     private ?string $docsPath = null;
-    /** @var array<string, string> */
-    private array $placeholders = [];
     private ?BracketHashStringTemplateRenderer $renderer = null;
     
     private bool $modelLoaded = false;
@@ -228,10 +223,9 @@ class Message implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function setPlaceholders(array $placeholders) : MessageInterface
+    public function setTemplateRenderer(BracketHashStringTemplateRenderer $renderer) : MessageInterface
     {
-        $this->placeholders = $placeholders;
-        $this->renderer = null;
+        $this->renderer = $renderer;
         return $this;
     }
 
@@ -240,20 +234,7 @@ class Message implements MessageInterface
      */
     private function renderText(?string $text) : ?string
     {
-        if ($text === null) {
-            return null;
-        }
-        if ($this->renderer === null) {
-            $this->renderer = new BracketHashStringTemplateRenderer($this->workbench);
-            $this->renderer->addPlaceholder(new ArrayPlaceholders($this->placeholders));
-        }
-        try {
-            return $this->renderer->render($text);
-        } catch (TemplateRendererRuntimeError $e) {
-            // Preserve the existing strict missing-placeholder error for callers.
-            StringDataType::replacePlaceholders($text, $this->placeholders);
-            throw $e;
-        }
+        return $text === null || $this->renderer === null ? $text : $this->renderer->render($text);
     }
     
     /**

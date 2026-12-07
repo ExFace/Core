@@ -17,6 +17,8 @@ use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Interfaces\Model\MessageInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
+use exface\Core\Templates\Placeholders\ArrayPlaceholders;
 use exface\Core\Widgets\DebugMessage;
 use PgSql\Result;
 
@@ -46,6 +48,7 @@ class PostgreSqlError extends RuntimeException implements DataConnectorException
     private array $details;
     private bool $triggerMessageResolved = false;
     private ?MessageInterface $triggerMessage = null;
+    private ?array $triggerMessageParameters = null;
 
     public function __construct(PostgreSqlConnector $connector, $message, $alias = null, $previous = null, ?Result $res = null)
     {
@@ -188,22 +191,38 @@ MD;
                 }
             }
             try {
+                $this->triggerMessageParameters = $parameters;
                 $message = MessageFactory::createFromCode($workbench, $data->message_code);
-                $message->setPlaceholders($parameters);
+                $message->setTemplateRenderer($this->getMessageTemplateRenderer($workbench));
                 // Render all fields now so broken placeholders are logged and fall back before the UI builds its response.
                 if ($message->getTitle() === '') {
                     $workbench->getLogger()->warning('PostgreSQL trigger references an unknown or empty message.');
+                    $this->triggerMessageParameters = null;
                     return null;
                 }
                 $message->getHint();
                 $message->getDescription();
                 $this->triggerMessage = $message;
             } catch (\Throwable $e) {
+                $this->triggerMessageParameters = null;
                 $workbench->getLogger()->logException($e);
             }
             return $this->triggerMessage;
         }
         return null;
+    }
+
+    /**
+     * Resolve trigger message placeholders using PostgreSQL diagnostic parameters.
+     */
+    protected function getMessageTemplateRenderer(WorkbenchInterface $workbench) : ?BracketHashStringTemplateRenderer
+    {
+        if ($this->triggerMessageParameters === null) {
+            return null;
+        }
+        $renderer = new BracketHashStringTemplateRenderer($workbench);
+        $renderer->addPlaceholder(new ArrayPlaceholders($this->triggerMessageParameters));
+        return $renderer;
     }
 
     /**
