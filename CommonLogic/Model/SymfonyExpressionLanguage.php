@@ -2,7 +2,11 @@
 
 namespace exface\Core\CommonLogic\Model;
 
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\ExpressionLanguage\ExpressionLanguage;
+use Symfony\Component\ExpressionLanguage\ParsedExpression;
+use Psr\Cache\CacheItemPoolInterface;
+use exface\Core\CommonLogic\WorkbenchCache;
 use exface\Core\Interfaces\Formulas\FormulaExpressionLanguageInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
@@ -20,9 +24,10 @@ use exface\Core\Interfaces\DataSheets\DataSheetInterface;
  */
 class SymfonyExpressionLanguage implements FormulaExpressionLanguageInterface, WorkbenchDependantInterface
 {
+    private const CACHE_POOL = '_parsed_expressions_v2';
+    private const CACHE_MAX_ITEMS_IN_MEMORY = 512;
+
     private $workbench = null;
-    
-    private $cacheName = '_expressions';
     
     private $dataSheet = null;
     
@@ -50,16 +55,9 @@ class SymfonyExpressionLanguage implements FormulaExpressionLanguageInterface, W
     {
         $exface = $this->getWorkbench();
         
-        if ($exface->getCache()->hasPool($this->cacheName)) {
-            $cache = $exface->getCache()->getPool($this->cacheName, false);    
-        } else {            
-            $cache = $exface->getCache()->createDefaultPool($exface, $this->cacheName, false);
-            $exface->getCache()->addPool($this->cacheName, $cache);
-        }
-        
         $formula->setDataContext($this->dataSheet, $this->dataSheetRowIdx);
         
-        $expressionLanguage = new ExpressionLanguage($cache);
+        $expressionLanguage = new ExpressionLanguage();
         $expression = $formula->__toString();
         $name = $formula->getFormulaName();
         
@@ -113,11 +111,47 @@ class SymfonyExpressionLanguage implements FormulaExpressionLanguageInterface, W
                 $row[$columnName] = $row[$colNameFromExpr] ?? null;
             }
         }
-        $value = $expressionLanguage->evaluate($expression, $row);
+        $parsed = $this->parseExpression($expressionLanguage, $expression, array_keys($row));
+        $value = $expressionLanguage->evaluate($parsed, $row);
         
         $formula->setDataContext(null);
         
         return $value;
+    }
+
+    /**
+     * Reuses parsed expressions across requests without caching formula results.
+     * The available variables are part of the key because the parser validates them.
+     */
+    private function parseExpression(ExpressionLanguage $language, string $expression, array $names) : ParsedExpression
+    {
+        sort($names, SORT_STRING);
+        $cache = $this->getParsedExpressionCache();
+        $item = $cache->getItem(hash('sha256', serialize([$expression, $names])));
+        $parsed = $item->get();
+        if ($parsed instanceof ParsedExpression) {
+            return $parsed;
+        }
+
+        $parsed = $language->parse($expression, $names);
+        $cache->save($item->set($parsed));
+        return $parsed;
+    }
+
+    /**
+     * Uses APCu when configured or serialized files instead of executable PHP cache files.
+     */
+    private function getParsedExpressionCache() : CacheItemPoolInterface
+    {
+        $workbench = $this->getWorkbench();
+        $cache = $workbench->getCache();
+        if (! $cache->hasPool(self::CACHE_POOL)) {
+            $pool = $cache->isDisabled()
+                ? new ArrayAdapter(0, false, 0, self::CACHE_MAX_ITEMS_IN_MEMORY)
+                : WorkbenchCache::createSerializedPool($workbench, self::CACHE_POOL);
+            $cache->addPool(self::CACHE_POOL, $pool);
+        }
+        return $cache->getPool(self::CACHE_POOL, false);
     }
     
     /**

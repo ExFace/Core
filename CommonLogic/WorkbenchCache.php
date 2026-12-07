@@ -8,6 +8,7 @@ use Psr\Cache\CacheItemPoolInterface;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\Exceptions\OutOfBoundsException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Cache\Adapter\PhpFilesAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 use Symfony\Component\Cache\Adapter\ApcuAdapter;
@@ -161,28 +162,40 @@ class WorkbenchCache implements WorkbenchCacheInterface
     }
     
     /**
-     * 
+     * Creates a cache pool using the configured backend.
+     *
      * @param WorkbenchInterface $workbench
-     * @param string $name
+     * @param string|null $name
+     * @param bool $psr16 Whether to wrap the PSR-6 pool as a PSR-16 cache.
+     * @return CacheInterface|CacheItemPoolInterface
      */
     public static function createDefaultPool(WorkbenchInterface $workbench, string $name = null, bool $psr16 = true)
+    {
+        $pool = self::createPool($workbench, $name ?? '_workbench', true);
+        return $psr16 ? new Psr16Cache($pool) : $pool;
+    }
+
+    /**
+     * Creates a PSR-6 pool that stores serialized data rather than generated PHP on disk.
+     * The Workbench cache settings still control whether to use APCu or disable persistence.
+     */
+    public static function createSerializedPool(WorkbenchInterface $workbench, string $name) : CacheItemPoolInterface
+    {
+        return self::createPool($workbench, $name, false);
+    }
+
+    private static function createPool(WorkbenchInterface $workbench, string $name, bool $usePhpFiles) : CacheItemPoolInterface
     {
         $config = $workbench->getConfig();
         switch (true) {
             case $config->getOption('CACHE.ENABLED') === false:
-                $psr6Cache = new ArrayAdapter();
-                break;
+                return new ArrayAdapter();
             case $config->getOption('CACHE.USE_APCU') === true && static::isAPCUAvailable():
-                $psr6Cache = new ApcuAdapter($name ?? '_workbench', 0);
-                break;
+                return new ApcuAdapter($name, 0);
             default:
-                $psr6Cache = new PhpFilesAdapter($name ?? '_workbench', 0, $workbench->filemanager()->getPathToCacheFolder());
-                break;
+                $directory = $workbench->filemanager()->getPathToCacheFolder();
+                return $usePhpFiles ? new PhpFilesAdapter($name, 0, $directory) : new FilesystemAdapter($name, 0, $directory);
         }
-        if ($psr16) {
-            return new Psr16Cache($psr6Cache);
-        }
-        return $psr6Cache;
     }
 
     /**
