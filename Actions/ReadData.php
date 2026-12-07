@@ -24,6 +24,8 @@ use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Factories\DataSheetMapperFactory;
 use exface\Core\Factories\RelationPathFactory;
 use exface\Core\Interfaces\Debug\LogBookInterface;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
+use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
 
 /**
  * Reads data required for its widget or explicitly requestend in the config of the action.
@@ -40,10 +42,58 @@ use exface\Core\Interfaces\Debug\LogBookInterface;
  * for the data sheet it receives as input. You can also explicitly define `columns` to read in the
  * configuration of the action.
  * 
- * Use `joins` to append or match data from other sources before output mapping. Joined reads are
- * sorted and paged in memory; aggregations and footer totals are not supported.
+ * ## SQL-like JOINS
+ * 
+ * Use `joins` to append or match data from other data sheets right after reading the regular data.
+ * You can define one or more JOINs - very similarly to SQL JOINs to be applied within the read operation.
+ * The result of the action will be the result of all the JOINs and that will go into the output mapping
+ * and further. 
+ * 
+ * This action config
+ * 
+ * ```json
+ * {
+ *      "object_alias": "my.App.TABLE1",
+ *      "joins": [
+ *          {
+ *              "join": "left",
+ *              "join_data_sheet": {"object_alias": "my.App.TABLE2", "columns": []},
+ *              "join_on_columns": [
+ *                  {"left": "TABLE2_KEY", "right": "UID"},
+ *              ],
+ *              "join_on_filters": [
+ *                  {"left": "=1", "right": "DELETED_FLAG"}
+ *              ]
+ *          }
+ *      ]
+ * }
+ * 
+ * ```
+ * 
+ * is equivalent to the SQL query
+ * 
+ * ```sql
+ *  SELECT ...
+ *      FROM TABLE1
+ *      LEFT JOIN ( -- our `join` would be a JOIN with an SQL subquery
+ *          SELECT ...
+ *              FROM TABLE2 
+ *          WHERE TABLE2.DELETED_FLAG = 1
+ *      ) ON TABLE1.TABLE2_KEY = TABLE2.UID
+ * 
+ * ```
+ * 
+ * Each item of the `joins` is similar to a JOIN with a subquery in SQL with `join_on_columns` = SQL `ON` and 
+ * `join_on_filters` = SQL `WHERE` in the subquery (same goes for `filters` inside the `join_data_sheet`).
+ * 
+ * JOINed reads are sorted and paged in memory; aggregations and footer totals are not supported.
+ * 
  * See [ReadData joins](https://github.com/ExFace/Core/blob/1.x-dev/Docs/Creating_UIs/ReadData_joins.md)
  * for complete examples and limitations.
+ * 
+ * ## Examples
+ * 
+ * ### Read specific columns
  * 
  * A simple read action with explicitly selected columns:
  * 
@@ -59,7 +109,57 @@ use exface\Core\Interfaces\Debug\LogBookInterface;
  * 
  * ```
  * 
- * Example with a join (mocked objects of an example app):
+ * ### Read with SQL-like JOINs
+ * 
+ * This example reads `EVENT` data and JOINs some `PLAN_ITEM` to get "planned" event rows even if not all of them
+ * got real events. This is done by JOINing plan data to events with a RIGHT JOIN - very similar to SQL, but using
+ * DataSheets instead of SQL tables.
+ * 
+ * Such a read action with JOINs would be used in a data widget as `lazy_loading_action`. In the case of an editable
+ * widget like `DataSpreadSheet`, we could also include current UI data in the JOIN. This is what the second JOIN
+ * is for with `[#~task:prefill#]` for `join_data_sheet`. The data widget needs to be configured to send its current
+ * data to the server as a task parameter - in this case, as prefill data. 
+ * 
+ * ```json
+ *  {
+ *    "alias": "exface.Core.ReadData",
+ *    "object_alias": "app.Planning.EVENT",
+ *    "joins": [
+ *      {
+ *       "join": "right",
+ *        "join_data_sheet": {
+ *          "object_alias": "app.Planning.PLAN_ITEM",
+ *          "columns": [
+ *            {"expression": "REPORT"},
+ *            {"expression": "TASK"}
+ *          ]
+ *        },
+ *       "join_on_columns": [
+ *         {"left": "REPORT", "right": "REPORT"},
+ *         {"left": "TASK", "right": "TASK"}
+ *       ],
+ *       "join_on_filters": [
+ *         {"left": "REPORT", "right": "REPORT"}
+ *       ]
+ *     },
+ *     {
+ *        "join": "inner",
+ *        "join_on_columns": [
+ *          {"left": "REPORT", "right": "REPORT"},
+ *          {"left": "TASK", "right": "TASK"}
+ *        ],
+ *        "join_data_sheet": "[#~task:prefill#]"
+ *      }
+ *   ]
+ * }
+ * 
+ * ```
+ * 
+ * ### JOINs with complex mappers
+ * 
+ * Here is a different approach to the same `EVENT` and `PLAN_ITEM` scenario - this time using a 
+ * `join_data_sheet_mapper` instead of a `join_data_sheet`. This is more flexible and allows to explicitly 
+ * transform parts of the original data sheet into the data sheet ot be JOINed before the JOIN happens.
  * 
  * ```json
  * {
@@ -191,6 +291,7 @@ class ReadData extends AbstractAction implements iReadData
         $data_sheet = $this->getInputDataSheet($task);
         $data_sheet->removeRows();
         $dataWidget = $this->getWidgetToReadFor($task);
+        $dataPrefill = $task->getPrefillData();
         
         // If reading for a specific widget, ask the widget, what columns it needs.
         // Note: there may also be cases, where data is read for another object - e.g. if the ReadData
@@ -203,9 +304,35 @@ class ReadData extends AbstractAction implements iReadData
             throw new ActionRuntimeError($this, 'Cannot read data for ' . $data_sheet->getMetaObject() . ' - no columns to read specified!');
         }
         
+        $joinsUxon = $this->joinsUxon;
+        /* TODO auto-join prefill data if it is there?
+        if ($dataPrefill && ! $dataPrefill->isEmpty()) {
+            $joinsUxon ??= new UxonObject();
+            $prefillJoinUxon = new UxonObject([
+                'join' => 'left',
+                'join_on_columns' => [
+                    // TODO How doe we join?
+                    // If the row has a UID value, we can join on that
+                    // If not UID we could join over all columns, that are relation keys
+                ],
+                'join_data_sheet' => $dataPrefill->exportUxonObject()
+            ]);
+            $joinsUxon->append($prefillJoinUxon);
+        }*/
+        
+        // TODO rewrite this if-else-else to a sequence of steps. We should read data with all configuration
+        // and do the joins after this if there are any.
+        
         // Read from the data source
-        if ($this->joinsUxon !== null && ! $this->joinsUxon->isEmpty()) {
-            $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task));
+        if ($joinsUxon !== null && ! $joinsUxon->isEmpty()) {
+            // Render placeholders in JOINs config
+            $joinsJson = $joinsUxon->toJson();
+            $joinsRenderer = new BracketHashStringTemplateRenderer($this->getWorkbench());
+            $joinsRenderer->addPlaceholder(new TaskParamsPlaceholders($task, '~task:'));
+            $joinsJson = $joinsRenderer->render($joinsJson);
+            $joinsUxon = UxonObject::fromJson($joinsJson);
+            // Read data
+            $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task), $joinsUxon);
             $affected_rows = $data_sheet->countRows();
         } elseif ($this->filtersUxon === null) {
             $affected_rows = $data_sheet->dataRead();
@@ -255,7 +382,7 @@ class ReadData extends AbstractAction implements iReadData
      * @param LogBookInterface $logbook
      * @return DataSheetInterface
      */
-    protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook) : DataSheetInterface
+    protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook, UxonObject $joinsUxon) : DataSheetInterface
     {
         if ($sheet->hasAggregations() || $sheet->hasColumTotals()) {
             throw new ActionRuntimeError($this, 'ReadData joins do not support aggregations or footer totals.');
@@ -276,7 +403,7 @@ class ReadData extends AbstractAction implements iReadData
         $offset = $sheet->getRowsOffset();
         $mapper = DataSheetMapperFactory::createFromUxon(
             $this->getWorkbench(),
-            new UxonObject(['joins' => $this->joinsUxon->toArray()]),
+            new UxonObject(['joins' => $joinsUxon]),
             $sheet->getMetaObject(),
             $sheet->getMetaObject()
         );
