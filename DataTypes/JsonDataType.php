@@ -303,6 +303,7 @@ class JsonDataType extends CodeDataType
                     return ['type' => 'string', 'format' => 'binary'];
                 }
             case $dataType instanceof StringDataType:
+            case $dataType instanceof SemanticVersionDataType:
                 return ['type' => 'string'];
             case $dataType instanceof HexadecimalNumberDataType:
                 return ['type' => 'string'];
