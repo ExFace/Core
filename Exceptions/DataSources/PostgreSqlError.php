@@ -151,7 +151,7 @@ MD;
     /**
      * Resolve an explicitly structured trigger message, retaining the normal error on failure.
      */
-    public function getTriggerMessageModel(WorkbenchInterface $workbench) : ?MessageInterface
+    protected function getTriggerMessageModel(WorkbenchInterface $workbench) : ?MessageInterface
     {
         if ($this->triggerMessageResolved) {
             return $this->triggerMessage;
@@ -190,6 +190,7 @@ MD;
             try {
                 $message = MessageFactory::createFromCode($workbench, $data->message_code);
                 $message->setPlaceholders($parameters);
+                // Render all fields now so broken placeholders are logged and fall back before the UI builds its response.
                 if ($message->getTitle() === '') {
                     $workbench->getLogger()->warning('PostgreSQL trigger references an unknown or empty message.');
                     return null;
@@ -203,6 +204,14 @@ MD;
             return $this->triggerMessage;
         }
         return null;
+    }
+
+    /**
+     * Whether the PostgreSQL diagnostics resolve to a valid trigger message.
+     */
+    public function hasTriggerMessage() : bool
+    {
+        return $this->getTriggerMessageModel($this->connector->getWorkbench()) !== null;
     }
 
     /**
