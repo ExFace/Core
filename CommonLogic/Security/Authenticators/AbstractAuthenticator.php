@@ -322,12 +322,22 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     /**
      * Writes/Updates log for successful login for this authenticator and given user and username.
      * 
-     * The log is the user-authenticator mapping (`exface.Core.USER_AUTHENTICATOR`) of THIS authenticator
-     * and the given external username - other authentication methods of the same user are not touched.
+     * The log is the user-authenticator mapping (`exface.Core.USER_AUTHENTICATOR`) of THIS authenticator.
+     * Other authentication methods of the same user are not touched.
      * 
-     * If `$authenticatorUserId` is passed (e.g. the `oid` from Microsoft Entra ID), it is saved in that
-     * mapping too. An already saved ID is never overwritten. Pass `null` if the authenticator does not
-     * know a stable external user id - nothing is saved then.
+     * If `$authenticatorUserId` is passed (e.g. the `oid` from Microsoft Entra ID), these rules apply:
+     * 
+     * - A mapping with this id is updated - even if the external username has changed (e.g. renamed UPN).
+     * The new username is saved then and the old one is written to the log.
+     * - Otherwise a mapping with this username and WITHOUT any id is taken over: the id is saved in it.
+     * - Mappings with a different id belong to other external accounts. They are never touched - even
+     * if they have the same username. A new mapping is created instead.
+     * 
+     * This matches the uniqueness rules of the mappings: a mapping with id is unique by
+     * authenticator and id, a mapping without id is unique by authenticator and username.
+     * 
+     * Pass `null` if the authenticator does not know a stable external user id. The mapping is searched
+     * by username only then and no id is saved.
      *
      * @param UserInterface $user
      * @param string $username
@@ -337,7 +347,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      */
     protected function logSuccessfulAuthentication(UserInterface $user, string $username, UxonObject $properties = null, ?string $authenticatorUserId = null) : AbstractAuthenticator
     {
-        $dataSheet = $this->getAuthenticatorData($username);
+        $authenticatorUserId = $this->normalizeAuthenticatorUserId($authenticatorUserId);
         $row = [
             'USER' => $user->getUid(),
             'AUTHENTICATOR_USERNAME' => $username,
@@ -347,106 +357,273 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
         if ($properties !== null) {
             $row['PROPERTIES_UXON'] = $properties->isEmpty() ? null : $properties->toJson();
         }
-        if ($this->isAuthenticatorUserIdToBeSaved($dataSheet, $username, $authenticatorUserId)) {
+        if ($authenticatorUserId !== null) {
             $row['AUTHENTICATOR_USER_ID'] = $authenticatorUserId;
         }
+        
+        $dataSheet = $this->getAuthenticatorDataForLogin($user, $username, $authenticatorUserId);
         if ($dataSheet->isEmpty()) {
             $dataSheet->addRow($row);
             $dataSheet->dataCreate(false);
         } else {
-            foreach ($row as $col => $val) {
-                $dataSheet->setCellValue($col, 0, $val);
+            if ($authenticatorUserId !== null) {
+                $this->logAuthenticatorUsernameChange($dataSheet, $username, $authenticatorUserId);
             }
-            $dataSheet->dataUpdate();
+            // Update the found mapping by its UID. Use a copy without filters, so that no other
+            // mapping with the same username is changed.
+            $updateSheet = $dataSheet->extractSystemColumns();
+            $updateSheet->getFilters()->removeAll();
+            foreach ($row as $col => $val) {
+                $updateSheet->setCellValue($col, 0, $val);
+            }
+            $updateSheet->dataUpdate();
         }
+        
+        // Forget the cached mappings of this username - they have changed now
+        unset($this->userAuthData[$username]);
         
         return $this;
     }
     
     /**
-     * Checks if the external user id should be written to the mapping of the current login.
+     * Returns the mapping of THIS authenticator to update after a successful login.
      * 
-     * Simple rules:
-     * - no id given: save nothing
-     * - no mapping yet: save the id in the new mapping
-     * - more than one mapping: save nothing, because it is not clear which one is meant
-     * - mapping has no id yet: save the id
-     * - mapping has the same id: nothing to do
-     * - mapping has a different id: keep the old id and write a warning to the log TODO SR: discuss this behavior with Andrej
+     * The returned data sheet has system columns and at most one row. If it is empty, a new mapping
+     * must be created. The search order is:
      * 
-     * @param DataSheetInterface $authenticatorData
+     * 1. with an external user id: the mapping of the given user with this id
+     * 2. with an external user id: the mapping with the username, that has no id yet
+     * 3. without an external user id: the mapping with the username and no id, then the mapping
+     * with the username of the given user
+     * 
+     * @param UserInterface $user
      * @param string $username
      * @param string|null $authenticatorUserId
-     * @return bool
+     * @return DataSheetInterface
      */
-    protected function isAuthenticatorUserIdToBeSaved(DataSheetInterface $authenticatorData, string $username, ?string $authenticatorUserId) : bool
+    protected function getAuthenticatorDataForLogin(UserInterface $user, string $username, ?string $authenticatorUserId) : DataSheetInterface
     {
-        if ($authenticatorUserId === null || $authenticatorUserId === '') {
-            return false;
+        if ($authenticatorUserId !== null) {
+            // Step 1: search by external id. It is unique per authenticator, so there is at most one row.
+            $dataSheet = $this->createAuthenticatorDataSheet();
+            $dataSheet->getFilters()
+                ->addConditionFromString('AUTHENTICATOR_USER_ID', $authenticatorUserId, ComparatorDataType::EQUALS)
+                ->addConditionFromString('USER', $user->getUid(), ComparatorDataType::EQUALS);
+            $dataSheet->dataRead();
+            if (! $dataSheet->isEmpty()) {
+                return $this->keepOneRow($dataSheet, 0);
+            }
+            
+            // Step 2: search by username, but only mappings without id. Mappings with another id
+            // belong to other external accounts.
+            $dataSheet = $this->createAuthenticatorDataSheet();
+            $dataSheet->getFilters()
+                ->addConditionFromString('AUTHENTICATOR_USERNAME', $username, ComparatorDataType::EQUALS)
+                ->addConditionFromString('AUTHENTICATOR_USER_ID', EXF_LOGICAL_NULL, ComparatorDataType::EQUALS);
+            $dataSheet->dataRead();
+            return $this->keepOneRow($dataSheet, 0);
         }
         
-        switch ($authenticatorData->countRows()) {
-            case 0:
-                return true;
-            case 1:
+        // Step 3: no external id known - search by username only
+        $dataSheet = $this->createAuthenticatorDataSheet();
+        $dataSheet->getFilters()->addConditionFromString('AUTHENTICATOR_USERNAME', $username, ComparatorDataType::EQUALS);
+        $dataSheet->dataRead();
+        if ($dataSheet->isEmpty()) {
+            return $dataSheet;
+        }
+        $rowIdx = null;
+        foreach ($dataSheet->getRows() as $idx => $row) {
+            // Prefer the mapping without id: it is the only one, that is unique by username
+            if ($row['AUTHENTICATOR_USER_ID'] === null || $row['AUTHENTICATOR_USER_ID'] === '') {
+                $rowIdx = $idx;
                 break;
-            default:
-                return false;
+            }
+            // Otherwise use a mapping of the same user. Never touch mappings of other users.
+            if ($rowIdx === null && $row['USER'] === $user->getUid()) {
+                $rowIdx = $idx;
+            }
         }
-        
-        $savedId = $authenticatorData->getCellValue('AUTHENTICATOR_USER_ID', 0);
-        if ($savedId === null || $savedId === '') {
-            return true;
-        }
-        
-        if ($savedId !== $authenticatorUserId) {
-            $this->getWorkbench()->getLogger()->warning(
-                'Authenticator "' . $this->getId() . '" received a different external user id for "' . $username . '" than the one saved. The saved id was not changed.',
-                [
-                    'authenticator' => $this->getId(),
-                    'authenticator_username' => $username,
-                    'saved_authenticator_user_id' => $savedId,
-                    'received_authenticator_user_id' => $authenticatorUserId
-                ]
-            );
-        }
-        return false;
+        return $this->keepOneRow($dataSheet, $rowIdx);
     }
     
     /**
-     * Returns a data sheet with rows containing the data for user in the given token.
-     *
-     * @param WorkbenchInterface $exface
-     * @param AuthenticationTokenInterface $token
+     * Returns an empty data sheet for the mappings of THIS authenticator with all columns needed to update them.
+     * 
      * @return DataSheetInterface
      */
-    protected function getUserData(AuthenticationTokenInterface $token) : DataSheetInterface
+    protected function createAuthenticatorDataSheet() : DataSheetInterface
     {
-        $userDataSheet = $this->userData[$token->getUsername()];
+        $dataSheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.USER_AUTHENTICATOR');
+        $dataSheet->getColumns()->addFromSystemAttributes();
+        $dataSheet->getColumns()->addMultiple([
+            'USER',
+            'AUTHENTICATOR_USERNAME',
+            'DISABLED_FLAG',
+            'PROPERTIES_UXON',
+            'AUTHENTICATOR_USER_ID'
+        ]);
+        $dataSheet->getFilters()->addConditionFromString('AUTHENTICATOR', $this->getId(), ComparatorDataType::EQUALS);
+        return $dataSheet;
+    }
+    
+    /**
+     * Removes all rows from the data sheet except the one with the given index.
+     * 
+     * Pass `null` to remove all rows.
+     * 
+     * @param DataSheetInterface $dataSheet
+     * @param int|null $rowIdx
+     * @return DataSheetInterface
+     */
+    private function keepOneRow(DataSheetInterface $dataSheet, ?int $rowIdx) : DataSheetInterface
+    {
+        $removeRowIdxs = array_diff(array_keys($dataSheet->getRows()), $rowIdx === null ? [] : [$rowIdx]);
+        $dataSheet->removeRows($removeRowIdxs);
+        return $dataSheet;
+    }
+    
+    /**
+     * Writes a log entry if the external username of a mapping changes.
+     * 
+     * This happens, if the user was renamed in the provider (e.g. new UPN in Microsoft Entra ID).
+     * The mapping is found by the external user id then and gets the new username.
+     * 
+     * @param DataSheetInterface $dataSheet
+     * @param string $username
+     * @param string $authenticatorUserId
+     * @return void
+     */
+    protected function logAuthenticatorUsernameChange(DataSheetInterface $dataSheet, string $username, string $authenticatorUserId) : void
+    {
+        $oldUsername = $dataSheet->getCellValue('AUTHENTICATOR_USERNAME', 0);
+        if ($oldUsername === $username) {
+            return;
+        }
+        // Forget cached mappings of the old name - it is not used by this mapping anymore
+        unset($this->userAuthData[$oldUsername]);
+        $this->getWorkbench()->getLogger()->info(
+            'Authenticator "' . $this->getId() . '" renamed the mapping of external user id "' . $authenticatorUserId . '" from "' . $oldUsername . '" to "' . $username . '".',
+            [
+                'authenticator' => $this->getId(),
+                'authenticator_user_id' => $authenticatorUserId,
+                'old_authenticator_username' => $oldUsername,
+                'new_authenticator_username' => $username
+            ]
+        );
+    }
+    
+    /**
+     * Returns the external user id in a normalized form or NULL if it is empty.
+     * 
+     * The id is trimmed and saved in lower case. Ids like the `oid` of Microsoft Entra ID are GUIDs,
+     * which do not depend on case. But database filters and unique keys might be case-sensitive,
+     * so all ids must be saved and searched in the same case.
+     * 
+     * @param string|null $authenticatorUserId
+     * @return string|NULL
+     */
+    protected function normalizeAuthenticatorUserId(?string $authenticatorUserId) : ?string
+    {
+        if ($authenticatorUserId === null) {
+            return null;
+        }
+        $authenticatorUserId = mb_strtolower(trim($authenticatorUserId));
+        return $authenticatorUserId === '' ? null : $authenticatorUserId;
+    }
+    
+    /**
+     * Returns a data sheet with the workbench user (`exface.Core.USER`) for the given token.
+     * 
+     * The user is searched in this strict order. The next step is only used if the previous one
+     * found nothing:
+     * 
+     * 1. by the stable external user id (`$authenticatorUserId`) in the mappings of this authenticator
+     * 2. by the external username of the token in the mappings of this authenticator
+     * 3. by the workbench username (`USERNAME`) - see `username_replace_characters`
+     * 
+     * There is no fallback if a step finds a disabled user or more than one user - the login fails then.
+     *
+     * @param AuthenticationTokenInterface $token
+     * @param string|null $authenticatorUserId
+     * @throws UserNotFoundError
+     * @throws UserDisabledError
+     * @throws AuthenticationFailedError
+     * @return DataSheetInterface
+     */
+    protected function getUserData(AuthenticationTokenInterface $token, ?string $authenticatorUserId = null) : DataSheetInterface
+    {
+        $authenticatorUserId = $this->normalizeAuthenticatorUserId($authenticatorUserId);
+        $cacheKey = $token->getUsername() . '|' . ($authenticatorUserId ?? '');
+        $userDataSheet = $this->userData[$cacheKey] ?? null;
         if ($userDataSheet === null) {
-            $exface = $this->getWorkbench();
-            $userDataSheet = DataSheetFactory::createFromObjectIdOrAlias($exface, 'exface.Core.USER');
+            // Step 1: search by external id
+            $userUid = null;
+            if ($authenticatorUserId !== null) {
+                $userUid = $this->findUserUidInAuthenticatorData('AUTHENTICATOR_USER_ID', $authenticatorUserId);
+            }
+            // Step 2: search by external username. If the id is known, mappings with another id
+            // belong to other external accounts and must not be used.
+            if ($userUid === null) {
+                $userUid = $this->findUserUidInAuthenticatorData('AUTHENTICATOR_USERNAME', $token->getUsername(), $authenticatorUserId !== null);
+            }
+            
+            $userDataSheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.USER');
             $userDataSheet->getColumns()->addFromExpression('DISABLED_FLAG');
-            $userFilterGroup = ConditionGroupFactory::createEmpty($exface, EXF_LOGICAL_OR, $userDataSheet->getMetaObject());
-            $userFilterGroup->addConditionFromString('USERNAME', $this->getUsernameInWorkbench($token), ComparatorDataType::EQUALS);
-            
-            //add filters to check if username already exists in USER_AUTHENTICATOR data
-            $andFilterGroup = ConditionGroupFactory::createEmpty($exface, EXF_LOGICAL_AND, $userDataSheet->getMetaObject());
-            $andFilterGroup->addConditionFromString('USER_AUTHENTICATOR__AUTHENTICATOR_USERNAME', $token->getUsername(), ComparatorDataType::EQUALS);
-            $andFilterGroup->addConditionFromString('USER_AUTHENTICATOR__AUTHENTICATOR', $this->getId(), ComparatorDataType::EQUALS);
-            
-            $userFilterGroup->addNestedGroup($andFilterGroup);
-            $userDataSheet->getFilters()->addNestedGroup($userFilterGroup);
+            if ($userUid !== null) {
+                $userDataSheet->getFilters()->addConditionFromString($userDataSheet->getMetaObject()->getUidAttributeAlias(), $userUid, ComparatorDataType::EQUALS);
+            } else {
+                // Step 3: search by workbench username
+                $userDataSheet->getFilters()->addConditionFromString('USERNAME', $this->getUsernameInWorkbench($token), ComparatorDataType::EQUALS);
+            }
             $userDataSheet->dataRead();
+            
             if ($userDataSheet->isEmpty()) {
                 throw new UserNotFoundError("No user found matching the username '{$token->getUsername()}'!");
             }
             if (BooleanDataType::cast($userDataSheet->getRow(0)['DISABLED_FLAG']) === true) {
                 throw new UserDisabledError("User with the username '{$this->getUsernameInWorkbench($token)}' is disabled!");
             }
-            $this->userData[$token->getUsername()] = $userDataSheet;
+            $this->userData[$cacheKey] = $userDataSheet;
         }
         return $userDataSheet;
+    }
+    
+    /**
+     * Looks for a user in the mappings of THIS authenticator, where the given attribute has the given value.
+     * 
+     * Returns the UID of the found user or NULL if no mapping matches. Mappings of other authenticators
+     * are ignored. If the mappings point to more than one user, it is not clear who is logging in,
+     * so the login fails.
+     * 
+     * Set `$onlyWithoutUserId` to only search mappings, that have no external user id yet.
+     * 
+     * @param string $attributeAlias
+     * @param string $value
+     * @param bool $onlyWithoutUserId
+     * @throws AuthenticationFailedError
+     * @return string|NULL
+     */
+    protected function findUserUidInAuthenticatorData(string $attributeAlias, string $value, bool $onlyWithoutUserId = false) : ?string
+    {
+        $dataSheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.USER_AUTHENTICATOR');
+        $userCol = $dataSheet->getColumns()->addFromExpression('USER');
+        $dataSheet->getFilters()
+            ->addConditionFromString($attributeAlias, $value, ComparatorDataType::EQUALS)
+            ->addConditionFromString('AUTHENTICATOR', $this->getId(), ComparatorDataType::EQUALS);
+        if ($onlyWithoutUserId === true) {
+            $dataSheet->getFilters()->addConditionFromString('AUTHENTICATOR_USER_ID', EXF_LOGICAL_NULL, ComparatorDataType::EQUALS);
+        }
+        $dataSheet->dataRead();
+        
+        $userUids = array_values(array_unique(array_filter($userCol->getValues(false))));
+        switch (count($userUids)) {
+            case 0:
+                return null;
+            case 1:
+                return $userUids[0];
+            default:
+                throw new AuthenticationFailedError($this, 'Authentication failed: more than one user has the ' . $attributeAlias . ' "' . $value . '" in authenticator "' . $this->getId() . '"!');
+        }
     }
     
     /**
@@ -470,14 +647,17 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     /**
      * Checks if a user with the username given in the token does already exist, if so returns true.
      *
-     * @param WorkbenchInterface $exface
+     * Pass `$authenticatorUserId` if the authenticator knows the stable external id of the user -
+     * the user is searched by this id first then. See `getUserData()` for the search order.
+     *
      * @param AuthenticationTokenInterface $token
+     * @param string|null $authenticatorUserId
      * @return bool
      */
-    protected function userExists(AuthenticationTokenInterface $token) : bool
+    protected function userExists(AuthenticationTokenInterface $token, ?string $authenticatorUserId = null) : bool
     {
         try {
-            $this->getUserData($token);
+            $this->getUserData($token, $authenticatorUserId);
             return true;
         } catch (UserNotFoundError $e) {
             return false;
@@ -487,13 +667,17 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     /**
      * Returns a user matching the username in the token. Throws exception if no such user exists.
      *
+     * Pass `$authenticatorUserId` if the authenticator knows the stable external id of the user -
+     * the user is searched by this id first then. See `getUserData()` for the search order.
+     *
      * @param AuthenticationTokenInterface $token
+     * @param string|null $authenticatorUserId
      * @throws UserNotFoundError
      * @return UserInterface
      */
-    protected function getUserFromToken(AuthenticationTokenInterface $token) : UserInterface
+    protected function getUserFromToken(AuthenticationTokenInterface $token, ?string $authenticatorUserId = null) : UserInterface
     {
-        $userDataSheet = $this->getUserData($token);
+        $userDataSheet = $this->getUserData($token, $authenticatorUserId);
         $user = UserFactory::createFromUsernameOrUid($this->getWorkbench(), $userDataSheet->getRow(0)['UID']);
         return $user;
     }
