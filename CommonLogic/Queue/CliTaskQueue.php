@@ -8,7 +8,6 @@ use exface\Core\CommonLogic\Debugger\LogBooks\MarkdownLogBook;
 use exface\Core\CommonLogic\Traits\TranslatablePropertyTrait;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Security\CommandAllowList;
-use exface\Core\CommonLogic\Security\Authorization\ConsoleCommandAuthorizationPoint;
 use exface\Core\Exceptions\CliRuntimeException;
 use exface\Core\Exceptions\Queues\QueueRuntimeError;
 use exface\Core\Exceptions\Security\CommandAllowListConfigError;
@@ -32,6 +31,10 @@ use exface\Core\Interfaces\Tasks\TimeoutingTaskInterface;
  * Every command is checked against `allowed_commands` as a COMPLETE command before it runs - with the same
  * rules as the `Console` widget (see its documentation for all entry kinds). Shell syntax that could start
  * another command (`&`, `;`, `>`, `$( )`, backticks, etc.) is always rejected.
+ * 
+ * Unlike consoles, queues never use privileged console permissions: they often run without an interactive
+ * user (e.g. from the scheduler). Catch-all regular expressions are configuration errors and command chains
+ * are not supported - to run several commands, pass them as a list in the task's `cmd` parameter.
  * 
  * ## Example
  * 
@@ -79,7 +82,6 @@ class CliTaskQueue extends SyncTaskQueue
     private array $allowedCommandEntries = [];
     private ?CommandAllowList $commandAllowList = null;
     private ?QueueRuntimeError $allowListConfigError = null;
-    private bool $allowChaining = false;
     private string $securityLevel = CommandAllowList::LEVEL_STANDARD;
     /**
      * Allow-list warnings already logged in this request, so queues instantiated repeatedly (e.g. by the queue
@@ -318,12 +320,8 @@ class CliTaskQueue extends SyncTaskQueue
         if ($this->allowListConfigError !== null) {
             throw $this->allowListConfigError;
         }
-        $privilegeCheck = ConsoleCommandAuthorizationPoint::createPrivilegeCheck(
-            $this->getWorkbench(),
-            $command,
-            'CLI queue "' . $this->getAliasWithNamespace() . '"'
-        );
-        $normalized = $allowList->normalizeCommand($command, $privilegeCheck);
+        // No privilege check: queues never grant privileged permissions (see the class description).
+        $normalized = $allowList->normalizeCommand($command);
         if ($normalized !== null) {
             return $normalized;
         }
@@ -431,9 +429,15 @@ class CliTaskQueue extends SyncTaskQueue
     {
         if ($this->commandAllowList === null) {
             try {
-                $this->commandAllowList = new CommandAllowList($this->allowedCommandEntries, [], $this->allowChaining, $this->securityLevel);
+                $allowList = new CommandAllowList($this->allowedCommandEntries, [], false, $this->securityLevel);
+                // Queues have no privileged users: an entry only privileged users could use is a configuration error.
+                $catchAlls = $allowList->getPrivilegedEntries();
+                if ($catchAlls !== []) {
+                    throw new CommandAllowListConfigError('Invalid allowed_commands entry "' . $catchAlls[0] . '": it allows ANY command, which CLI queues never accept. List the commands the queue needs instead.');
+                }
+                $this->commandAllowList = $allowList;
                 $this->allowListConfigError = null;
-                // Configuration risks (e.g. catch-all regular expressions) do not block the queue, but are logged.
+                // Configuration risks (e.g. regular expressions accepting any arguments) do not block the queue, but are logged.
                 foreach ($this->commandAllowList->getWarnings() as $warning) {
                     $message = 'CLI queue "' . $this->getAliasWithNamespace() . '": ' . $warning;
                     if (! isset(self::$loggedWarnings[$message])) {
@@ -461,8 +465,8 @@ class CliTaskQueue extends SyncTaskQueue
      * Entries can be literal commands (`git status`, `action my.App:Do [#ALIAS#]`), typed rules
      * (`{"command": "...", "arguments": "token", "options": {"name": "text"}}`) or regular expressions,
      * which are always applied as full matches. Commands that could start another command are always
-     * rejected. A regex that allows any command is only available to users with privileged console
-     * permissions (see `security_level`). An empty list denies every command.
+     * rejected. A regex that allows any command (e.g. `/.+/`) is a configuration error in queues: list the
+     * commands the queue needs instead. An empty list denies every command.
      * 
      * If the list is invalid (e.g. a broken regular expression), the queue rejects all its commands and
      * every task reports the configuration error. Other queues keep working.
@@ -482,37 +486,12 @@ class CliTaskQueue extends SyncTaskQueue
     }
 
     /**
-     * Set to TRUE to let privileged users chain allowed commands with `&&`, `||` and `|`.
-     * 
-     * Every part of the chain must be allowed on its own. The check runs in the request that hands the task to
-     * this (synchronous) queue, so the current user is the one who triggered it - or the CLI user for scheduled
-     * runs. Not available with `security_level` `strict`.
-     * 
-     * @uxon-property allow_chaining
-     * @uxon-type boolean
-     * @uxon-default false
-     * 
-     * @param bool $value
-     * @return CliTaskQueue
-     */
-    public function setAllowChaining(bool $value) : CliTaskQueue
-    {
-        $this->allowChaining = $value;
-        $this->resetCommandAllowList();
-        return $this;
-    }
-
-    /**
      * How much this queue may allow: `standard` (default) or `strict`.
      * 
-     * - `standard` - literal commands, commands with declared options and regular expressions. Users with
-     * privileged console permissions may also use catch-all regular expressions and - with `allow_chaining` -
-     * command chains.
-     * - `strict` - literal commands and commands with declared options only. Regular expressions and
-     * `allow_chaining` are configuration errors.
-     * 
-     * Who has privileged console permissions is defined by policies of the authorization point
-     * "Privileged console commands" (by default: the SUPERUSER role).
+     * - `standard` - literal commands, commands with declared options and regular expressions (except
+     * catch-alls).
+     * - `strict` - literal commands and commands with declared options only. Regular expressions are
+     * configuration errors.
      * 
      * @uxon-property security_level
      * @uxon-type [standard,strict]

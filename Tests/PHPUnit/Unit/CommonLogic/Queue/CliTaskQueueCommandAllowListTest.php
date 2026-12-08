@@ -206,4 +206,69 @@ class CliTaskQueueCommandAllowListTest extends TestCase
         $this->expectException(CliRuntimeException::class);
         $method->invoke($queue, $task, $this->createStub(DataSheetInterface::class));
     }
+
+    /**
+     * Queues never use privileged permissions, so a catch-all entry is a configuration error.
+     *
+     * Why: queues often run without an interactive user (e.g. from the scheduler). A catch-all would either be
+     * useless or - if it worked - give scheduled tasks arbitrary shell access. The queue therefore rejects all
+     * its commands, including the explicitly allowed ones, until the entry is replaced. Nothing is executed.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testQueueRejectsCatchAllEntries() : void
+    {
+        $this->installRecordingRunner();
+        $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'command-allow-list-unit', 'DEBUG.LIVE_CLASS_AUTOLOADER' => false]);
+        $queue = new CliTaskQueue($workbench, 'unit', 'AllowList', 'exface.Core');
+        $queue->setAllowedCommands(new UxonObject(['git status', '/.*/']));
+        $this->assertInstanceOf(QueueRuntimeError::class, $queue->getAllowedCommandsError());
+        $this->assertStringContainsString('allows ANY command', $queue->getAllowedCommandsError()->getMessage());
+
+        $task = new GenericTask($workbench);
+        $task->setParameter('cmd', 'git status');
+        try {
+            (new \ReflectionMethod(CliTaskQueue::class, 'performTask'))->invoke($queue, $task, $this->createStub(DataSheetInterface::class));
+            $this->fail('Queue with a catch-all entry executed a command.');
+        } catch (CliRuntimeException $error) {
+            $this->assertInstanceOf(QueueRuntimeError::class, $error->getPrevious());
+        }
+        $this->assertSame([], RecordingCliCommandRunner::$commands);
+    }
+
+    /**
+     * Queues do not run command chains - not even of allowed commands - and have no allow_chaining option.
+     *
+     * Why: several commands are passed as a list in the task's cmd parameter instead. Chains would only add
+     * shell syntax without a user who could be privileged to use it.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testQueueRejectsCommandChains() : void
+    {
+        $this->installRecordingRunner();
+        $this->assertFalse(method_exists(CliTaskQueue::class, 'setAllowChaining'));
+        $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'command-allow-list-unit', 'DEBUG.LIVE_CLASS_AUTOLOADER' => false]);
+        $queue = new CliTaskQueue($workbench, 'unit', 'AllowList', 'exface.Core');
+        $queue->setAllowedCommands(new UxonObject(['git status', 'git pull']));
+        $method = new \ReflectionMethod(CliTaskQueue::class, 'performTask');
+
+        // A list of commands runs one after another.
+        $task = new GenericTask($workbench);
+        $task->setParameter('cmd', new UxonObject(['git status', 'git pull']));
+        $method->invoke($queue, $task, $this->createStub(DataSheetInterface::class))->getMessage();
+        $this->assertSame(['git status', 'git pull'], RecordingCliCommandRunner::$commands);
+
+        // The same commands as a chain are rejected.
+        RecordingCliCommandRunner::$commands = [];
+        $task = new GenericTask($workbench);
+        $task->setParameter('cmd', 'git status && git pull');
+        try {
+            $method->invoke($queue, $task, $this->createStub(DataSheetInterface::class));
+            $this->fail('Queue executed a command chain.');
+        } catch (CliRuntimeException $error) {
+            $this->assertInstanceOf(QueueRuntimeError::class, $error->getPrevious());
+        }
+        $this->assertSame([], RecordingCliCommandRunner::$commands);
+    }
 }

@@ -14,13 +14,14 @@ working without changes, but please review them:
 - **Regular expressions** in `allowed_commands` are applied as full matches. `/whoami/` now allows `whoami`, but
   not `whoami /all`; write `/whoami.*/` or, better, the exact commands if more is needed.
 - **Shell syntax** that could start another command (`&`, `;`, redirection, `$( )`, backticks, single quotes,
-  unbalanced quotes) is always rejected. Commands that relied on it must use `allow_chaining` (only `&&`,
-  `||` and `|`, privileged users only) or be split into separate commands.
+  unbalanced quotes) is always rejected. Commands that relied on it must use `allow_chaining` (consoles only;
+  only `&&`, `||` and `|`, privileged users only) or be split into separate commands.
 - **Variables** (`%`, `$`, `!`) are expanded by the shell even inside quotes, so regex entries no longer accept
   commands containing them. Example: `git log --format="%h %s"` was allowed by `/git .*/` - add it as a
   literal entry `"git log --format=\"%h %s\""` to keep it.
-- **Catch-all regexes** such as `/.*/` and command chains only work for users with privileged console
-  permissions. These are granted by policies of the new authorization point "Privileged console commands" -
+- **Catch-all regexes** such as `/.*/` and command chains only work in consoles and only for users with
+  privileged console permissions. CLI queues never accept them: a queue with a catch-all entry rejects all its
+  commands and reports a configuration error until the entry is replaced by the commands it needs. These are granted by policies of the new authorization point "Privileged console commands" -
   Core grants them to `exface.Core.SUPERUSER`. Other users keep access to the explicitly allowed commands.
   The authorization point is created when installing Core: until then nobody is privileged.
 - **`security_level`**: consoles and CLI queues can be set to `strict` to accept only literal commands and

@@ -225,7 +225,7 @@
             "UID": "0x11f1d3f6e6a71a77cb7a47dd4732224f",
             "NAME": "Privileged console commands",
             "CLASS": "\\exface\\Core\\CommonLogic\\Security\\Authorization\\ConsoleCommandAuthorizationPoint",
-            "DESCR": "Who may use catch-all regular expressions and command chains in Console widgets and CLI queues",
+            "DESCR": "Who may use catch-all regular expressions and command chains in Console widgets",
             "APP": "0x31000000000000000000000000000000",
             "TARGET_USER_ROLE_APPLICABLE": 1,
             "TARGET_PAGE_GROUP_APPLICABLE": 0,

@@ -204,6 +204,25 @@ class CommandAllowList
     }
 
     /**
+     * Returns the configured entries that need a privileged user (catch-all regular expressions).
+     *
+     * WHY: callers without users who could be privileged (e.g. CLI queues) must reject such entries as a
+     * configuration error instead of silently ignoring them.
+     *
+     * @return string[]
+     */
+    public function getPrivilegedEntries() : array
+    {
+        $entries = [];
+        foreach ($this->rules as $rule) {
+            if (($rule['privileged'] ?? false) === true) {
+                $entries[] = $rule['entry'];
+            }
+        }
+        return $entries;
+    }
+
+    /**
      * Describes every explicit permission in a readable form, so a denied user learns what IS possible.
      *
      * @return string[]
@@ -562,6 +581,7 @@ class CommandAllowList
         }
         $this->rules[] = [
             'type' => 'regex',
+            'entry' => $entry,
             'pattern' => $pattern,
             'privileged' => $privileged,
             'description' => 'Matches the pattern ' . trim($entry)

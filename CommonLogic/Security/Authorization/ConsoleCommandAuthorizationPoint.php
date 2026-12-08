@@ -9,14 +9,17 @@ use exface\Core\Interfaces\UserImpersonationInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 
 /**
- * Decides which users may use privileged permissions of Console widgets and CLI task queues.
+ * Decides which users may use privileged permissions of Console widgets.
  *
  * Privileged permissions are:
  *
  * - regular expressions in `allowed_commands` that match any command (catch-all patterns like `/.+/`),
- * - command chains with `&&`, `||` and `|` in consoles or queues with `allow_chaining`.
+ * - command chains with `&&`, `||` and `|` in consoles with `allow_chaining`.
  *
- * Everything else a console or queue allows is available to every user who can use it - this
+ * CLI task queues never use these permissions: they often run without an interactive user (e.g. from the
+ * scheduler), so catch-all entries are configuration errors there and chaining is not supported.
+ *
+ * Everything else a console allows is available to every user who can use it - this
  * authorization point only grants the additional, risky permissions. Core ships a policy permitting
  * them for the `exface.Core.SUPERUSER` role. Add policies for other roles if needed.
  *
@@ -32,7 +35,7 @@ use exface\Core\Interfaces\WorkbenchInterface;
 class ConsoleCommandAuthorizationPoint extends AbstractAuthorizationPoint
 {
     /**
-     * Nothing to listen to: consoles and queues ask this point explicitly when a privileged permission is needed.
+     * Nothing to listen to: consoles ask this point explicitly when a privileged permission is needed.
      *
      * {@inheritDoc}
      * @see \exface\Core\CommonLogic\Security\Authorization\AbstractAuthorizationPoint::register()
@@ -83,19 +86,19 @@ class ConsoleCommandAuthorizationPoint extends AbstractAuthorizationPoint
     }
 
     /**
-     * Creates the privilege check that Console widgets and CLI queues pass to CommandAllowList::normalizeCommand().
+     * Creates the privilege check that Console widgets pass to CommandAllowList::normalizeCommand().
      *
      * The returned callable is evaluated lazily - only if a catch-all rule or a command chain is about to be used.
      * It grants nothing to anonymous users and nothing if this authorization point is not available (e.g. the
      * Core model with this point is not installed yet). Every granted use is logged as a notice with the user,
-     * the console or queue and the command.
+     * the console and the command.
      *
      * WHY HERE AND NOT IN CommandAllowList: the allow-list only parses and matches commands and needs no workbench
      * services. Deciding who is privileged is the job of this authorization point.
      *
      * @param WorkbenchInterface $workbench
      * @param string $command the command being authorized (for the log)
-     * @param string $source human-readable name of the console or queue (for the log)
+     * @param string $source human-readable name of the console (for the log)
      * @return callable returning bool
      */
     public static function createPrivilegeCheck(WorkbenchInterface $workbench, string $command, string $source) : callable

@@ -86,7 +86,7 @@ Example configuration:
 ### 4. When something does not work
 
 - **The console prints `Command not allowed! This console accepts:`** followed by a list - the command is not completely covered by any entry. Compare it with the list: missing option, extra argument, a word starting with `-` in a placeholder, or a variable character (`%`, `$`, `!`).
-- **The page or dialog shows a configuration error** when it is opened - an entry is invalid: a broken regular expression, an unknown value type (only `token`, `text` and `path` exist), a misspelled key in a command with declared options, a name used as option and flag, or a regular expression / `allow_chaining` in a `strict` console. The message names the entry. The whole page or dialog fails, like with any other invalid widget property - fix the entry to load it again. CLI queues report this error only when they are asked to run a command, so other actions keep working.
+- **The page or dialog shows a configuration error** when it is opened - an entry is invalid: a broken regular expression, an unknown value type (only `token`, `text` and `path` exist), a misspelled key in a command with declared options, a name used as option and flag, or a regular expression / `allow_chaining` in a `strict` console (in CLI queues also: a catch-all regular expression). The message names the entry. The whole page or dialog fails, like with any other invalid widget property - fix the entry to load it again. CLI queues report this error only when they are asked to run a command, so other actions keep working.
 - **A command preset does not work** - presets are checked like typed commands, but only when they run. Every preset command must be covered by `allowed_commands`.
 - **An existing button stopped working** - the start command starts with a placeholder (e.g. `[#command#]`) and is not covered by `allowed_commands`, or an existing regular expression only matched a part of the command. Regular expressions now have to match the complete command.
 - **It works for you, but not for other users** - you are probably a superuser and the command is only covered by a catch-all regular expression. Add an explicit entry for the command.
@@ -150,7 +150,7 @@ Note: an allowed start command is a pattern, not a single command. In an interac
 
 When a command is denied, the console shows which commands it accepts. Catch-all regular expressions are marked as "privileged users only".
 
-CLI task queues (`CliTaskQueue`) use the same rules, including `allow_chaining` and `security_level`. A queue with an invalid `allowed_commands` entry rejects its own commands and reports the configuration error; other queues keep working.
+CLI task queues (`CliTaskQueue`) use the same rules and `security_level`, but never privileged permissions, because they often run without an interactive user (e.g. from the scheduler): a catch-all regular expression is a configuration error, and there is no `allow_chaining` - pass several commands as a list in the task instead. A queue with an invalid `allowed_commands` entry rejects all its commands and reports the configuration error until it is fixed; other queues keep working.
 
 ## Opening an interactive console
 

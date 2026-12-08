@@ -202,7 +202,7 @@
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11f1d30f7312af06fdcf19d4cf8533d2",
             "NAME": "Privileged console commands for superusers",
-            "DESCRIPTION": "Superusers may use catch-all regular expressions and command chains in Console widgets and CLI queues",
+            "DESCRIPTION": "Superusers may use catch-all regular expressions and command chains in Console widgets",
             "EFFECT": "P",
             "APP": "0x31000000000000000000000000000000",
             "AUTHORIZATION_POINT": "0x11f1d3f6e6a71a77cb7a47dd4732224f",

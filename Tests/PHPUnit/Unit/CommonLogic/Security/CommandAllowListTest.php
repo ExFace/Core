@@ -783,4 +783,14 @@ class CommandAllowListTest extends TestCase
         $this->assertNull($allowList->normalizeCommand('action --force=1'));
         $this->assertSame('action --other="1" --x', $allowList->normalizeCommand('action --other=1 --x'));
     }
+
+    /**
+     * Callers without privileged users (CLI queues) can find catch-all entries to reject them.
+     */
+    public function testPrivilegedEntriesAreListed() : void
+    {
+        $allowList = new CommandAllowList(['git status', '/git .*/', '/.*/ ']);
+        $this->assertSame(['/.*/ '], $allowList->getPrivilegedEntries());
+        $this->assertSame([], (new CommandAllowList(['git status', '/git .*/']))->getPrivilegedEntries());
+    }
 }

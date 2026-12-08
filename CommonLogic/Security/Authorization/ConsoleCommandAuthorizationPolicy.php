@@ -18,7 +18,7 @@ use exface\Core\Interfaces\WorkbenchInterface;
  * Policy granting (or denying) privileged console command permissions to a user role.
  *
  * Privileged permissions are catch-all regular expressions in `allowed_commands` and command chains in
- * consoles or CLI queues with `allow_chaining`. Select a user role as target to grant them to that role.
+ * consoles with `allow_chaining`. Select a user role as target to grant them to that role.
  * A policy without a user role applies to every user - use this only for DENY policies.
  */
 class ConsoleCommandAuthorizationPolicy implements AuthorizationPolicyInterface
