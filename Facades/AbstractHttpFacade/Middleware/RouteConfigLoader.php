@@ -129,12 +129,12 @@ class RouteConfigLoader implements MiddlewareInterface
 
     /**
      * Extracts all important components from the given url into an array.
-     * Expected format: 'domain.com/api/dataflow/webservice/(version)/route'.
+     * Expected format: 'domain.com/api/dataflow/webservice/(version)/route[/subroute...]'.
      *
      * @param $url
      * @param $basePath
      * @throws \exface\Core\Exceptions\Facades\FacadeRoutingError
-     * @return array{webservice: string, version: string, route: string}
+     * @return array{route_name: string, route_version: string|null, route_path: string}
      */
     public static function extractUrlComponents($url, $basePath): array
     {
@@ -156,8 +156,8 @@ class RouteConfigLoader implements MiddlewareInterface
             $routeStartIndex = 2;
         }
 
-        // TODO: any sub path parameter like /{id} are not yet possible, we need the API to specify its path components without their values
-        $route = $components[$routeStartIndex];
+        // Static nested routes are supported; matching /{id} templates still requires the API schema.
+        $route = implode('/', array_slice($components, $routeStartIndex));
 
         return [
             self::ROUTE_NAME_ATTRIBUTE => $webservice,
