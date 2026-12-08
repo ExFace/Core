@@ -6,6 +6,40 @@ TODO
 
 ## Minor version upgrades
 
+### Console and CLI queue command allow-lists
+
+Commands are now checked as complete commands instead of a substring search. Existing configurations keep
+working without changes, but please review them:
+
+- **Regular expressions** in `allowed_commands` are applied as full matches. `/whoami/` now allows `whoami`, but
+  not `whoami /all`; write `/whoami.*/` or, better, the exact commands if more is needed.
+- **Shell syntax** that could start another command (`&`, `;`, redirection, `$( )`, backticks, single quotes,
+  unbalanced quotes) is always rejected. Commands that relied on it must use `allow_chaining` (only `&&`,
+  `||` and `|`, privileged users only) or be split into separate commands.
+- **Variables** (`%`, `$`, `!`) are expanded by the shell even inside quotes, so regex entries no longer accept
+  commands containing them. Example: `git log --format="%h %s"` was allowed by `/git .*/` - add it as a
+  literal entry `"git log --format=\"%h %s\""` to keep it.
+- **Catch-all regexes** such as `/.*/` and command chains only work for users with privileged console
+  permissions. These are granted by policies of the new authorization point "Privileged console commands" -
+  Core grants them to `exface.Core.SUPERUSER`. Other users keep access to the explicitly allowed commands.
+  The authorization point is created when installing Core: until then nobody is privileged.
+- **`security_level`**: consoles and CLI queues can be set to `strict` to accept only literal commands and
+  typed rules (no regular expressions, no chaining). The default `standard` keeps existing configurations
+  working.
+- **Start commands** that consist of or start with a placeholder (e.g. `[#command#]`) need a matching
+  `allowed_commands` entry. Start commands beginning with a fixed command are allowed automatically.
+- A CLI queue with an invalid `allowed_commands` entry (e.g. a broken regex) rejects its own commands instead of
+  breaking other queues and actions.
+- A `Console` with an invalid `allowed_commands` entry (e.g. a broken regex or a regex in a `strict` console)
+  now fails when its page or dialog is loaded and names the entry.
+- **Shipped consoles** keep working: the Git console of the PackageManager offers its catch-all (`/.*/`) to
+  superusers only - other users keep the `git ...` commands allowed by `/git .*/`. Values containing `%`, `$`
+  or `!` (e.g. a commit message like `Fix!`) are rejected by regular expressions and placeholders for every
+  user, because the shell would expand them.
+
+For new configurations prefer literal commands and typed rules over regular expressions - see
+[Console permissions](Docs/Widgets/Special_widgets/Console_widget.md#which-commands-are-allowed).
+
 ### Monolog upgrade in core version 1.44
 
 1. Change to your install directory (e.g. `C:\EDF\wamp\www\exface\exface`) and open a command prompt there or use

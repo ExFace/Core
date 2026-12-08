@@ -193,6 +193,27 @@
             "TARGET_ACTION_PROTOTYPE": "",
             "TARGET_FACADE": "",
             "TARGET_APP": null
+        },
+        {
+            "_EXPORT_SUMMARY": "Privileged console commands for superusers",
+            "CREATED_ON": "2026-12-07 15:45:00",
+            "MODIFIED_ON": "2026-12-07 15:45:00",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f1d30f7312af06fdcf19d4cf8533d2",
+            "NAME": "Privileged console commands for superusers",
+            "DESCRIPTION": "Superusers may use catch-all regular expressions and command chains in Console widgets and CLI queues",
+            "EFFECT": "P",
+            "APP": "0x31000000000000000000000000000000",
+            "AUTHORIZATION_POINT": "0x11f1d3f6e6a71a77cb7a47dd4732224f",
+            "TARGET_PAGE_GROUP": null,
+            "TARGET_USER_ROLE": "0x11ea6c428d7e7e9fa3480205857feb80",
+            "TARGET_OBJECT": null,
+            "CONDITION_UXON": null,
+            "TARGET_ACTION_MODEL": null,
+            "TARGET_ACTION_PROTOTYPE": "",
+            "TARGET_FACADE": "",
+            "TARGET_APP": null
         }
     ],
     "totals_rows": [],

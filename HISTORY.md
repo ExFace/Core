@@ -5,6 +5,10 @@
 Big points
 
 - Markdown editing and display now use Markian Editor; the legacy Toast UI Editor has been replaced.
+- Security: Console widgets and CLI queues check commands as complete commands and reject shell syntax that
+  could start another command. Existing allow-lists keep working for ordinary commands; commands with chains,
+  redirection or variables (`%`, `$`, `!`) and catch-all regexes need attention. See
+  [upgrade notes](UPGRADE.md#console-and-cli-queue-command-allow-lists).
 
 ## 1.43 - in development
 

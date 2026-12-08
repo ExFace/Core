@@ -13,7 +13,6 @@ use exface\Core\Factories\UiPageFactory;
 use Psr\Http\Message\RequestInterface;
 use exface\Core\Widgets\Console;
 use exface\Core\Exceptions\RuntimeException;
-use exface\Core\CommonLogic\Filemanager;
 use exface\Core\Factories\FacadeFactory;
 use exface\Core\DataTypes\FilePathDataType;
 use exface\Core\CommonLogic\Security\Authorization\UiPageAuthorizationPoint;
@@ -59,7 +58,6 @@ class WebConsoleFacade extends AbstractHttpFacade
     {
         $cmd = $request->getParsedBody()['cmd'] ?? $request->getQueryParams()['cmd'];
         $cmd = trim($cmd);
-        $command = $this->getCommand($cmd);
         $widget = $this->getWidgetFromRequest($request);
         
         // Make sure the the current user is allowed to interact with the console widget
@@ -72,48 +70,49 @@ class WebConsoleFacade extends AbstractHttpFacade
         
         // Current directory
         $cwd = $request->getParsedBody()['cwd'] ?? $request->getQueryParams()['cwd'];
-        if ($cwd) {
-            if (Filemanager::pathIsAbsolute($cwd)) {
-                throw new RuntimeException('Absolute Path syntax not allowed!');
-            }
-            /*if (is_dir($this->getRootDirectory() . DIRECTORY_SEPARATOR . $cwd) === false){
-                throw new RuntimeException('Working Directory is not a folder!');
-            }*/
+        $workingDirectory = $this->normalizePath($cwd ?? '');
+        if ($workingDirectory === null) {
+            throw new RuntimeException('Working directory must stay within the installation root! Use relative paths without an absolute path or escaping parent segments.');
         }
-        if (is_dir($this->getRootDirectory() . DIRECTORY_SEPARATOR . $cwd) === FALSE){
+        // Keep the browser's directory relative while executing the exact canonical path checked below.
+        $root = rtrim(realpath($this->getRootDirectory()), '/\\');
+        $cwd = substr($workingDirectory, strlen($root) + 1);
+        if (is_dir($workingDirectory) === false){
             $headers = [
                 'X-CWD' => $cwd
             ];
             $body = 'Working directory is not a directory!';
             return new Response(200, $headers, $body);
         }
-        chdir($this->getRootDirectory() . DIRECTORY_SEPARATOR . $cwd);
-        
-        // Check if command allowed
-        $allowed = FALSE;
-        foreach ($widget->getAllowedCommands() as $allowedCommand){
-            $match = preg_match($allowedCommand, $cmd);
-            if($match !=0){
-                $allowed = TRUE;
-            }
-        }
-        if ($allowed === FALSE){
+        // Check if command allowed - as a whole and, for chains, part by part
+        $segments = $widget->normalizeCommandSegments($cmd);
+        if ($segments === null) {
             $headers = [
                 'X-CWD' => $cwd
             ];
-            $body = 'Command not allowed!';
-            return new Response(200, $headers, $body);
+            return new Response(200, $headers, $this->buildCommandNotAllowedMessage($widget));
         }
-        $cmdNormalized = str_replace('/', DIRECTORY_SEPARATOR, $command);
-        if ($cmdNormalized !== $command) {
-            $cmd = str_replace($command, $cmdNormalized, $cmd);
+        if (! chdir($workingDirectory)) {
+            throw new RuntimeException('Cannot change to the validated working directory!');
         }
+        // Execute exactly the checked command. Every executable gets native path separators.
+        $isChain = count($segments) > 1;
+        $cmd = '';
+        foreach ($segments as $segment) {
+            $cmd .= ($segment['operator'] !== null ? ' ' . $segment['operator'] . ' ' : '') . $this->normalizeExecutablePath($segment['command']);
+        }
+        $command = $isChain ? $cmd : $this->getCommand($cmd);
            
         // Process command
         switch (true) {
+            // A chain always runs in the shell - never as a single CLI action or a cd.
+            case $isChain:
+                $stream = new IteratorStream(CliCommandRunner::runCliCommand($cmd, $this->buildEnvironmentVars($widget), $widget->getCommandTimeout()));
+                break;
             case ($command == 'cd' && StringDataType::substringAfter($cmd, ' ') != false):
                 $newDir = StringDataType::substringAfter($cmd, ' ');
-                if (Filemanager::pathIsAbsolute($newDir)) {
+                // Relative targets incl. ".." are checked against the installation by normalizePath() below
+                if (FilePathDataType::isAbsolute($newDir)) {
                     throw new RuntimeException('Absolute Path syntax ' . $newDir .'  not allowed! Use relative paths!');
                 }
                 //chdir($newDir);
@@ -123,8 +122,8 @@ class WebConsoleFacade extends AbstractHttpFacade
                     $path = str_replace('/', DIRECTORY_SEPARATOR, $path);
                     $path = $this->normalizePath($path);
                     if ($path !== null) {
-                        if (is_dir($this->getRootDirectory(). DIRECTORY_SEPARATOR . $path) || $path === '') {
-                            $cwd = $path;
+                        if (is_dir($path)) {
+                            $cwd = substr($path, strlen($root) + 1);
                         }
                     }
                 }
@@ -227,13 +226,14 @@ class WebConsoleFacade extends AbstractHttpFacade
     }
     
     /**
-     * Checks if a command is complex, means it includes '&&' or '|'
+     * Detects shell command chains without mistaking quoted option data for operators.
      * 
      * @param string $cmd
      * @return bool
      */
     protected function isComplexCommand(string $cmd) : bool
     {
+        $cmd = preg_replace('/"[^"]*"|\'[^\']*\'/', '', $cmd);
         if (strpos($cmd, ' && ') !== false || strpos($cmd, ' | ') !== false) {
             return true;
         }
@@ -263,6 +263,37 @@ class WebConsoleFacade extends AbstractHttpFacade
         return $page->getWidget($widgetId);
     }
     
+    /**
+     * Replaces "/" with the native separator in the executable of a single command only.
+     *
+     * WHY ONLY THE EXECUTABLE: cmd.exe cannot start "vendor/bin/action", but option values (paths, tag
+     * expressions) must keep their meaning.
+     *
+     * @param string $singleCommand
+     * @return string
+     */
+    protected function normalizeExecutablePath(string $singleCommand) : string
+    {
+        $executable = StringDataType::substringBefore($singleCommand, ' ', $singleCommand);
+        $native = str_replace('/', DIRECTORY_SEPARATOR, $executable);
+        return $native . substr($singleCommand, strlen($executable));
+    }
+
+    /**
+     * Tells a denied user which commands this console accepts instead of a bare "not allowed".
+     *
+     * @param Console $widget
+     * @return string
+     */
+    protected function buildCommandNotAllowedMessage(Console $widget) : string
+    {
+        $allowed = $widget->describeAllowedCommands();
+        if (empty($allowed)) {
+            return 'Command not allowed! This console does not accept any typed commands.' . PHP_EOL;
+        }
+        return 'Command not allowed! This console accepts:' . PHP_EOL . '- ' . implode(PHP_EOL . '- ', $allowed) . PHP_EOL;
+    }
+    
     /***
      * 
      * @return string
@@ -278,12 +309,32 @@ class WebConsoleFacade extends AbstractHttpFacade
         || (stripos($command, 'vendor/bin/action') !== false || stripos($command, 'vendor\bin\action') !== false);
     }
     
+    /**
+     * Keeps request directories and cd targets inside the installation, including resolved links.
+     *
+     * Both entry points need the same boundary check before they can affect command execution.
+     *
+     * @param string $path
+     * @return string|null Absolute canonical path if it exists, absolute candidate otherwise;
+     *     null means the path would leave the installation.
+     */
     protected function normalizePath(string $path) : ?string
     {
-        $norml = $this->getWorkbench()->filemanager()->pathNormalize($path, DIRECTORY_SEPARATOR);
-        if (StringDataType::startsWith($norml, '..')) {
+        // String check first: absolute, drive-relative and escaping relative paths never reach the file system
+        if (! FilePathDataType::isContainedRelative($path, true)) {
             return null;
         }
-        return $norml;       
+        $normalized = FilePathDataType::normalize($path, DIRECTORY_SEPARATOR);
+        $root = realpath($this->getRootDirectory());
+        if ($root === false) {
+            throw new RuntimeException('Installation root is not a directory!');
+        }
+        $resolved = realpath($root . DIRECTORY_SEPARATOR . $normalized);
+        // Existing paths are resolved, so links pointing outside the installation are detected too
+        if ($resolved !== false && ! FilePathDataType::isInsideBase($resolved, $root)) {
+            return null;
+        }
+        // Execute the resolved path, not a symlink spelling that could select another directory later.
+        return $resolved !== false ? $resolved : $root . DIRECTORY_SEPARATOR . $normalized;
     }
 }
