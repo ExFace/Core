@@ -90,7 +90,8 @@ class FilePathDataType extends StringDataType
         $value = parent::parse($value);  
         
         if ($ext = $this->getExtension()) {
-            if (strcasecmp($ext, static::findExtension($value)) !== 0) {
+            // A path without an extension never matches the required one (findExtension() returns NULL then)
+            if (strcasecmp($ext, static::findExtension($value) ?? '') !== 0) {
                 throw new DataTypeValidationError($this, 'Invalid value "' . $value . '" for file path: extension "' . static::findExtension($value) . '" does not match required extension "' . $ext . '"!', null, null, $value);
             }
         }
