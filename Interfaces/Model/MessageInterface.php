@@ -5,6 +5,7 @@ use exface\Core\Interfaces\iCanBeConvertedToUxon;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
 use exface\Core\Interfaces\AppInterface;
 use exface\Core\Interfaces\Selectors\AppSelectorInterface;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
 
 /**
  * 
@@ -13,6 +14,11 @@ use exface\Core\Interfaces\Selectors\AppSelectorInterface;
  */
 interface MessageInterface extends WorkbenchDependantInterface, iCanBeConvertedToUxon
 {
+    /**
+     * Set the renderer used for message text. Without a renderer, templates remain unchanged.
+     */
+    public function setTemplateRenderer(BracketHashStringTemplateRenderer $renderer) : MessageInterface;
+
     /**
      * @return string
      */
