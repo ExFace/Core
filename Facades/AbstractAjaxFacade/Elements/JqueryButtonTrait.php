@@ -700,7 +700,9 @@ JS;
         }
         
         $refreshIds = '';
-        $refreshNotIds = $widget->getRefreshInput() === false ? '"' . $widget->getId() . '"' : '';
+        $refreshNotIds = $widget->getRefreshInput() === false
+            ? implode(', ', array_map('json_encode', array_unique([$widget->getId(), $widget->getInputWidget()->getId()])))
+            : '';
         // Widgets receiving transient data via SendToWidget must not be reloaded by the same action,
         // otherwise the reload would overwrite the injected data
         foreach ($this->getSendToWidgetTargetIds($action) as $targetId) {
