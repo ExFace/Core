@@ -1,6 +1,8 @@
 <?php
 namespace exface\Core\CommonLogic\DataTypes;
 
+use exface\Core\DataTypes\ArrayDataType;
+use exface\Core\DataTypes\NumberDataType;
 use exface\Core\Exceptions\DataTypes\DataTypeCastingError;
 use exface\Core\Exceptions\BadMethodCallException;
 use exface\Core\CommonLogic\Workbench;
@@ -30,7 +32,7 @@ use exface\Core\Factories\DataTypeFactory;
  * 
  */
 trait EnumStaticDataTypeTrait {
-    
+
     /**
      * Static cache for constants for each class: [[class] => [<CONSTANT_NAME_UC> => <constnat_value>]]
      *
@@ -106,12 +108,14 @@ trait EnumStaticDataTypeTrait {
             // original array in case there were multiple keys with the same value. Since we
             // need the first key to match, we first reverse the array, than flip it and then
             // uppercase all keys.
-            static::$cacheValuesNC[$class] = array_change_key_case(array_flip(array_reverse(static::getValuesOfConstants())), CASE_UPPER);
+            static::$cacheValuesNC[$class] = array_change_key_case(array_flip(array_reverse(array_map('strval', static::getValuesOfConstants()))), CASE_UPPER);
         }
 
         // Search over the case-insensitive cache
         if (is_string($value) === true) {
             $value = mb_strtoupper($value);
+        } elseif (is_float($value)) {
+            $value = (string) $value;
         }
 
         // Since the values are the constant names in this case, there cannot be 
@@ -202,21 +206,21 @@ trait EnumStaticDataTypeTrait {
      */
     public function parse($string)
     {
+        $string = is_string($string) ? trim($string) : $string;
         try {
-            $value = parent::parse($string);
+            $value = static::cast($string);
         } catch (DataTypeCastingError $eCast) {
             // If the given value is not in the enum, see if it matches one of the labels - if it does, return 
             // the raw value. This makes handling all sorts of manual inputs easier - e.g. raw-input filter,
             // spreadsheets, etc. After all, the parse() function is meant to be forgiving!
-            $value = $string === null ? null : trim($string);
-            $matchInLabels = array_search($value, $this->getLabels(), true);
-            if ($matchInLabels !== false) {
+            $matchInLabels = is_string($string) ? $this->getValueOfLabel($string) : null;
+            if ($matchInLabels !== null) {
                 $value = $matchInLabels;
             } else {
-                throw $eCast;
+                throw $this->createValidationParseError($string, $eCast->getMessage(), null, null, $eCast);
             }
         }
-        return $value;
+        return parent::parse($value);
     }
     
     /**
@@ -292,12 +296,47 @@ trait EnumStaticDataTypeTrait {
         $label = $labels[$value] ?? null;
         if ($label === null) {
             foreach ($labels as $key => $labelValue) {
-                if (strcasecmp($labelValue, $key) === 0) {
+                if (strcasecmp((string) $value, (string) $key) === 0) {
                     return $labelValue;
                 }
             }
         }
         return $label;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataTypes\EnumDataTypeInterface::getValueOfLabel()
+     *
+     * When show_values is enabled, also accepts labels without the generated value prefix.
+     */
+    public function getValueOfLabel(string $label) : string|int|float|null
+    {
+        $label = trim($label);
+        $labels = $this->getLabels();
+        $value = ArrayDataType::findKey($labels, $label, false);
+        if ($value === null && $this->getShowValues()) {
+            foreach ($labels as $key => $text) {
+                $prefix = $key . ' ';
+                if (str_starts_with($text, $prefix)) {
+                    $labels[$key] = substr($text, strlen($prefix));
+                }
+            }
+            $value = ArrayDataType::findKey($labels, $label, false);
+        }
+        return $this instanceof NumberDataType ? NumberDataType::cast($value) : $value;
+    }
+
+    /**
+     * Whether display labels include generated value prefixes.
+     *
+     * Static enums opt in by overriding this method.
+     *
+     * @return bool
+     */
+    protected function getShowValues() : bool
+    {
+        return false;
     }
 
     /**
