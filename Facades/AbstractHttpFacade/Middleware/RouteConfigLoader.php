@@ -25,6 +25,9 @@ use exface\Core\DataTypes\SemanticVersionDataType;
  * the DataFlowFacade (object `axenox.ETL.webservice`). One of the most important use 
  * cases is the configuration of available authentication options - see 
  * `AbstractHttpFacade::setAuthentication()`
+ *
+ * A URL version can be an exact version or a wildcard such as `3.*` or `3.1.*`.
+ * Wildcards select the highest matching configured version; omitted versions select the latest.
  * 
  * @author Andrej Kabachnik
  *
@@ -130,6 +133,7 @@ class RouteConfigLoader implements MiddlewareInterface
     /**
      * Extracts all important components from the given url into an array.
      * Expected format: 'domain.com/api/dataflow/webservice/(version)/route[/subroute...]'.
+     * Version segments may be exact versions or wildcards such as `3.*`, `3.1.*`, or `*`.
      *
      * @param $url
      * @param $basePath
@@ -151,7 +155,8 @@ class RouteConfigLoader implements MiddlewareInterface
         $routeStartIndex = 1;
 
         // Check if path contains version
-        if (SemanticVersionDataType::isValueVersion($components[1])) {
+        if (SemanticVersionDataType::isValueVersion($components[1])
+            || preg_match('/\A(?:[0-9]+\.){0,2}\*\z/', $components[1]) === 1) {
             $version = $components[1];
             $routeStartIndex = 2;
         }
