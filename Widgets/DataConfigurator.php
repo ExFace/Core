@@ -16,6 +16,9 @@ use exface\Core\Interfaces\Model\MetaRelationInterface;
 use exface\Core\Interfaces\Model\MetaAttributeInterface;
 use exface\Core\Exceptions\Model\MetaAttributeNotFoundError;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
+use exface\Core\Exceptions\Widgets\WidgetPropertyInvalidValueError;
+use exface\Core\Exceptions\UnexpectedValueException;
+use exface\Core\CommonLogic\Model\Condition;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\WidgetVisibilityDataType;
 use exface\Core\Interfaces\Exceptions\WidgetExceptionInterface;
@@ -355,6 +358,161 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
             } 
         }
         return $result;
+    }
+    
+    /**
+     * Returns the filters, that filter over the same attribute as the given alias - regardless of their comparators.
+     * 
+     * Attributes are compared by their identity in the metamodel and not by their alias strings: `LABEL` and 
+     * the actual label attribute are the same. The relation path is part of the identity - `ORDER` and
+     * `ORDER__UID` are different filters because they get different input widgets. Aggregators are part of the 
+     * identity too - `VALUE` and `VALUE:SUM` are different filters.
+     * 
+     * Filters without an attribute and filters with a custom `condition_group` are never found: they filter by 
+     * their own conditions and not by their attribute.
+     * 
+     * NOTE: this only reads the configured attribute of the filters and does not create their input widgets.
+     * 
+     * @param string $attributeAlias
+     * @return Filter[]
+     */
+    protected function findFiltersOverSameAttribute(string $attributeAlias) : array
+    {
+        $identity = $this->getFilterAttributeIdentity($attributeAlias);
+        if ($identity === null) {
+            return [];
+        }
+        $result = [];
+        foreach ($this->getFilters() as $filter) {
+            if (! $filter instanceof Filter || $filter->hasCustomConditionGroup()) {
+                continue;
+            }
+            $filterAlias = $filter->getAttributeAlias();
+            if ($filterAlias !== null && $this->getFilterAttributeIdentity($filterAlias) === $identity) {
+                $result[] = $filter;
+            }
+        }
+        return $result;
+    }
+    
+    /**
+     * Resolves a list of filter definitions to single filter definitions, that can be passed to `addFilterUnlessExists()`
+     * 
+     * This expands `attribute_group_alias` into one definition per attribute of the group - the same way
+     * the `filters` of a data widget are handled. The given UXON is not modified.
+     * 
+     * NOTE: this is meant for configurators, that own their filters - i.e. `DataConfigurator` and
+     * `DataTableConfigurator`. The configurators of charts delegate to the configurator of their data widget, 
+     * the configurators of maps do not support it - see `MapConfigurator`.
+     * 
+     * @param UxonObject $filtersUxon
+     * @return UxonObject[]
+     */
+    public function resolveFilterDefinitions(UxonObject $filtersUxon) : array
+    {
+        // Work on a copy because the resolved UXON is specific for this configurator's object
+        $copy = $filtersUxon->copy();
+        self::addAttributeGroupSnippet($copy, $this);
+        return array_values($copy->getPropertiesAll());
+    }
+    
+    /**
+     * Adds a filter from UXON unless there already is a filter over the same attribute.
+     * 
+     * Filters, that already exist, always win: if there is a filter over the same attribute (see
+     * `findFiltersOverSameAttribute()`), nothing is added and NULL is returned - regardless of the
+     * comparators of both filters. Whoever defined the existing filter decided explicitly, how this
+     * attribute is to be filtered here. Adding another filter with a different comparator would be confusing.
+     * Filters without an attribute or with a custom `condition_group` filter by their own conditions, so they 
+     * are always added.
+     * 
+     * The decision is made before the filter widget is created, so duplicates cost nothing and no widget ids
+     * are used up. The definition is still validated completely - including the comparator - even if the filter
+     * is skipped. This makes sure, mistakes are reported on every table.
+     * 
+     * NOTE: this is meant for configurators, that own their filters - i.e. `DataConfigurator` and
+     * `DataTableConfigurator`. The configurators of charts delegate to the configurator of their data widget, 
+     * the configurators of maps do not support it - see `MapConfigurator`.
+     * 
+     * NOTE: if the configurator belongs to a data widget, call `getFilters()` of that widget before to make
+     * sure the filters required by the data address of its object are added first.
+     * 
+     * @param UxonObject $filterUxon definition of a single filter - see `resolveFilterDefinitions()` for `attribute_group_alias`
+     * 
+     * @throws WidgetConfigurationError if the definition is invalid: e.g. an empty filter
+     * @throws WidgetPropertyInvalidValueError if the comparator is invalid
+     * @throws MetaAttributeNotFoundError if the attribute does not exist
+     * 
+     * @return Filter|null the added filter or NULL if it was skipped because it already exists
+     */
+    public function addFilterUnlessExists(UxonObject $filterUxon) : ?Filter
+    {
+        $alias = $this->getAttributeAliasOfFilterUxon($filterUxon);
+        $hasConditionGroup = $filterUxon->hasProperty('condition_group');
+        if ($alias === null && ! $hasConditionGroup && ! $filterUxon->hasProperty('input_widget')) {
+            throw new WidgetConfigurationError($this, 'Invalid filter definition: a filter needs at least one of `attribute_alias`, `attribute_group_alias`, `condition_group` or `input_widget`!');
+        }
+        
+        // Resolve the attribute right away: filters are lazy and would not complain about an invalid alias
+        // until they are rendered - far away from the code, that tried to add them.
+        if ($alias !== null) {
+            $this->getMetaObject()->getAttribute($alias);
+        }
+        
+        // Validate the comparator for the same reason
+        $comparator = $filterUxon->getProperty('comparator');
+        if ($comparator) {
+            try {
+                Condition::sanitizeComparator($comparator);
+            } catch (UnexpectedValueException $e) {
+                throw new WidgetPropertyInvalidValueError($this, 'Invalid comparator "' . $comparator . '" used for filter' . ($alias !== null ? ' over `' . $alias . '`' : '') . '!', '6W1SD52', $e);
+            }
+        }
+        
+        if ($alias !== null && ! $hasConditionGroup && ! empty($this->findFiltersOverSameAttribute($alias))) {
+            return null;
+        }
+        
+        // Copy the UXON as creating the filter modifies it
+        $filter = $this->createFilterForAttributeAlias(null, $filterUxon->copy());
+        $this->addFilter($filter);
+        return $filter;
+    }
+    
+    /**
+     * Returns the attribute alias of a filter definition - even if it is defined in its `input_widget`
+     * or NULL if there is none.
+     * 
+     * @param UxonObject $filterUxon
+     * @return string|null
+     */
+    protected function getAttributeAliasOfFilterUxon(UxonObject $filterUxon) : ?string
+    {
+        $alias = $filterUxon->getProperty('attribute_alias');
+        if ($alias === null && ($inputUxon = $filterUxon->getProperty('input_widget')) instanceof UxonObject) {
+            $alias = $inputUxon->getProperty('attribute_alias');
+        }
+        return $alias === null || $alias === '' ? null : $alias;
+    }
+    
+    /**
+     * Returns a string, that is the same for all aliases pointing to the same attribute via the same
+     * relation path and with the same aggregator - or NULL if the alias cannot be resolved.
+     * 
+     * @param string $attributeAlias
+     * @return string|null
+     */
+    protected function getFilterAttributeIdentity(string $attributeAlias) : ?string
+    {
+        try {
+            $attribute = $this->getMetaObject()->getAttribute($attributeAlias);
+        } catch (MetaAttributeNotFoundError $e) {
+            return null;
+        }
+        $aggregator = strtoupper(substr($attributeAlias, strlen(DataAggregation::stripAggregator($attributeAlias))));
+        $path = $attribute->getRelationPath();
+        
+        return $path->toString() . '|' . $attribute->getId() . '|' . $aggregator;
     }
     
     /**
