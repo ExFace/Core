@@ -5,6 +5,10 @@
 Big points
 
 - Markdown editing and display now use Markian Editor; the legacy Toast UI Editor has been replaced.
+- Fixed the unsaved changes warning of actions being switched off as soon as
+  it was read for the first time. Dialogs closed with the default Close button
+  did not warn about unsaved changes. This affected all facades and every action
+  with `confirmation_for_unsaved_changes`. Note that JEasyUI still does not warn about unsaved changes in default close buttons.
 
 ## 1.43 - in development
 
