@@ -4,6 +4,7 @@ namespace exface\Core\Widgets;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Security\CommandAllowList;
 use exface\Core\CommonLogic\Security\Authorization\ConsoleCommandAuthorizationPoint;
+use exface\Core\CommonLogic\Security\PrivilegedConsoleMode;
 use exface\Core\Exceptions\Security\CommandAllowListConfigError;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
 use exface\Core\Widgets\Parts\ConsoleCommandPreset;
@@ -137,8 +138,8 @@ use exface\Core\Interfaces\DataTypes\DataTypeInterface;
  * 
  * All users may run `git status` and `git pull`. Users with privileged console permissions (by default: 
  * superusers, see authorization point "Privileged console commands") may run any command because of the
- * catch-all regular expression, and may chain commands with `&&`, `||` and `|`. Only `standard` consoles
- * can do this.
+ * catch-all regular expression, and may chain commands with `&&`, `||` and `|` - after switching on
+ * privileged mode (see below). Only `standard` consoles can do this.
  * 
  * ```
  * {
@@ -153,6 +154,16 @@ use exface\Core\Interfaces\DataTypes\DataTypeInterface;
  * }
  * 
  * ```
+ * 
+ * ## Privileged mode
+ * 
+ * Privileged permissions (catch-all regular expressions and command chains) are never active by default -
+ * also not for users with the "Privileged console commands" policy. Such users see a "Privileged mode"
+ * button in consoles, that have privileged permissions. When they click it, privileged mode is active for
+ * this console only and for the time configured in `SECURITY.CONSOLE_PRIVILEGED_MODE.TIMEOUT_SECONDS` of the core config (15 minutes
+ * by default). The console shows the remaining time. The mode can be switched off any time. Switching the
+ * mode on and off, as well as every privileged command, is logged. `strict` consoles and consoles without
+ * privileged permissions have no privileged mode.
  * 
  * @author Ralf Mulansky
  *
@@ -410,9 +421,99 @@ class Console extends AbstractWidget
     protected function buildPrivilegeCheck(string $command) : callable
     {
         return function() use ($command) : bool {
-            $check = ConsoleCommandAuthorizationPoint::createPrivilegeCheck($this->getWorkbench(), $command, 'Console widget "' . $this->getId() . '"');
+            // Privileged permissions are only available while privileged mode is active for this console
+            if (! $this->getPrivilegedMode()->isActive()) {
+                return false;
+            }
+            $check = ConsoleCommandAuthorizationPoint::createPrivilegeCheck($this->getWorkbench(), $command, $this->getPrivilegedModeConsoleName());
             return $check();
         };
+    }
+    
+    /**
+     * Returns TRUE if this console has permissions, that are only available in privileged mode.
+     * 
+     * WHY: privileged mode is only offered where it makes a difference - in consoles with catch-all regular
+     * expressions or `allow_chaining`. Elsewhere the button would only confuse users.
+     * 
+     * @return bool
+     */
+    public function hasPrivilegedPermissions() : bool
+    {
+        return $this->allowChaining === true || ! empty($this->getCommandAllowList()->getPrivilegedEntries());
+    }
+    
+    /**
+     * Returns TRUE if the current user may switch on privileged mode in this console.
+     * 
+     * WHY NOT THROW: used to decide, whether to show the privileged mode button. Anything that goes wrong
+     * (e.g. the Core model with the authorization point not being installed yet) means "not available".
+     * 
+     * @return bool
+     */
+    public function isPrivilegedModeAvailable() : bool
+    {
+        if ($this->getSecurityLevel() === CommandAllowList::LEVEL_STRICT || ! $this->hasPrivilegedPermissions()) {
+            return false;
+        }
+        try {
+            $security = $this->getWorkbench()->getSecurity();
+            if ($security->getAuthenticatedToken()->isAnonymous()) {
+                return false;
+            }
+            $point = $security->getAuthorizationPoint(ConsoleCommandAuthorizationPoint::class);
+            return ($point instanceof ConsoleCommandAuthorizationPoint) && $point->isPrivileged('privileged mode of ' . $this->getPrivilegedModeConsoleName());
+        } catch (\Throwable $e) {
+            $this->getWorkbench()->getLogger()->logException($e);
+            return false;
+        }
+    }
+    
+    /**
+     * Returns the privileged mode of this console for the current user.
+     * 
+     * The mode is identified by the page and the widget id - the same way the web console facade finds the
+     * console for every command.
+     * 
+     * @return PrivilegedConsoleMode
+     */
+    public function getPrivilegedMode() : PrivilegedConsoleMode
+    {
+        $page = $this->getPage();
+        return new PrivilegedConsoleMode(
+            $this->getWorkbench(),
+            ($page->getUid() ?? $page->getAliasWithNamespace()) . '|' . $this->getId(),
+            $this->getPrivilegedModeConsoleName()
+        );
+    }
+    
+    /**
+     * Returns TRUE if the command would be allowed in privileged mode, but is not allowed now.
+     * 
+     * WHY: lets the facade tell the user to switch on privileged mode instead of only rejecting the command.
+     * Nothing is executed here.
+     * 
+     * @param string $command
+     * @return bool
+     */
+    public function isCommandAllowedInPrivilegedMode(string $command) : bool
+    {
+        if (! $this->isPrivilegedModeAvailable() || $this->getPrivilegedMode()->isActive()) {
+            return false;
+        }
+        return $this->getCommandAllowList()->normalizeCommandSegments($command, function() { return true; }) !== null;
+    }
+    
+    /**
+     * Returns a human-readable name of this console for log messages.
+     *
+     * Includes the page, because widget ids alone are not unique across pages.
+     *
+     * @return string
+     */
+    protected function getPrivilegedModeConsoleName() : string
+    {
+        return 'Console widget "' . $this->getId() . '" on page "' . $this->getPage()->getAliasWithNamespace() . '"';
     }
 
     /**

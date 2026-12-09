@@ -23,6 +23,8 @@ working without changes, but please review them:
   privileged console permissions. CLI queues never accept them: a queue with a catch-all entry rejects all its
   commands and reports a configuration error until the entry is replaced by the commands it needs. These are granted by policies of the new authorization point "Privileged console commands" -
   Core grants them to `exface.Core.SUPERUSER`. Other users keep access to the explicitly allowed commands.
+  Even privileged users only get these permissions after switching on privileged mode in the console, which
+  ends after `SECURITY.CONSOLE_PRIVILEGED_MODE.TIMEOUT_SECONDS`.
   The authorization point is created when installing Core: until then nobody is privileged.
 - **`security_level`**: consoles and CLI queues can be set to `strict` to accept only literal commands and
   typed rules (no regular expressions, no chaining). The default `standard` keeps existing configurations

@@ -128,18 +128,28 @@ Core puts every option and argument value in double quotes before executing the 
 
 **Variables** (`%VAR%`, `!VAR!`, `$VAR`) are expanded by the shell even inside double quotes. Commands containing `%`, `$` or `!` are therefore only accepted by literal commands, where these characters are part of the text you wrote - e.g. `"git log --format=\"%h %s\""`. Regular expressions, placeholders and typed values never accept them.
 
-**Privileged permissions.** Two things are only available to users with privileged console permissions (every use is recorded as a log `notice` - see [Privileged console commands](../../Security/Authorization/Authorization_points/Console_command_AP.md)):
+**Privileged permissions.** Two things are only available to users with privileged console permissions in privileged mode (see below; every use is recorded as a log `notice` - see [Privileged console commands](../../Security/Authorization/Authorization_points/Console_command_AP.md)):
 
 - a regular expression that matches any command (e.g. `/.*/`) - other users can still run the remaining, explicitly allowed commands. Core detects such catch-all patterns by testing them against a set of unusual commands. This catches the common cases (`.*`, `.+`, `[a-z].*` and the like), but not every conceivable pattern - prefer literal commands and typed rules;
 - command chains with `&&`, `||` and `|`, if the console sets `"allow_chaining": true` - every part of the chain must be allowed on its own. `&` and `;` are never accepted, because cmd.exe and sh interpret them differently.
 
 Who is privileged is defined by policies of the authorization point [Privileged console commands](../../Security/Authorization/Authorization_points/Console_command_AP.md). By default, only the `SUPERUSER` role is privileged.
 
+**Privileged mode.** Privileged permissions are never active by default - also not for privileged users. In consoles with privileged permissions, privileged users see a **Privileged mode** button below the console. Users without the policy, `strict` consoles and consoles without catch-all entries or `allow_chaining` do not show it.
+
+1. The user clicks **Privileged mode**.
+2. Privileged mode is now active for **this console only** - other consoles stay in normal mode. The console gets a red frame and the prompt shows the remaining time, e.g. `PRIVILEGED (14:39 left)`. Reloading the page keeps the mode, because it is stored in the server session.
+3. The mode ends after `SECURITY.CONSOLE_PRIVILEGED_MODE.TIMEOUT_SECONDS` (configuration of `exface.Core`, default 900 seconds = 15 minutes), when the user clicks **End privileged mode**, or when the session ends (logout, another user logs in).
+
+If a privileged command is typed in normal mode, the console tells the user to switch on privileged mode. Switching the mode on and off is logged as a `notice` - like every privileged command.
+
+Note: privileged mode protects against running a privileged command by mistake and limits how long privileged permissions are active. It does not ask the user to log in again, so it does not protect against a stolen or unattended session while the user has the policy.
+
 **Security levels.** Set `security_level` to choose how much a console may allow:
 
 | `security_level` | Allowed entries | Privileged users additionally get |
 | --- | --- | --- |
-| `standard` (default) | Literal commands, commands with declared options, regular expressions | Catch-all regular expressions, command chains (with `allow_chaining`) |
+| `standard` (default) | Literal commands, commands with declared options, regular expressions | Catch-all regular expressions, command chains (with `allow_chaining`) - in privileged mode |
 | `strict` | Literal commands and commands with declared options only | Nothing - regular expressions and `allow_chaining` are configuration errors |
 
 Use `strict` for consoles that must never run anything beyond their listed commands.

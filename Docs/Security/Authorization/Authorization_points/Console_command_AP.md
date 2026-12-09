@@ -7,6 +7,8 @@ This authorization point decides which users may use the **privileged** permissi
 
 Everything else a console allows (literal commands, commands with declared options, specific regular expressions) is available to every user who can open the console - this authorization point only grants the additional, risky permissions.
 
+A policy does not make these permissions active all the time: it allows the user to switch on **privileged mode** in a console. The mode only applies to that console and ends automatically after a timeout. See [Console widget](../../../Widgets/Special_widgets/Console_widget.md#which-commands-are-allowed) for details.
+
 CLI task queues (`CliTaskQueue`) never use privileged permissions, because they often run without an interactive user (e.g. from the scheduler). A catch-all entry in a queue is a configuration error, and queues do not support command chains. See [Console widget](../../../Widgets/Special_widgets/Console_widget.md#which-commands-are-allowed) for details.
 
 The authorization point is restrictive:
@@ -17,7 +19,7 @@ The authorization point is restrictive:
 
 Core comes with one policy: **Privileged console commands for superusers** - `Permit` for the role `exface.Core.SUPERUSER`.
 
-Every use of a privileged permission is logged as a `notice` with the user, the console and the command. Like other notices (e.g. user logins), it only reaches the log file if the same request also logs something at or above `LOG.PERSIST_LOG_LEVEL` (default `critical`). To keep a permanent record of every privileged command, lower `LOG.PERSIST_LOG_LEVEL` to `notice` in the configuration of `exface.Core` - this will also persist all other notices and make the logs considerably larger.
+Switching privileged mode on and off and every use of a privileged permission is logged as a `notice` with the user, the console and the command. Like other notices (e.g. user logins), it only reaches the log file if the same request also logs something at or above `LOG.PERSIST_LOG_LEVEL` (default `critical`). To keep a permanent record of every privileged command, lower `LOG.PERSIST_LOG_LEVEL` to `notice` in the configuration of `exface.Core` - this will also persist all other notices and make the logs considerably larger.
 
 ## Grant privileged console commands to another role
 
