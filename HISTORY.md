@@ -11,6 +11,10 @@ Big points
   [upgrade notes](UPGRADE.md#console-and-cli-queue-command-allow-lists).
 - Security: privileged console permissions (catch-all regexes, command chains) are only active in a console's
   privileged mode, which the user switches on per console and which ends after a configurable timeout.
+- Fixed the unsaved changes warning of actions being switched off as soon as
+  it was read for the first time. Dialogs closed with the default Close button
+  did not warn about unsaved changes. This affected all facades and every action
+  with `confirmation_for_unsaved_changes`. Note that JEasyUI still does not warn about unsaved changes in default close buttons.
 
 ## 1.43 - in development
 

@@ -87,7 +87,7 @@
         {
             "_EXPORT_SUMMARY": "User Role [exface.Core.USER_ROLE]",
             "CREATED_ON": "2020-02-09 07:27:44",
-            "MODIFIED_ON": "2026-01-21 15:59:04",
+            "MODIFIED_ON": "2026-12-09 10:35:11",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11ea4b0d9c862d5db2cfe4b318306b9a",
@@ -145,10 +145,10 @@
                                                 ]
                                             },
                                             {
-                                                "caption": "Members",
                                                 "widgets": [
                                                     {
                                                         "widget_type": "DataTable",
+                                                        "caption": "Members",
                                                         "object_alias": "exface.Core.USER_ROLE_USERS",
                                                         "filters": [
                                                             {
