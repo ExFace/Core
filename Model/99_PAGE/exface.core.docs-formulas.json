@@ -31,7 +31,7 @@
                 "widgets": [
                     {
                         "widget_type": "Browser",
-                        "object_alias": "exface.Core.Docs",
+                        "object_alias": "exface.Core.DOCS",
                         "base_url": "[#api#]/docs/",
                         "url": "exface/Core/Docs/UXON/Expressions_and_formulas.md"
                     }
