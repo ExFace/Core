@@ -39,17 +39,6 @@ GO
 
 -- DOWN
 -- Keep the authenticator_user_id column to avoid losing data.
--- Restoring the old key fails if a username now exists twice for one
--- authenticator. Such rows must be cleaned up manually first.
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_exf_user_authenticator_username' AND object_id = OBJECT_ID('dbo.exf_user_authenticator'))
-    DROP INDEX UQ_exf_user_authenticator_username ON dbo.exf_user_authenticator;
-GO
-
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_exf_user_authenticator_user_id' AND object_id = OBJECT_ID('dbo.exf_user_authenticator'))
-    DROP INDEX UQ_exf_user_authenticator_user_id ON dbo.exf_user_authenticator;
-GO
-
-IF OBJECT_ID('dbo.UC_user_authenticator_username', 'UQ') IS NULL
-    ALTER TABLE dbo.exf_user_authenticator
-        ADD CONSTRAINT UC_user_authenticator_username UNIQUE (authenticator_username, authenticator_id);
-GO
+-- Keep the new unique indexes too: they also protect older code versions,
+-- which never write an ID. Restoring the old key may fail if a username
+-- now exists twice for one authenticator.

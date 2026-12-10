@@ -28,10 +28,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_exf_user_authenticator_username
 
 -- DOWN
 -- Keep the authenticator_user_id column to avoid losing data.
--- Restoring the old key fails if a username now exists twice for one
--- authenticator. Such rows must be cleaned up manually first.
-DROP INDEX IF EXISTS uq_exf_user_authenticator_username;
-DROP INDEX IF EXISTS uq_exf_user_authenticator_user_id;
-
-ALTER TABLE exf_user_authenticator
-    ADD CONSTRAINT exf_user_authenticator_username_unique UNIQUE (authenticator_username, authenticator_id);
+-- Keep the new unique indexes too: they also protect older code versions,
+-- which never write an ID. Restoring the old key may fail if a username
+-- now exists twice for one authenticator.

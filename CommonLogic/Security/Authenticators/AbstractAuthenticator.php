@@ -327,8 +327,8 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      * 
      * If `$authenticatorUserId` is passed (e.g. the `oid` from Microsoft Entra ID), these rules apply:
      * 
-     * - A mapping with this id is updated - even if the external username has changed (e.g. renamed UPN).
-     * The new username is saved then and the old one is written to the log.
+     * - The mapping of the given user with this id is updated - even if the external username has changed
+     * (e.g. renamed UPN). The new username is saved then and the old one is written to the log.
      * - Otherwise a mapping with this username and WITHOUT any id is taken over: the id is saved in it.
      * - Mappings with a different id belong to other external accounts. They are never touched - even
      * if they have the same username. A new mapping is created instead.
@@ -513,11 +513,16 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     }
     
     /**
-     * Returns the external user id in a normalized form or NULL if it is empty.
+     * Returns the external user id trimmed or NULL if it is empty.
      * 
-     * The id is trimmed and saved in lower case. Ids like the `oid` of Microsoft Entra ID are GUIDs,
-     * which do not depend on case. But database filters and unique keys might be case-sensitive,
-     * so all ids must be saved and searched in the same case.
+     * The case of the id is NOT changed. The core does not know the format of the id and some providers
+     * use case-sensitive ids (e.g. the `sub` claim of OpenID Connect). Changing the case could turn two
+     * different external accounts into the same id.
+     * 
+     * If the ids of a provider do not depend on case (e.g. GUIDs like the `oid` of Microsoft Entra ID),
+     * the authenticator for this provider should bring them into one case before passing them here.
+     * Database filters and unique keys might be case-sensitive, so such ids must always be saved and
+     * searched in the same case.
      * 
      * @param string|null $authenticatorUserId
      * @return string|NULL
@@ -527,7 +532,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
         if ($authenticatorUserId === null) {
             return null;
         }
-        $authenticatorUserId = mb_strtolower(trim($authenticatorUserId));
+        $authenticatorUserId = trim($authenticatorUserId);
         return $authenticatorUserId === '' ? null : $authenticatorUserId;
     }
     

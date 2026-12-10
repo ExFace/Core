@@ -105,3 +105,6 @@ DEALLOCATE PREPARE stmt;
 
 -- DOWN
 -- Keep the authenticator_user_id column to avoid losing data.
+-- Keep the generated column and the new unique indexes too: they also protect
+-- older code versions, which never write an ID. Restoring the old key may fail
+-- if a username now exists twice for one authenticator.
