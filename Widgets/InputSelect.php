@@ -136,6 +136,19 @@ class InputSelect extends Input implements iSupportMultiSelect, iHaveValues
         if ($uxon->hasProperty('multi_select')) {
             $this->setMultiSelect($uxon->getProperty('multi_select'));
         }
+        // Make sure to set values last because they may need to check selectable options,
+        // which depend on attribute_alias, options_object_alias, selectable_options, etc.
+        // regardless of their order in the UXON.
+        if ($uxon->hasProperty('value') || $uxon->hasProperty('values')) {
+            $uxon = $uxon->copy();
+            foreach (['value', 'values'] as $prop) {
+                if ($uxon->hasProperty($prop)) {
+                    $val = $uxon->getProperty($prop);
+                    $uxon->unsetProperty($prop);
+                    $uxon->setProperty($prop, $val);
+                }
+            }
+        }
         return parent::importUxonObject($uxon);
     }
 
@@ -897,7 +910,10 @@ class InputSelect extends Input implements iSupportMultiSelect, iHaveValues
                 // If options are taken from the same object, than they are probably values of the referenced attribute,
                 // unless it is a self-reference-relation, which should be treated just like a relation to other objects
                 case $optObj->isExactly($this->getMetaObject()) && $isRel === false:
-                    $this->value_attribute_alias = $this->getAttributeAlias();
+                    if (null === $attrAlias = $this->getAttributeAlias()) {
+                        throw new WidgetConfigurationError($this, 'Cannot determine value attribute of ' . $this->getWidgetType() . ': the widget is not bound to an attribute and no `value_attribute_alias` is defined!');
+                    }
+                    $this->value_attribute_alias = $attrAlias;
                     break;
                 // For a relation, use the key attribute in the options-object as value
                 case $isRel === true:
