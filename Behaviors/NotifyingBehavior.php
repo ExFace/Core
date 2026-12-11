@@ -35,15 +35,20 @@ use exface\Core\Templates\Placeholders\OptionalPlaceholders;
 /**
  * Sends communication messages (notifications, emails, chat posts, etc.) on certain events and conditions.
  * 
- * Each behavior instance can be configured to send messages on a specific event
- * or action by setting the `notify_on_event` or `notify_on_action` options. Other `notify_*` 
- * options can be used to add further conditions. 
+ * Each behavior instance can be configured to send messages on one or more events
+ * or on an action by setting the `notify_on_event`, `notify_on_events` or `notify_on_action` 
+ * options. Other `notify_*` options can be used to add further conditions. 
  * 
  * **NOTE:** If the message is based on data (i.e. on data events or actions) and the recipient
  * is a user, it will only be sent if this user is authorized to read the data. You can change
  * this via `notify_if_data_authorized`.
  * 
- * If you need notifications on multiple events - create multiple behaviors for the object.
+ * At least one of `notify_on_event`, `notify_on_events` or `notify_on_action` is required.
+ * 
+ * If you need the same notifications on multiple events, list all of them in `notify_on_events`.
+ * Keep in mind, that a single operation may trigger multiple of these events (e.g. saving data
+ * may trigger `OnCreateData` and `OnUpdateData`), which will result in multiple notifications.
+ * If you need different notifications for different events - create multiple behaviors for the object.
  * 
  * ## Notifications and placeholders
  * 
@@ -69,9 +74,10 @@ use exface\Core\Templates\Placeholders\OptionalPlaceholders;
  * 
  * - `notify_if_attributes_change` - will only send a notification if one of these attributes 
  * is changed
- * - `notify_if_data_matches_conditions` - will only send notifications if the `notify_on_event` 
- * contains data and that data matches the provided conditions. In case only some of the data 
- * rows match the conditions, notifications will be sent for these rows only!
+ * - `notify_if_data_matches_conditions` - will only send notifications if the event(s) from 
+ * `notify_on_event` or `notify_on_events` contain data and that data matches the provided 
+ * conditions. In case only some of the data rows match the conditions, notifications will 
+ * be sent for these rows only!
  * 
  * ## Examples
  * 
@@ -104,6 +110,30 @@ use exface\Core\Templates\Placeholders\OptionalPlaceholders;
  *      "notifications": [
  *          {
  *              "template": "my.App.template_alias"
+ *          }
+ *      ]
+ *  }
+ * 
+ * ```
+ * 
+ * ### Send an in-app notification every time a task is created or updated
+ * 
+ * Note, that a single operation may trigger both events (e.g. when data is saved by an action, that 
+ * creates and updates rows). In this case, two notifications will be sent.
+ * 
+ * ```
+ * 
+ *  {
+ *      "notify_on_events": [
+ *          "exface.Core.DataSheet.OnCreateData",
+ *          "exface.Core.DataSheet.OnUpdateData"
+ *      ],
+ *      "notifications": [
+ *          {
+ *              "channel": "exface.Core.NOTIFICATION",
+ *              "recipient_roles": ["exface.Core.ADMINISTRATOR"],
+ *              "title": "Ticket created or updated: [#ticket_title#]",
+ *              "icon": "ticket"
  *          }
  *      ]
  *  }
@@ -160,7 +190,7 @@ class NotifyingBehavior extends AbstractBehavior
 {
     use SendMessagesFromDataTrait;
     
-    private $notifyOnEventName = null;
+    private $notifyOnEventNames = [];
         
     private $notifyIfAttributesChange = null;
     
@@ -270,7 +300,8 @@ class NotifyingBehavior extends AbstractBehavior
      */
     public function importUxonObject(UxonObject $uxon, array $skip_property_names = array())
     {
-        //skip import of `disabled` property because it depends on `notify_on_event` being set
+        //skip import of `disabled` property because it depends on `notify_on_event`, `notify_on_events`
+        //or `notify_on_action` being set (enabling a behavior registers its event listeners),
         //so we import it after all other properties got imported
         parent::importUxonObject($uxon, ['disabled']);
         if ($uxon->hasProperty('disabled')) {
@@ -285,6 +316,11 @@ class NotifyingBehavior extends AbstractBehavior
      */
     protected function registerEventListeners() : BehaviorInterface
     {
+        $eventNames = $this->getNotifyOnEventNames();
+        if (empty($eventNames)) {
+            throw new BehaviorConfigurationError($this, 'Cannot register NotifyingBehavior: please set `notify_on_event`, `notify_on_events` or `notify_on_action`!');
+        }
+        
         // Register the change-check listener first to make sure it is called before the
         // call-action listener even if both listen the OnBeforeUpdateData event
         if ($this->hasRestrictionOnAttributeChange()) {
@@ -292,8 +328,10 @@ class NotifyingBehavior extends AbstractBehavior
             ->addListener(OnBeforeUpdateDataEvent::getEventName(), [$this, 'onBeforeUpdateCheckChange'], $this->getPriority());
         }
         
-        $this->getWorkbench()->eventManager()
-        ->addListener($this->getNotifyOnEventName(), [$this, 'onEventNotify'], $this->getPriority());
+        foreach ($eventNames as $eventName) {
+            $this->getWorkbench()->eventManager()
+            ->addListener($eventName, [$this, 'onEventNotify'], $this->getPriority());
+        }
         
         return $this;
     }
@@ -309,8 +347,10 @@ class NotifyingBehavior extends AbstractBehavior
             $this->getWorkbench()->eventManager()
                 ->removeListener(OnBeforeUpdateDataEvent::getEventName(), [$this, 'onBeforeUpdateCheckChange']);
         }
-        $this->getWorkbench()->eventManager()
-            ->removeListener($this->getNotifyOnEventName(), [$this, 'onEventNotify']);
+        foreach ($this->getNotifyOnEventNames() as $eventName) {
+            $this->getWorkbench()->eventManager()
+                ->removeListener($eventName, [$this, 'onEventNotify']);
+        }
         return $this;
     }
     
@@ -548,24 +588,77 @@ class NotifyingBehavior extends AbstractBehavior
         }
     }
     
-    protected function getNotifyOnEventName() : string
+    /**
+     * Returns the names of all events, that should trigger notifications.
+     * 
+     * If no events were configured explicitly, but `notify_on_action` is set, the behavior
+     * will listen to `OnActionPerformed` by default.
+     * 
+     * @return string[]
+     */
+    protected function getNotifyOnEventNames() : array
     {
-        return $this->notifyOnEventName;
+        if (empty($this->notifyOnEventNames) && $this->notifyOnActionAlias !== null) {
+            return [OnActionPerformedEvent::getEventName()];
+        }
+        return $this->notifyOnEventNames;
     }
     
     /**
      * The alias of the event that should trigger the notification
      * 
+     * Use `notify_on_events` to react to multiple events. If both properties are set, the
+     * behavior will react to all of the events. Setting `notify_on_event` multiple times also
+     * adds the events up instead of replacing the previous one.
+     * 
+     * At least one of `notify_on_event`, `notify_on_events` or `notify_on_action` is required.
+     * 
      * @uxon-property notify_on_event
      * @uxon-type metamodel:event
-     * @uxon-required true
      * 
      * @param string $value
      * @return NotifyingBehavior
      */
     public function setNotifyOnEvent(string $value) : NotifyingBehavior
     {
-        $this->notifyOnEventName = $value;
+        $this->addNotifyOnEventName($value);
+        return $this;
+    }
+    
+    /**
+     * Send the notifications when any of these events happen
+     * 
+     * This is an alternative to `notify_on_event` for multiple events. If both properties are set, 
+     * the behavior will react to all of the events. Note, that a single operation may trigger 
+     * multiple of these events (e.g. saving data may trigger `OnCreateData` and `OnUpdateData`),
+     * which will result in multiple notifications.
+     * 
+     * @uxon-property notify_on_events
+     * @uxon-type metamodel:event[]
+     * @uxon-template ["exface.Core.DataSheet.OnCreateData"]
+     * 
+     * @param UxonObject $arrayOfEventAliases
+     * @return NotifyingBehavior
+     */
+    public function setNotifyOnEvents(UxonObject $arrayOfEventAliases) : NotifyingBehavior
+    {
+        foreach ($arrayOfEventAliases->toArray() as $eventName) {
+            $this->addNotifyOnEventName($eventName);
+        }
+        return $this;
+    }
+    
+    /**
+     * Adds an event to listen to - ignoring empty values and duplicates
+     * 
+     * @param string $eventName
+     * @return NotifyingBehavior
+     */
+    protected function addNotifyOnEventName(string $eventName) : NotifyingBehavior
+    {
+        if ($eventName !== '' && ! in_array($eventName, $this->notifyOnEventNames, true)) {
+            $this->notifyOnEventNames[] = $eventName;
+        }
         return $this;
     }
 
@@ -691,12 +784,13 @@ class NotifyingBehavior extends AbstractBehavior
     /**
      * If set, only successfully performing this specific action will trigger the notifications.
      * 
-     * In a sense this is an alternative to `notify_on_event`, which reacts to all sorts of events. Using
-     * `notify_on_action` you can send notification only when specific actions are performed successfully.
+     * In a sense this is an alternative to `notify_on_event` and `notify_on_events`, which react to all 
+     * sorts of events. Using `notify_on_action` you can send notification only when specific actions 
+     * are performed successfully.
      * 
-     * There is no need to set `notify_on_event` together with `notify_on_action`, however, you may want
-     * to combine the two options to send notification `OnBeforeActionPerformed` or in other very special
-     * cases.
+     * There is no need to set `notify_on_event` or `notify_on_events` together with `notify_on_action`. 
+     * However, you may want to combine them to send notifications `OnBeforeActionPerformed` or in 
+     * other very special cases.
      * 
      * @uxon-property notify_on_action
      * @uxon-type metamodel:action
@@ -706,10 +800,9 @@ class NotifyingBehavior extends AbstractBehavior
      */
     public function setNotifyOnAction(string $value) : NotifyingBehavior
     {
+        // The default event `OnActionPerformed` is applied in getNotifyOnEventNames() to
+        // make it independent of the order of properties in the UXON
         $this->notifyOnActionAlias = $value === '' ? null : $value;
-        if ($this->notifyOnEventName === null) {
-            $this->notifyOnEventName = OnActionPerformedEvent::getEventName();
-        }
         return $this;
     }
     
@@ -763,6 +856,11 @@ class NotifyingBehavior extends AbstractBehavior
      * is being sent. This option can forcibly prevent them from being sent, because otherwise they
      * would probably cause recursion.
      * 
+     * **NOTE:** The lock applies to the behavior as a whole - not to every event separately. If the behavior
+     * listens to multiple events (`notify_on_events`) and sending a notification triggers another one of
+     * these events (e.g. `OnCreateData` causes an `OnUpdateData`), the second event will not produce a 
+     * notification. Only one message will arrive in this case.
+     * 
      * @uxon-property prevent_recursion
      * @uxon-type boolean
      * @uxon-default false
@@ -785,6 +883,10 @@ class NotifyingBehavior extends AbstractBehavior
      * Set to TRUE to not notify immediately, but to wait until all business logic is done and transactions are
      * committed
      * 
+     * **NOTE:** If the behavior listens to multiple events (`notify_on_events`), all of them are postponed
+     * until the end of the request. Events occurring after that point are not postponed anymore, but
+     * produce notifications immediately.
+     * 
      * @uxon-property notify_after_all_actions_complete
      * @uxon-type boolean
      * @uxon-default false
@@ -794,6 +896,10 @@ class NotifyingBehavior extends AbstractBehavior
      */
     public function setNotifyAfterAllActionsComplete(bool $value) : NotifyingBehavior
     {
+        // NOTE: the postponed listener (see onEventNotify()) calls this method with FALSE to
+        // send its notification. This resets the option for the entire behavior - not only for
+        // the postponed event. Thus, all events occurring after the workbench started to stop
+        // (OnBeforeStop) will be handled immediately.
         $this->notifyAfterAllActionsComplete = $value;
         return $this;
     }
