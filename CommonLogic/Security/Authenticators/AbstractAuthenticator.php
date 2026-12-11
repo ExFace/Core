@@ -573,6 +573,8 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      * 3. by the workbench username (`USERNAME`) - see `username_replace_characters`
      * 
      * There is no fallback if a step finds a disabled user or more than one user - the login fails then.
+     * If the user is found by the workbench username although the external user id is known, he must
+     * not be bound to another external account already (see `checkUserNotBoundToOtherAuthenticatorUserId()`).
      *
      * @param AuthenticationTokenInterface $token
      * @param string|null $authenticatorUserId
@@ -614,9 +616,47 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             if (BooleanDataType::cast($userDataSheet->getRow(0)['DISABLED_FLAG']) === true) {
                 throw new UserDisabledError("User with the username '{$this->getUsernameInWorkbench($token)}' is disabled!");
             }
+            // A user found by the workbench username (step 3) must not be bound to another external
+            // account already - see checkUserNotBoundToOtherAuthenticatorUserId()
+            if ($userUid === null && $authenticatorUserId !== null) {
+                $this->checkUserNotBoundToOtherAuthenticatorUserId($userDataSheet->getRow(0)['UID'], $token->getUsername(), $authenticatorUserId);
+            }
             $this->userData[$cacheKey] = $userDataSheet;
         }
         return $userDataSheet;
+    }
+    
+    /**
+     * Makes sure, that a user found by his workbench username is not bound to another external account.
+     * 
+     * If a user already has a mapping of THIS authenticator with an external user id, he belongs to
+     * that external account. Another external account with a different id must not take him over just
+     * because its username equals the workbench username. Typical example: an employee leaves the
+     * company, and a successor gets the same (or the employee's former) email address/UPN. Without
+     * this check, the successor would sign in as the former employee and get his roles.
+     * 
+     * If the same person really got a new external account (e.g. the account was deleted and created
+     * again), an admin must remove the old mapping or empty its external user id.
+     * 
+     * @param string $userUid
+     * @param string $username
+     * @param string $authenticatorUserId
+     * @throws AuthenticationFailedError
+     * @return void
+     */
+    protected function checkUserNotBoundToOtherAuthenticatorUserId(string $userUid, string $username, string $authenticatorUserId) : void
+    {
+        $dataSheet = $this->createAuthenticatorDataSheet();
+        $dataSheet->getFilters()
+            ->addConditionFromString('USER', $userUid, ComparatorDataType::EQUALS)
+            ->addConditionFromString('AUTHENTICATOR_USER_ID', EXF_LOGICAL_NULL, ComparatorDataType::EQUALS_NOT)
+            ->addConditionFromString('AUTHENTICATOR_USER_ID', $authenticatorUserId, ComparatorDataType::EQUALS_NOT);
+        $dataSheet->dataRead();
+        if ($dataSheet->isEmpty() === true) {
+            return;
+        }
+        $otherIds = implode(', ', array_unique($dataSheet->getColumns()->get('AUTHENTICATOR_USER_ID')->getValues(false)));
+        throw new AuthenticationFailedError($this, 'Authentication failed: the workbench user matching "' . $username . '" is already bound to another external account (user id "' . $otherIds . '") in authenticator "' . $this->getId() . '". The external user id "' . $authenticatorUserId . '" is not allowed to take him over. If this is the same person with a new account, remove the old mapping or empty its external user id.');
     }
     
     /**
