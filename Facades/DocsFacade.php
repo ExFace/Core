@@ -30,7 +30,10 @@ use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 
 /**
- * Renders the markdown docs from the /Docs folder as a simple website
+ * Renders Markdown from the Docs and .github directories of installed packages.
+ *
+ * Both the requested and resolved file paths must match the facade's package-relative
+ * allowlist. Only Markdown files are served; the documentation index is generated.
  * 
  * Usage:
  * 
@@ -86,6 +89,11 @@ class DocsFacade extends AbstractHttpFacade
                 $template = new PlaceholderFileTemplate($templatePath, $baseUrl . '/' . $this->buildUrlToFacade(true));
                 $handler->add(new FileRouteMiddleware($matcher, $this->getWorkbench()->filemanager()->getPathToVendorFolder(), $reader, $template));       
                 $response = $handler->handle($request);
+                // Skip print rendering so a missing or disallowed page keeps its empty 404 response instead of becoming a 200.
+                // The browser may show its own error page; no print dialog opens.
+                if ($response->getStatusCode() !== 200) {
+                    break;
+                }
                 $this->logoPath = $request->getQueryParams()[self::URL_PARAM_RENDER_LOGO_PATH];
                 $this->headerTitle = $request->getQueryParams()[self::URL_PARAM_HEADER_TITLE];
                 $this->marginRight = $request->getQueryParams()[self::URL_PARAM_MARGIN_RIGHT];
@@ -211,9 +219,18 @@ class DocsFacade extends AbstractHttpFacade
         return $baseUrl;
     }
     
+    /**
+     * Creates the reader with the package-relative file masks this facade exposes.
+     *
+     * A single `*` stays within one path segment. A `**` segment followed by a slash
+     * matches zero or more directory levels, so the masks below also allow direct children.
+     * 
+     * @return FileReaderInterface
+     */
     protected function getFileReader() : FileReaderInterface
     {
-        return new MarkdownDocsReader($this->getWorkbench());
+        // TODO #FileAuthoriationPoint instead of hardcoding possible paths here, register them in FileAuthoriationPoint
+        return new MarkdownDocsReader($this->getWorkbench(), ['Docs/**/*.md', '.github/**/*.md']);
     }
 
     protected function getDocsHandler(string $baseUrl, FileReaderInterface $reader) : HttpMiddlewareBusInterface

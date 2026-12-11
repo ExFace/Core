@@ -87,9 +87,9 @@
         {
             "_EXPORT_SUMMARY": "User [exface.Core.USER]",
             "CREATED_ON": "2007-01-01 00:00:00",
-            "MODIFIED_ON": "2026-06-23 16:48:23",
+            "MODIFIED_ON": "2026-12-09 10:33:54",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
-            "MODIFIED_BY_USER": "0x11e8fe1c902c8ebea23ee4b318306b9a",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x31343400000000000000000000000000",
             "READABLE_FLAG": 1,
             "WRITABLE_FLAG": 1,
@@ -264,11 +264,11 @@
                                         "widget_type": "SplitVertical",
                                         "panels": [
                                             {
-                                                "caption": "Roles",
                                                 "height": "40%",
                                                 "widgets": [
                                                     {
                                                         "widget_type": "DataTable",
+                                                        "caption": "Roles",
                                                         "id": "role_table",
                                                         "object_alias": "exface.Core.USER_ROLE_USERS",
                                                         "filters": [
@@ -348,10 +348,10 @@
                                                 ]
                                             },
                                             {
-                                                "caption": "Policies",
                                                 "widgets": [
                                                     {
                                                         "object_alias": "exface.Core.USER_POLICY",
+                                                        "caption": "Policies",
                                                         "widget_type": "DataTable",
                                                         "hide_header": true,
                                                         "row_grouper": {
@@ -439,116 +439,127 @@
                                 "caption": "Authentication",
                                 "widgets": [
                                     {
-                                        "widget_type": "DataTable",
-                                        "object_alias": "exface.Core.USER_AUTHENTICATOR",
-                                        "filters": [
+                                        "widget_type": "SplitVertical",
+                                        "panels": [
                                             {
-                                                "attribute_alias": "USER",
-                                                "required": true,
-                                                "input_widget": {
-                                                    "widget_type": "InputHidden"
-                                                }
-                                            }
-                                        ],
-                                        "columns": [
-                                            {
-                                                "attribute_alias": "AUTHENTICATOR__NAME",
-                                                "caption": "Authentication"
+                                                "height": "50%",
+                                                "widgets": [
+                                                    {
+                                                        "widget_type": "DataTable",
+                                                        "caption": "Authenticators used by this user",
+                                                        "object_alias": "exface.Core.USER_AUTHENTICATOR",
+                                                        "filters": [
+                                                            {
+                                                                "attribute_alias": "USER",
+                                                                "required": true,
+                                                                "input_widget": {
+                                                                    "widget_type": "InputHidden"
+                                                                }
+                                                            }
+                                                        ],
+                                                        "columns": [
+                                                            {
+                                                                "attribute_alias": "AUTHENTICATOR__NAME",
+                                                                "caption": "Authentication"
+                                                            },
+                                                            {
+                                                                "attribute_alias": "AUTHENTICATOR_USERNAME"
+                                                            },
+                                                            {
+                                                                "attribute_alias": "DISABLED_FLAG"
+                                                            },
+                                                            {
+                                                                "attribute_alias": "SYNC_MAIL_FLAG"
+                                                            },
+                                                            {
+                                                                "attribute_alias": "LAST_AUTHENTICATED_ON"
+                                                            }
+                                                        ],
+                                                        "buttons": [
+                                                            {
+                                                                "action_alias": "exface.Core.ShowObjectCreateDialog",
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ADD')",
+                                                                "disabled_if": {
+                                                                    "operator": "AND",
+                                                                    "conditions": [
+                                                                        {
+                                                                            "value_left": "=user_uid_field",
+                                                                            "comparator": "==",
+                                                                            "value_right": ""
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            },
+                                                            {
+                                                                "action_alias": "exface.core.ShowObjectEditDialog",
+                                                                "bind_to_double_click": true
+                                                            },
+                                                            {
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.REMOVE')",
+                                                                "action_alias": "exface.Core.DeleteObject",
+                                                                "icon": "minus"
+                                                            },
+                                                            {
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.DISABLE')",
+                                                                "action_alias": "exface.Core.DisableUserAuthenticator"
+                                                            },
+                                                            {
+                                                                "action_alias": "exface.Core.EnableUserAuthenticator",
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ENABLE')"
+                                                            },
+                                                            {
+                                                                "action_alias": "exface.Core.ResetUserAuthenticator"
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
                                             },
                                             {
-                                                "attribute_alias": "AUTHENTICATOR_USERNAME"
-                                            },
-                                            {
-                                                "attribute_alias": "DISABLED_FLAG"
-                                            },
-                                            {
-                                                "attribute_alias": "SYNC_MAIL_FLAG"
-                                            },
-                                            {
-                                                "attribute_alias": "LAST_AUTHENTICATED_ON"
-                                            }
-                                        ],
-                                        "buttons": [
-                                            {
-                                                "action_alias": "exface.Core.ShowObjectCreateDialog",
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ADD')",
-                                                "disabled_if": {
-                                                    "operator": "AND",
-                                                    "conditions": [
-                                                        {
-                                                            "value_left": "=user_uid_field",
-                                                            "comparator": "==",
-                                                            "value_right": ""
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            {
-                                                "action_alias": "exface.core.ShowObjectEditDialog",
-                                                "bind_to_double_click": true
-                                            },
-                                            {
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.REMOVE')",
-                                                "action_alias": "exface.Core.DeleteObject",
-                                                "icon": "minus"
-                                            },
-                                            {
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.DISABLE')",
-                                                "action_alias": "exface.Core.DisableUserAuthenticator"
-                                            },
-                                            {
-                                                "action_alias": "exface.Core.EnableUserAuthenticator",
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ENABLE')"
-                                            },
-                                            {
-                                                "action_alias": "exface.Core.ResetUserAuthenticator"
-                                            }
-                                        ]
-                                    }
-                                ]
-                            },
-                            {
-                                "caption": "API Keys",
-                                "widgets": [
-                                    {
-                                        "widget_type": "DataTable",
-                                        "object_alias": "exface.Core.USER_API_KEY",
-                                        "filters": [
-                                            {
-                                                "attribute_alias": "USER",
-                                                "required": true,
-                                                "input_widget": {
-                                                    "widget_type": "InputHidden"
-                                                }
-                                            }
-                                        ],
-                                        "columns": [
-                                            {
-                                                "attribute_alias": "NAME"
-                                            },
-                                            {
-                                                "attribute_alias": "EXPIRES"
-                                            }
-                                        ],
-                                        "buttons": [
-                                            {
-                                                "action_alias": "exface.Core.ShowObjectCreateDialog",
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ADD')",
-                                                "disabled_if": {
-                                                    "operator": "AND",
-                                                    "conditions": [
-                                                        {
-                                                            "value_left": "=user_uid_field",
-                                                            "comparator": "==",
-                                                            "value_right": ""
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            {
-                                                "action_alias": "exface.Core.DeleteObject",
-                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.REMOVE')",
-                                                "icon": "minus"
+                                                "widgets": [
+                                                    {
+                                                        "widget_type": "DataTable",
+                                                        "caption": "API Keys",
+                                                        "object_alias": "exface.Core.USER_API_KEY",
+                                                        "filters": [
+                                                            {
+                                                                "attribute_alias": "USER",
+                                                                "required": true,
+                                                                "input_widget": {
+                                                                    "widget_type": "InputHidden"
+                                                                }
+                                                            }
+                                                        ],
+                                                        "columns": [
+                                                            {
+                                                                "attribute_alias": "NAME"
+                                                            },
+                                                            {
+                                                                "attribute_alias": "EXPIRES"
+                                                            }
+                                                        ],
+                                                        "buttons": [
+                                                            {
+                                                                "action_alias": "exface.Core.ShowObjectCreateDialog",
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.ADD')",
+                                                                "disabled_if": {
+                                                                    "operator": "AND",
+                                                                    "conditions": [
+                                                                        {
+                                                                            "value_left": "=user_uid_field",
+                                                                            "comparator": "==",
+                                                                            "value_right": ""
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            },
+                                                            {
+                                                                "action_alias": "exface.Core.DeleteObject",
+                                                                "caption": "=Translate('exface.Core', 'ACTION.GENERIC.REMOVE')",
+                                                                "icon": "minus"
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
                                             }
                                         ]
                                     }

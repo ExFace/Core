@@ -76,6 +76,7 @@ use exface\Core\Exceptions\Contexts\ContextAccessDeniedError;
 use exface\Core\DataTypes\BooleanDataType;
 use exface\Core\Exceptions\DataSheets\DataNotFoundError;
 use exface\Core\Exceptions\UxonParserError;
+use exface\Core\Uxon\DataSheetSchema;
 
 /**
  * Default implementation of DataSheetInterface
@@ -350,19 +351,69 @@ class DataSheet implements DataSheetInterface
         DataSheetJoinRules $joinRules = null
     ) : DataSheetInterface
     {
-        if($joinRules !== null) {
-            $leftKeyColName = $joinRules->getLeftKeyColumnName() ?? $leftKeyColName;
-            $rightKeyColName = $joinRules->getRightKeyColumnName() ?? $rightKeyColName;
-            $relationPath = $joinRules->getRelationPathFromLeftSheet()?->toString() ?? $relationPath;
+        $rules = $joinRules === null ? new DataSheetJoinRules($leftKeyColName, $rightKeyColName) : clone $joinRules;
+        if ($rules->getJoinType() !== DataSheetJoinRules::JOIN_LEFT) {
+            throw new DataSheetJoinError($this, 'joinLeft() requires left retention; use join() for right or inner joins.');
         }
-        
-        // If the left key column is aggregated and the right key column isn't, we need to aggregate like.
-        $leftKeyColumn = $this->getColumns()->getByExpression($leftKeyColName);
-        $rightKeyColumn = $otherSheet->getColumns()->getByExpression($rightKeyColName);
-        if( $leftKeyColumn !== null && $leftKeyColumn->hasAggregator() &&
-            $rightKeyColumn !== null && !$rightKeyColumn->hasAggregator()
-        ) {
-            $aggregatorsPerColumn = $joinRules?->getAggregatorsPerColumn();
+        if ($rules->getKeyPairs() === []) {
+            $rules->setLeftKeyColumnName($rules->getLeftKeyColumnName() ?? $leftKeyColName);
+            $rules->setRightKeyColumnName($rules->getRightKeyColumnName() ?? $rightKeyColName);
+        }
+        if ($rules->getRelationPathFromLeftSheet() === null && $relationPath !== '') {
+            $rules->setRelationPathFromLeftSheet(RelationPathFactory::createFromString($this->getMetaObject(), $relationPath));
+        }
+        return $this->join($otherSheet, $rules);
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see DataSheetInterface::join()
+     */
+    public function join(DataSheetInterface $rightSheet, DataSheetJoinRules $rules) : DataSheetInterface
+    {
+        $pairs = $rules->getKeyPairs();
+        $relationPath = $rules->getRelationPathFromLeftSheet()?->toString() ?? '';
+        if ($rules->getRequireSameObject() && ! $this->getMetaObject()->isExactly($rightSheet->getMetaObject())) {
+            throw new DataSheetJoinError($this, 'These join rules require both sheets to use the same object.', '89375QJ');
+        }
+        if (($pairs === [] && $rules->getRequireKeyPair())
+            || (($rules->getLeftKeyColumnName() === null) !== ($rules->getRightKeyColumnName() === null))) {
+            throw new DataSheetJoinError($this, 'At least one complete join key pair is required.', '6T5V0GU');
+        }
+        if ($relationPath !== '' && $rules->getJoinType() === DataSheetJoinRules::JOIN_RIGHT) {
+            throw new DataSheetJoinError($this, 'Right joins through a relation path are not supported.');
+        }
+        if ($pairs === [] && ($relationPath !== '' || $rules->getJoinType() !== DataSheetJoinRules::JOIN_LEFT)) {
+            throw new DataSheetJoinError($this, 'Row-index joins require left retention without a relation path.', '89375QL');
+        }
+        $leftColumns = [];
+        $rightColumns = [];
+        // Aggregate-like processing must not silently use only the first part of a composite key.
+        $aggregate = false;
+        foreach ($pairs as $pair) {
+            $left = $this->getColumns()->get($pair['left']) ?? $this->getColumns()->getByExpression($pair['left']);
+            $right = $rightSheet->getColumns()->get($pair['right']) ?? $rightSheet->getColumns()->getByExpression($pair['right']);
+            if (! $left || ! $right) {
+                throw new DataSheetJoinError($this, 'Missing join key column "' . $pair['left'] . '" or "' . $pair['right'] . '".', '6T5V6WE');
+            }
+            $leftColumns[] = $left;
+            $rightColumns[] = $right;
+            $aggregate = $aggregate || ($left->hasAggregator() && ! $right->hasAggregator());
+        }
+        $leftKeyColumn = $leftColumns[0] ?? null;
+        $rightKeyColumn = $rightColumns[0] ?? null;
+        foreach ($pairs as $i => $pair) {
+            $pairs[$i] = ['left' => $leftColumns[$i]->getName(), 'right' => $rightColumns[$i]->getName()];
+        }
+        if (($aggregate || $rules->getAggregatorsPerColumn() !== []) && count($pairs) !== 1) {
+            throw new DataSheetJoinError($this, 'Aggregate-like joins require exactly one key pair.');
+        }
+        if ($rules->getAggregatorsPerColumn() !== [] && ! $aggregate) {
+            throw new DataSheetJoinError($this, 'Column aggregators require an aggregated left key and a non-aggregated right key.');
+        }
+        if ($aggregate) {
+            $rightKeyColName = $rightKeyColumn->getName();
+            $aggregatorsPerColumn = $rules->getAggregatorsPerColumn();
             // If no aggregators per column were specified, we aggregate the key column.
             if(empty($aggregatorsPerColumn)) {
                 $alias = DataAggregation::addAggregatorToAlias(
@@ -378,99 +429,108 @@ class DataSheet implements DataSheetInterface
                 $aggregatorsPerColumn[$rightKeyColName][$aggregation->exportString()] = $aggregation;
             }
             
-            $otherSheet = $otherSheet->aggregateLike(
+            $rightSheet = $rightSheet->aggregateLike(
                 $this,
                 $leftKeyColumn,
                 $rightKeyColumn,
                 $aggregatorsPerColumn
             );
+            // aggregateLike() replaces the right sheet but keeps its key column name.
+            $rightColumns = [$rightSheet->getColumns()->get($rightKeyColName)];
         }
-
-        // First copy the columns of the right data sheet ot the left one
-        $right_cols = array();
-        foreach ($otherSheet->getColumns() as $col) {
-            $right_cols[] = $col->copy();
+        $leftRows = $this->getRows();
+        $rightRows = $rightSheet->getRows();
+        $leftEmptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
+        $rightColumnNames = [];
+        foreach ($rightSheet->getColumns() as $column) {
+            $rightColumnNames[$column->getName()] = RelationPath::join($relationPath, $column->getName());
+            $definition = $column->copy();
+            $definition->setFresh(false);
+            $this->getColumns()->addMultiple([$definition], $rules->getRelationPathFromLeftSheet());
         }
-        $this->getColumns()->addMultiple($right_cols, RelationPathFactory::createFromString($this->getMetaObject(), $relationPath));
-        $leftColNamesUpdated = [];
-        // Now process the data and join rows
-        if (! is_null($leftKeyColName) && ! is_null($rightKeyColName)) {
-            $addedRowsCnt = 0;
-            foreach ($this->rows as $left_row_nr => $row) {
-                // foreach() iterates over a COPY of the array, so $left_row_nr will always
-                // be the number of the original left row! If rows are added while joining,
-                // it must be increasead in order to match the index of that row in the new
-                // data.
-                $left_row_nr += $addedRowsCnt;
-                // Check if the right column is really present in the data to be joined
-                if (! $rightKeyCol = $otherSheet->getColumns()->get($rightKeyColName)) {
-                    throw new DataSheetMergeError($this, 'Cannot find right key column "' . $rightKeyColName . '" for a left join!', '6T5E849');
+        $emptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
+        $rightEmptyRow = array_fill_keys(array_values($rightColumnNames), null);
+        $index = [];
+        foreach ($rightRows as $rowIndex => $row) {
+            $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $rightColumns, $leftColumns, $rules);
+            if ($key !== null) {
+                $index[$key][] = $rowIndex;
+            }
+        }
+        $matched = [];
+        $updated = [];
+        $joinedRows = [];
+        foreach ($leftRows as $rowIndex => $row) {
+            $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $leftColumns, $leftColumns, $rules);
+            $matches = $key === null ? [] : ($index[$key] ?? []);
+            if ($matches === [] && $rules->getJoinType() === DataSheetJoinRules::JOIN_LEFT) {
+                if ($relationPath !== '') {
+                    $row = array_replace($row, $rightEmptyRow);
+                    $updated += $rightEmptyRow;
                 }
-                // Find rows in the other sheet, that match the currently processed key
-                $right_row_nrs = $rightKeyCol->findRowsByValue($row[$leftKeyColName]);
-                // If corresponding rows are found in the right sheet, apply their values
-                if (false === empty($right_row_nrs)) {
-                    // Since we do an OUTER JOIN, there may be multiple matching rows, so we need
-                    // to loop through them. The first row is simply joined to the current left row
-                    // (i.e. the columns of the other sheet are appended). For subsequent rows a
-                    // copy of the left row is created and appended right next to it, than the
-                    // right columns are appended to this row copy.
-                    $needRowCopy = false;
-                    $left_row_new_nr = null;
-                    // Make sure to get the current state of the left row instead of using $row
-                    // because theoretically it may have been changed already
-                    $left_row = $row;
-                    foreach ($right_row_nrs as $right_row_nr) {
-                        if ($needRowCopy === true) {
-                            $left_row_new_nr = ($left_row_new_nr ?? $left_row_nr) + 1;
-                            $this->addRow($left_row, false, false, $left_row_new_nr);
-                            $addedRowsCnt++;
-                        }
-                        $right_row = $otherSheet->getRow($right_row_nr);
-                        foreach ($right_row as $col_name => $val) {
-                            $leftColName = RelationPath::join($relationPath, $col_name);
-                            $leftColNamesUpdated[] = $leftColName;
-                            $this->setCellValue($leftColName, ($left_row_new_nr ?? $left_row_nr), $val);
-                        }
-                        $needRowCopy = true;
-                    }                    
-                } else {
-                    // If the right sheet does not have corresponding rows, treat them as empty.
-                    // BUT only if we are JOINing with a relation. If JOINing the same object,
-                    // do not empty its values just because the right sheet did not has less data!
-                    if ($relationPath !== '') {
-                        foreach ($right_cols as $col) {
-                            $leftColName = RelationPath::join($relationPath, $col->getName());
-                            $leftColNamesUpdated[] = $leftColName;
-                            $this->setCellValue($leftColName, $left_row_nr, null);
-                        }
-                    }
+                $joinedRows[] = $rules->getFillMissingCells() ? $row + $emptyRow : $row;
+            }
+            foreach ($matches as $rightIndex) {
+                $rightRow = [];
+                foreach ($rightRows[$rightIndex] as $name => $value) {
+                    $rightRow[$rightColumnNames[$name]] = $value;
                 }
-            }
-        } elseif (is_null($leftKeyColName) && is_null($rightKeyColName)) {
-            // TODO this only joins the first other sheet row. A real LEFT OUT JOIN would
-            // need to dublicate rows as in the case above - but it's unclear, what should
-            // happen if there are actually no key columns...
-            foreach ($this->rows as $left_row_nr => $row) {
-                $rightRow = $otherSheet->getRow($left_row_nr);
-                $rightColNames = array_keys($rightRow);
-                $leftColNamesUpdated = array_merge($leftColNamesUpdated, $rightColNames);
-                $this->rows[$left_row_nr] = array_merge($row, $rightRow);
-            }
-        } else {
-            throw new DataSheetJoinError($this, 'Cannot join data sheets, if only one key column specified!', '6T5V0GU');
-        }
-
-        // Mark all columns of this sheet, that were updated while JOINing as fresh
-        $leftColNamesUpdated = array_unique($leftColNamesUpdated);
-        foreach ($leftColNamesUpdated as $leftColName) {
-            $leftCol = $this->getColumns()->get($leftColName);
-            if ($leftCol) {
-                $leftCol->setFresh(true);
+                $updated += $rightRow;
+                $joined = $rules->getOverwriteLeftValues() ? array_replace($row, $rightRow) : ($row + $leftEmptyRow + $rightRow);
+                $joinedRows[] = $rules->getFillMissingCells() ? $joined + $emptyRow : $joined;
+                $matched[$rightIndex] = true;
             }
         }
-
+        if ($rules->getJoinType() === DataSheetJoinRules::JOIN_RIGHT) {
+            foreach ($rightRows as $rowIndex => $row) {
+                if (isset($matched[$rowIndex])) {
+                    continue;
+                }
+                $rightRow = $row;
+                foreach ($pairs as $pair) {
+                    $row[$pair['left']] = $rightRow[$pair['right']] ?? null;
+                }
+                $updated += $row;
+                $joinedRows[] = $row + $emptyRow;
+            }
+        }
+        // Rows are already projected; avoid addRow() marking untouched legacy columns fresh.
+        $this->rows = $joinedRows;
+        foreach (array_keys($updated) as $name) {
+            $this->getColumns()->get($name)->setFresh(true);
+        }
         return $this;
+    }
+
+    /**
+     * Applies configured key comparison and encodes tuples without delimiter collisions.
+     *
+     * @param array $row
+     * @param DataColumnInterface[] $columns
+     * @param DataColumnInterface[] $typeColumns
+     * @param DataSheetJoinRules $rules
+     * @return string|null
+     */
+    private function buildCompositeJoinKey(array $row, array $columns, array $typeColumns, DataSheetJoinRules $rules) : ?string
+    {
+        $values = [];
+        foreach ($columns as $i => $column) {
+            $value = $row[$column->getName()] ?? null;
+            if ($value === null && ! $rules->getMatchNullKeys()) {
+                return null;
+            }
+            if ($rules->getNormalizeKeys()) {
+                $value = $typeColumns[$i]->getDataType()->parse($value);
+            }
+            if ($value === null && ! $rules->getMatchNullKeys()) {
+                return null;
+            }
+            if ($value !== null && ! is_scalar($value)) {
+                throw new DataSheetJoinError($this, 'Join keys must contain scalar values.');
+            }
+            $values[] = $rules->getCaseSensitive() ? (string) $value : strtolower((string) $value);
+        }
+        return serialize($values);
     }
 
     /**
@@ -3831,7 +3891,7 @@ class DataSheet implements DataSheetInterface
      */
     public static function getUxonSchemaClass() : ?string
     {
-        return null;
+        return DataSheetSchema::class;
     }
     
     /**

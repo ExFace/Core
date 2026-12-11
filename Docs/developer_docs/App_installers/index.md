@@ -8,6 +8,18 @@ The core includes a couple of installer classes for common purposes like maintai
 
 ## Installers included in the core
 
+The base `App` installer container automatically includes `MetaModelInstaller`,
+`ComponentRegistryInstaller` and `AppDocsInstaller`. The docs installer renders
+placeholders in Markdown files during model export and backup; installation and
+uninstallation do nothing. Apps without a `Docs` folder are skipped without output.
+Apps do not need to register the docs installer themselves.
+
+An older app that still adds `AppDocsInstaller` will render its docs again during
+export or backup. With the same settings, this repeats the work without duplicating
+generated content. Remove redundant registrations to avoid extra rendering and file
+writes. If an app configures exclusions, configure the inherited docs installer
+instead of adding another one with different settings.
+
 - [SqlDatabaseInstaller](sql_database_installer.md) - create and update SQL databases, perform migrations, etc.
 - [HttpFacadeInstaller](HTTP_facade_installer.md) - automatically configure routing for an HTTP facade.
 

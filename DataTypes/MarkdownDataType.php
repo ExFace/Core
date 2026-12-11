@@ -4,6 +4,7 @@ namespace exface\Core\DataTypes;
 use exface\Core\CommonLogic\Markdown\GithubAlertExtension;
 use exface\Core\Interfaces\DataTypes\HtmlCompatibleDataTypeInterface;
 use League\CommonMark\Environment\Environment;
+use League\CommonMark\Exception\CommonMarkException;
 use League\CommonMark\Extension\Autolink\AutolinkExtension;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\Strikethrough\StrikethroughExtension;
@@ -57,6 +58,28 @@ class MarkdownDataType
     public function getEnableNewlines() : bool
     {
         return $this->enableNewlines;
+    }
+
+    /**
+     * Removes Markdown editor escapes from standard [#...#] placeholders before template rendering.
+     *
+     * For example, `\[#\~input:UID#]` becomes `[#~input:UID#]`. Only escaped opening brackets
+     * and tildes within complete placeholders are normalized. Other Markdown escapes remain
+     * unchanged; this method does not sanitize HTML or minimize general Markdown escaping.
+     *
+     * @param string $markdown
+     * @return string
+     */
+    public static function sanitizePlaceholders(string $markdown) : string
+    {
+        $replacements = [];
+        foreach (StringDataType::findPlaceholders($markdown) as $placeholder) {
+            $original = '[#' . $placeholder . '#]';
+            $sanitized = '[#' . str_replace('\\~', '~', $placeholder) . '#]';
+            $replacements['\\' . $original] = $sanitized;
+            $replacements[$original] = $sanitized;
+        }
+        return strtr($markdown, $replacements);
     }
 
     public static function escapeString(string $text) : string
@@ -196,26 +219,43 @@ class MarkdownDataType
     }
 
 
+
+    /**
+     * Returns a valid markdown link - i.e. `[label](url)` properly escaped
+     * 
+     * Keeps whitespace and Markdown delimiters in a URL from breaking the link.
+     *
+     * @param string $label
+     * @param string $url
+     * @return string
+     */
+    public static function buildMarkdownLink(string $label, string $url) : string
+    {
+        $destination = preg_replace_callback('/[\s()<>\\\\]/', static fn(array $match) => rawurlencode($match[0]), $url);
+        return "[$label]($destination)";
+    }
+
     /**
      * Converts Markdown to HTML - the single entry point for all Markdown rendering in the workbench.
-     * 
+     *
      * Widgets, the DocsFacade, UXON schema docs, debug output and toHtml() all use this method, so
      * the parser and its configuration only need to be maintained here. YAML front matter is turned
      * into a quoted code block first to make sure it is displayed instead of being parsed as Markdown.
-     * 
+     *
      * Besides CommonMark, GitHub extensions are supported: tables, strikethrough, task lists, autolinks
      * and alert boxes (`> [!NOTE]`, `> [!WARNING]`, etc. - see GithubAlertExtension).
-     * 
+     *
      * If `$enableNewlines` is `true`, every single newline produces a `<br />` (like the Markdown editor
      * does). Otherwise strict CommonMark rules apply and only two trailing spaces or a backslash produce
      * a hard line break.
-     * 
+     *
      * NOTE: raw HTML in the Markdown is passed through without sanitizing - do not render untrusted
      * Markdown with this method without additional sanitizing.
      *
      * @param string $markdown
      * @param bool $enableNewlines
      * @return string
+     * @throws CommonMarkException
      */
     public static function convertMarkdownToHtml(string $markdown, bool $enableNewlines = true) : string
     {

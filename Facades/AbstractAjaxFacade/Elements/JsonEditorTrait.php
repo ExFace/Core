@@ -210,12 +210,14 @@ JS;
      */
     protected static function getTranslations(WorkbenchInterface $workbench, string $prefix = 'WIDGET.UXONEDITOR') : array
     {
+        $translator = $workbench->getCoreApp()->getTranslator();
         $trans = [];
-        foreach ($workbench->getCoreApp()->getTranslator()->getDictionary() as $key => $text) {
+        foreach ($translator->getDictionary() as $key => $text) {
             if (strpos($key, $prefix . '.') === 0) {
                 $trans[substr($key, strlen($prefix) + 1)] = $text;
             }
         }
+        $trans['WARNING.CAPTION'] = $translator->translate('WARNING.CAPTION');
         return $trans;
     }
 

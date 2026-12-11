@@ -22,9 +22,9 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
 /**
- * Verifies shared union logging with real lifecycle events and no database.
+ * Verifies per-participant union logging with real lifecycle events and no database.
  */
-class UnionBehaviorSharedLogbookTest extends TestCase
+class UnionBehaviorParticipantLogbookTest extends TestCase
 {
     private Workbench $workbench;
     private DataSheetInterface $sheet;
@@ -77,11 +77,11 @@ class UnionBehaviorSharedLogbookTest extends TestCase
     }
 
     /**
-     * Every participant keeps its events but appends to the same logbook.
+     * Every participant shares its own logbook between its before and after events.
      *
      * @return void
      */
-    public function testSharesOneLogbookAcrossParticipantLifecycleEvents() : void
+    public function testKeepsSeparateLogbooksAcrossParticipantLifecycleEvents() : void
     {
         $before = [];
         $after = [];
@@ -97,11 +97,11 @@ class UnionBehaviorSharedLogbookTest extends TestCase
         $this->assertSame(0, $this->sheet->dataRead());
         $this->assertCount(2, $before);
         $this->assertCount(2, $after);
-        $logbook = $before[0]->getLogbook();
+        $this->assertNotSame($before[0]->getLogbook(), $before[1]->getLogbook());
         foreach ($this->participants as $index => $participant) {
+            $logbook = $before[$index]->getLogbook();
             $this->assertSame($participant, $before[$index]->getBehavior());
             $this->assertSame($participant, $after[$index]->getBehavior());
-            $this->assertSame($logbook, $before[$index]->getLogbook());
             $this->assertSame($logbook, $after[$index]->getLogbook());
             $this->assertStringContainsString('Starting ' . $participant->getName(), (string) $logbook);
             $this->assertStringContainsString('Finished ' . $participant->getName(), (string) $logbook);
@@ -109,11 +109,11 @@ class UnionBehaviorSharedLogbookTest extends TestCase
     }
 
     /**
-     * Errors from a later participant retain earlier and failing participant lines.
+     * Errors retain the coordinator's logbook without merging participant histories.
      *
      * @return void
      */
-    public function testErrorRetainsAllParticipantHistory() : void
+    public function testErrorRetainsCoordinatorLogbookAndSeparateParticipantHistory() : void
     {
         $logbooks = [];
         $this->workbench->eventManager()->addListener(OnBeforeBehaviorAppliedEvent::getEventName(), function(OnBeforeBehaviorAppliedEvent $event) use (&$logbooks) {
@@ -131,9 +131,9 @@ class UnionBehaviorSharedLogbookTest extends TestCase
             $this->assertStringContainsString('Second participant failed.', $error->getMessage());
             $this->assertCount(2, $logbooks);
             $this->assertSame($logbooks[0], $error->getLogbook());
-            $this->assertSame($logbooks[1], $error->getLogbook());
-            foreach ($this->participants as $participant) {
-                $this->assertStringContainsString('Starting ' . $participant->getName(), (string) $error->getLogbook());
+            $this->assertNotSame($logbooks[1], $error->getLogbook());
+            foreach ($this->participants as $index => $participant) {
+                $this->assertStringContainsString('Starting ' . $participant->getName(), (string) $logbooks[$index]);
                 $this->assertFalse($participant->isInProgress());
             }
         }
