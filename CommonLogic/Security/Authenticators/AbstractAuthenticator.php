@@ -272,14 +272,40 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     /**
      * Checks if the authenticator is flagged as disabled for the given username.
      * Throws exception if it is flagged as disabled.
+     * 
+     * If the stable external user id is known (e.g. the `oid` from Microsoft Entra ID), pass it as
+     * `$authenticatorUserId`. The mappings are then checked in the same order, that is used to find
+     * the user (see `getUserData()`):
+     * 
+     * 1. the mapping with this id - even if its username is outdated (e.g. renamed UPN)
+     * 2. if there is none: the mappings with this username, that have no id yet
+     * 
+     * Mappings with a different id belong to other external accounts and are not checked.
      *
      * @param string $username
+     * @param string|null $authenticatorUserId
      * @throws AuthenticationFailedError
      * @return AbstractAuthenticator
      */
-    protected function checkAuthenticatorDisabledForUsername(string $username) : AbstractAuthenticator
+    protected function checkAuthenticatorDisabledForUsername(string $username, ?string $authenticatorUserId = null) : AbstractAuthenticator
     {
-        $dataSheet = $this->getAuthenticatorData($username);
+        $authenticatorUserId = $this->normalizeAuthenticatorUserId($authenticatorUserId);
+        if ($authenticatorUserId === null) {
+            $dataSheet = $this->getAuthenticatorData($username);
+        } else {
+            // Step 1: the mapping with the external id
+            $dataSheet = $this->createAuthenticatorDataSheet();
+            $dataSheet->getFilters()->addConditionFromString('AUTHENTICATOR_USER_ID', $authenticatorUserId, ComparatorDataType::EQUALS);
+            $dataSheet->dataRead();
+            // Step 2: the mappings with the username, that have no id yet
+            if ($dataSheet->isEmpty() === true) {
+                $dataSheet = $this->createAuthenticatorDataSheet();
+                $dataSheet->getFilters()
+                    ->addConditionFromString('AUTHENTICATOR_USERNAME', $username, ComparatorDataType::EQUALS)
+                    ->addConditionFromString('AUTHENTICATOR_USER_ID', EXF_LOGICAL_NULL, ComparatorDataType::EQUALS);
+                $dataSheet->dataRead();
+            }
+        }
         if ($dataSheet->isEmpty() === true) {
             return $this;
         }
