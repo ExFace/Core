@@ -88,6 +88,9 @@ use Psr\Http\Message\UriInterface;
  */
 abstract class AbstractAjaxFacade extends AbstractHttpTaskFacade implements HtmlPageFacadeInterface
 {
+    const REQUEST_PARAM_INPUT_DATA = 'data';
+    const REQUEST_PARAM_PREFILL_DATA = 'prefill';
+    
     private $elements = [];
     
     /**

@@ -27,6 +27,8 @@ use exface\Core\Interfaces\AppExporterInterface;
  * The generated content is placed inside the placeholder boundaries and updated with every export.
  * This way, the markdown files commmitted to git repos contain the (invisble) placeholder config
  * and the (visible) text, that was last generated for the placeholder.
+ *
+ * Included in the base app installer container. Apps without a Docs folder are skipped.
  * 
  * ## Available placeholders
  * 
@@ -66,8 +68,12 @@ class AppDocsInstaller extends AbstractAppInstaller implements AppExporterInterf
      */
     public function backup(string $source_absolute_path) : \Iterator
     {
-        $indent = $this->getOutputIndentation();
         $rootPath = $source_absolute_path . DIRECTORY_SEPARATOR . $this->getDocsPathRelative();
+        if (!is_dir($rootPath)) {
+            return;
+        }
+
+        $indent = $this->getOutputIndentation();
         yield $indent . "Docs from " . $this->getDocsPathRelative() . ": ";
         $markdownFiles = $this->getMarkdownFiles($rootPath);
         // Placeholders are implemented twice because of references.

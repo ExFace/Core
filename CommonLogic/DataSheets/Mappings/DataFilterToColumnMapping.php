@@ -8,12 +8,13 @@ use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\Interfaces\DataSheets\DataFilterToColumnMappingInterface;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
 use exface\Core\Interfaces\Debug\LogBookInterface;
+use exface\Core\Exceptions\DataSheets\DataMappingFailedError;
 
 /**
  * Maps all filters matching the given expression from one sheet to a column of another sheet.
  * 
  * This mapping searches all filter conditions of the input data sheet for those, where the
- * right side matches the from-expression and puts their values into a (new) column of the
+ * left expression matches the from-expression and puts their values into a (new) column of the
  * to-sheet, that is created via the to-expression.
  * 
  * By setting the mapping-properties `to_single_row` and `to_single_row_separator` you can
@@ -25,16 +26,36 @@ use exface\Core\Interfaces\Debug\LogBookInterface;
  * matching this comparator will be used.
  * 
  * Multi-select filters yield multiple values resulting in multiple rows in the to-sheet
- * unless `to_single_row` is set to `true`.
+ * unless `to_single_row` is set to `true`. A single value fills all existing destination rows.
+ * Multiple values are assigned by position when row counts match; mismatched counts are an error.
+ * Without `from_comparator`, the mapping accepts `=`, `==` and `[` conditions.
  * 
  * If `inherit_filters` is set in the mapper, matching filters will NOT be inherited by
  * default (because they are transformed to columns). If you want them to get inherited,
  * set `prevent_inheriting_filter` to `false` for this mapping.
  * 
- * @see DataColumnMappingInterface
+ * Example mapper for a single order: copy the selected product rows, then fill every row's
+ * order reference from an exact filter. The illustrative objects belong to a payload app.
+ * 
+ * ```json
+ * {
+ *   "from_object_alias": "app.Shop.PRODUCT",
+ *   "to_object_alias": "app.Shop.ORDER_LINE",
+ *   "inherit_columns": false,
+ *   "column_to_column_mappings": [
+ *     {"from": "ID", "to": "PRODUCT"}
+ *   ],
+ *   "filter_to_column_mappings": [
+ *     {"from": "ORDER_LINE__ORDER", "to": "ORDER"}
+ *   ]
+ * }
+ * 
+ * ```
+ * 
+ * @see \exface\Core\Interfaces\DataSheets\DataColumnMappingInterface
  * 
  * @author Andrej Kabachnik
- *
+ * 
  */
 class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterToColumnMappingInterface 
 {
@@ -45,7 +66,7 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
     private bool $toSingleRow = false;
     
     private bool $removeFilter = true;
-    
+
     /**
      * 
      * {@inheritDoc}
@@ -79,8 +100,8 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
         if (empty($values) === true) {
             return $toSheet;
         }
-        
-        $values = array_unique($values);
+
+        $values = array_values(array_unique($values));
         
         if ($this->getToSingleRow() === true) {
             if ($this->getToSingleRowSeparator() !== null) {
@@ -93,7 +114,38 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
             $values = [implode($separator, $values)];
         }
         
-        $toSheet->getColumns()->addFromExpression($toExpr)->setValues($values);
+        $column = $toSheet->getColumns()->getByExpression($toExpr)
+            ?: $toSheet->getColumns()->addFromExpression($toExpr);
+        switch (true) {
+            // Empty destinations only gain rows when row creation is enabled.
+            case $toSheet->isEmpty():
+                if ($this->getCreateRowInEmptyData()) {
+                    $column->setValues($values);
+                }
+                break;
+            // One distinct value applies to every row without multiplying rows.
+            case count($values) === 1:
+                $column->setValueOnAllRows($values[0]);
+                break;
+            // Matching counts permit positional assignment without duplication.
+            case count($values) === $toSheet->countRows():
+                $column->setValues($values);
+                break;
+            // Other counts are ambiguous; never truncate or multiply implicitly.
+            default:
+                throw new DataMappingFailedError(
+                    $this,
+                    $fromSheet,
+                    $toSheet,
+                    'Cannot map ' . count($values) . ' distinct values from filter "' . $fromExpr->toString()
+                    . '" to column "' . $toExpr->toString() . '": the destination has ' . $toSheet->countRows()
+                    . ' rows. Supply one value to fill all destination rows, or one value per destination row for positional mapping.',
+                    null,
+                    null,
+                    $logbook
+                );
+        }
+        $logbook?->addLine('Mapped ' . count($values) . ' filter values to `' . $toExpr->toString() . '`; result: ' . $toSheet->countRows() . ' rows.');
         
         return $toSheet;
     }
@@ -114,7 +166,8 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
         foreach ($fromConditionGroup->getConditions() as $condition) {
             $condComp = $condition->getComparator();
             if (strcasecmp($condition->getExpression()->__toString(), $exprString) === 0) {
-                if ($comparator === $condComp || ($comparator === null || $comparator === '')) {
+                if ($comparator === $condComp || (($comparator === null || $comparator === '')
+                    && in_array($condComp, [ComparatorDataType::IS, ComparatorDataType::EQUALS, ComparatorDataType::IN], true))) {
                     $result[] = $condition;
                     if ($preventInheriting) {
                         $fromConditionGroup->removeCondition($condition);
@@ -129,13 +182,24 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
         
         return $result;
     }
+
+    /**
+     * Filters supply values directly; their expressions must not become SELECT columns.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataSheets\DataMappingInterface::getRequiredExpressions()
+     */
+    public function getRequiredExpressions(DataSheetInterface $dataSheet) : array
+    {
+        return [];
+    }
     
     /**
      * @return string|NULL $comparator
      */
     protected function getFromComparator() : ?string
     {
-        return is_null($this->comparator) ? EXF_COMPARATOR_IS : $this->comparator;
+        return $this->comparator;
     }
 
     /**
@@ -166,7 +230,7 @@ class DataFilterToColumnMapping extends DataColumnMapping implements DataFilterT
      * Set to TRUE to concatenate all values into a single row in the resulting column using the `to_single_row_separator`
      * 
      * @uxon-property to_single_row
-     * @uxon-type bool
+     * @uxon-type boolean
      * @uxon-default false
      * 
      * @param bool $value

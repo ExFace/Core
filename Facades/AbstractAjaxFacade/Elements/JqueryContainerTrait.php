@@ -318,7 +318,7 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
     var aChanges = [];
     var aRelatedObjectAliases = {$relatedObjAliasesJs};
     var sMainObjectAlias = '{$this->getMetaObject()->getAliasWithNamespace()}';
-    var sWidgetId = "{$this->getId()}";
+    var sWidgetId = {$this->escapeString($this->getWidget()->getId())};
     var bCheckChanges = {$this->escapeBool($doNotCallOnUnhandledChanges)};
     var fnRefresh = function(oEventParams, oEffectHit) {
         // console.log('refresh {$this->getCaption()} due to effect ', oEffectHit);

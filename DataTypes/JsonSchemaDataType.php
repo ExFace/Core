@@ -110,8 +110,19 @@ class JsonSchemaDataType extends JsonDataType
         return $schema;
     }
     
+    /**
+     * Builds a condition schema with comparator symbols and their ComparatorDataType names.
+     *
+     * @return array
+     */
     public static function buildSchemaForCondition() : array
     {
+        $comparators = ComparatorDataType::getValuesStatic();
+        $comparatorDescriptions = [];
+        foreach ($comparators as $comparator) {
+            $comparatorDescriptions[] = $comparator . ' (' . ComparatorDataType::findConstant($comparator) . ')';
+        }
+
         return [
             'type' => 'object',
             'required' => ['expression', 'comparator', 'value'],
@@ -123,41 +134,8 @@ class JsonSchemaDataType extends JsonDataType
                 ],
                 'comparator' => [
                     'type' => 'string',
-                    'description' => 'Comparison operator: =, !=, ==, !==, <, <=, >, >=, [, ![, etc.',
-                    'enum' => [
-                        ComparatorDataType::IS,
-                        ComparatorDataType::IS_NOT,
-                        ComparatorDataType::EQUALS,
-                        ComparatorDataType::EQUALS_NOT,
-                        ComparatorDataType::LESS_THAN,
-                        ComparatorDataType::LESS_THAN_OR_EQUALS,
-                        ComparatorDataType::GREATER_THAN,
-                        ComparatorDataType::GREATER_THAN_OR_EQUALS,
-                        ComparatorDataType::IN,
-                        ComparatorDataType::NOT_IN,
-                        ComparatorDataType::IS_IN,
-                        ComparatorDataType::NOT_IS_IN,
-                        ComparatorDataType::LIST_INTERSECTS,
-                        ComparatorDataType::LIST_NOT_INTERSECTS,
-                        ComparatorDataType::LIST_SUBSET,
-                        ComparatorDataType::LIST_NOT_SUBSET,
-                        ComparatorDataType::LIST_EACH_IS_NOT,
-                        ComparatorDataType::LIST_EACH_EQUALS,
-                        ComparatorDataType::LIST_EACH_EQUALS_NOT,
-                        ComparatorDataType::LIST_EACH_LESS_THAN,
-                        ComparatorDataType::LIST_EACH_LESS_THAN_OR_EQUALS,
-                        ComparatorDataType::LIST_EACH_GREATER_THAN,
-                        ComparatorDataType::LIST_EACH_GREATER_THAN_OR_EQUALS,
-                        ComparatorDataType::LIST_ANY_IS,
-                        ComparatorDataType::LIST_ANY_IS_NOT,
-                        ComparatorDataType::LIST_ANY_EQUALS,
-                        ComparatorDataType::LIST_ANY_EQUALS_NOT,
-                        ComparatorDataType::LIST_ANY_LESS_THAN,
-                        ComparatorDataType::LIST_ANY_LESS_THAN_OR_EQUALS,
-                        ComparatorDataType::LIST_ANY_GREATER_THAN,
-                        ComparatorDataType::LIST_ANY_GREATER_THAN_OR_EQUALS,
-                        ComparatorDataType::BETWEEN
-                    ]
+                    'description' => 'Comparison operator: ' . implode(', ', $comparatorDescriptions) . '.',
+                    'enum' => $comparators
                 ],
                 'value' => [
                     'type' => 'string',

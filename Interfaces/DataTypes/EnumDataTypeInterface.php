@@ -46,6 +46,17 @@ interface EnumDataTypeInterface extends DataTypeInterface
     public function getLabelOfValue($value = null) : ?string;
 
     /**
+     * Returns the value of a display label, ignoring case and surrounding whitespace.
+     *
+     * Duplicate labels resolve to the first match. Numeric enums return numbers.
+     * Returns NULL when no label matches; use parse() to validate user input.
+     *
+     * @param string $label
+     * @return string|int|float|null
+     */
+    public function getValueOfLabel(string $label) : string|int|float|null;
+
+    /**
      * 
      * @param mixed $value
      * @return string|null

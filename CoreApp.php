@@ -2,7 +2,6 @@
 namespace exface\Core;
 
 use exface\Core\CommonLogic\AppInstallers\ApacheServerInstaller;
-use exface\Core\CommonLogic\AppInstallers\AppDocsInstaller;
 use exface\Core\CommonLogic\AppInstallers\NginxServerInstaller;
 use exface\Core\CommonLogic\AppInstallers\StaticEventListenerInstaller;
 use exface\Core\Events\Workbench\OnCleanUpEvent;
@@ -146,10 +145,6 @@ Disallow: /
         $schedulerInstaller->addTask($schedulerName, 'exface.Core:RunScheduler', null, true);
         $installer->addInstaller($schedulerInstaller);
 
-        // Docs installer
-        $docsInstaller = new AppDocsInstaller($this->getSelector());
-        $installer->addInstaller($docsInstaller);
-        
         return $installer;
     }
 
