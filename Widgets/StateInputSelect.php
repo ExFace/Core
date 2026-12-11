@@ -112,15 +112,28 @@ class StateInputSelect extends InputSelect
         if ($this->excludeInvalidOptions !== true || $this->getParent() instanceof Filter) {
             return null;
         }
-        $smb = $this->getStateMachineBehavior();
-        if ($smb === null || $smb->hasTransitionRestrictions() !== true) {
+        $behavior = $this->getStateMachineBehavior();
+        if ($behavior === null || $behavior->hasTransitionRestrictions() !== true) {
             return null;
         }
         $map = [];
-        foreach ($smb->getStates() as $id => $state) {
-            $map[(string) $id] = array_values(array_unique(array_map('strval', array_merge(array_keys($state->getTransitions()), [$id]))));
+        foreach ($behavior->getStates() as $stateId => $state) {
+            $stateId = (string) $stateId;
+            
+            // Array keys that look like numbers are integers in PHP, so cast them back to strings
+            $reachableIds = [];
+            foreach (array_keys($state->getTransitions()) as $targetStateId) {
+                $reachableIds[] = (string) $targetStateId;
+            }
+            
+            // A state can always "select" itself - otherwise its own value would disappear from the options
+            if (! in_array($stateId, $reachableIds, true)) {
+                $reachableIds[] = $stateId;
+            }
+            
+            $map[$stateId] = $reachableIds;
         }
-        $map[''] = $map[(string) $smb->getDefaultStateId()] ?? [];
+        $map[''] = $map[(string) $behavior->getDefaultStateId()] ?? [];
         return $map;
     }
 
