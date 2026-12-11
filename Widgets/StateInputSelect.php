@@ -96,13 +96,14 @@ class StateInputSelect extends InputSelect
     }
     
     /**
-     * Returns the state ids selectable from each state (`[state id => [reachable state ids]]`) or NULL if options are not restricted.
+     * Returns the state ids selectable in each state (`[state id => [state ids]]`) or NULL if options are not restricted.
      * 
-     * The options are only restricted if `exclude_invalid_options` is enabled, the widget is not used 
-     * in a filter and the StateMachineBehavior has transitions defined. The restriction depends on the 
-     * current state of the object, which is not known when the widget is built (e.g. in facades
-     * prefilling views asynchronously). Facades must apply it themselves using this map - see 
-     * `filterOptionsByState()` for the matching rules.
+     * Each state can select itself and the targets of its transitions. The key `''` holds the ids
+     * for objects without a state (i.e. the default state). 
+     * 
+     * The current state is only known after the prefill, which facades may load asynchronously, so 
+     * the facades apply this restriction themselves. Options with comma-separated ids are to be kept 
+     * if any of the ids is selectable. Empty and NULL options are always kept.
      * 
      * @return string[][]|null
      */
@@ -115,50 +116,12 @@ class StateInputSelect extends InputSelect
         if ($smb === null || $smb->hasTransitionRestrictions() !== true) {
             return null;
         }
-        return $smb->getReachableStateIds();
-    }
-    
-    /**
-     * Returns the id of the state to use as the current one if the object has no state yet.
-     * 
-     * @return string|null
-     */
-    public function getDefaultStateId() : ?string
-    {
-        $smb = $this->getStateMachineBehavior();
-        return $smb === null ? null : (string) $smb->getDefaultStateId();
-    }
-    
-    /**
-     * Removes options for states, that cannot be reached from the given state.
-     * 
-     * Generic options (empty/none) are kept. Custom options with multiple comma-separated
-     * state ids are kept if at least one of the ids is reachable. Nothing is removed if the
-     * options are not restricted or the state is unknown.
-     * 
-     * @param array $options
-     * @param string|null $currentStateId state id or NULL for the default state
-     * @return array
-     */
-    public function filterOptionsByState(array $options, ?string $currentStateId) : array
-    {
-        $map = $this->getReachableStateIds();
-        $currentStateId = ($currentStateId === null || $currentStateId === '') ? $this->getDefaultStateId() : $currentStateId;
-        if ($map === null || ! isset($map[$currentStateId])) {
-            return $options;
+        $map = [];
+        foreach ($smb->getStates() as $id => $state) {
+            $map[(string) $id] = array_values(array_unique(array_map('strval', array_merge(array_keys($state->getTransitions()), [$id]))));
         }
-        
-        $reachable = $map[$currentStateId];
-        $filtered = [];
-        foreach ($options as $key => $label) {
-            $keyStr = (string) $key;
-            $isStateOption = $keyStr !== '' && $keyStr !== EXF_LOGICAL_NULL;
-            if ($isStateOption && empty(array_intersect(array_map('trim', explode(',', $keyStr)), $reachable))) {
-                continue;
-            }
-            $filtered[$key] = $label;
-        }
-        return $filtered;
+        $map[''] = $map[(string) $smb->getDefaultStateId()] ?? [];
+        return $map;
     }
 
     public function getSelectableOptions() : array

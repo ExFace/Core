@@ -1076,24 +1076,6 @@ class StateMachineBehavior extends AbstractBehavior
     }
     
     /**
-     * Returns the ids of states, that can be selected in each state: `[state id => [reachable state ids]]`.
-     * 
-     * The state itself is always included, so it remains selectable even if its editing is disabled.
-     * 
-     * @return string[][]
-     */
-    public function getReachableStateIds() : array
-    {
-        $map = [];
-        foreach ($this->getStates() as $state) {
-            $ids = array_map('strval', array_keys($state->getTransitions()));
-            $ids[] = (string) $state->getStateId();
-            $map[(string) $state->getStateId()] = array_values(array_unique($ids));
-        }
-        return $map;
-    }
-    
-    /**
      * 
      * @return bool
      */
