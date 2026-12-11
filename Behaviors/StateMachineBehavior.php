@@ -18,8 +18,6 @@ use exface\Core\Events\DataSheet\OnBeforeUpdateDataEvent;
 use exface\Core\DataTypes\NumberDataType;
 use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
 use exface\Core\Widgets\ProgressBar;
-use exface\Core\Widgets\StateInputSelect;
-use exface\Core\Widgets\Filter;
 use exface\Core\Events\Model\OnMetaAttributeModelValidatedEvent;
 use exface\Core\Interfaces\Widgets\iTakeInput;
 use exface\Core\Events\DataSheet\OnBeforeDeleteDataEvent;
@@ -658,19 +656,6 @@ class StateMachineBehavior extends AbstractBehavior
             }
         }
         
-        // Limit the options of state selectors to states reachable from the current one
-        if ($widget instanceof StateInputSelect
-            && $widget->getExcludeInvalidOptions() === true
-            && ! ($widget->getParent() instanceof Filter)
-            && $widget->isBoundToAttribute()
-            && $widget->getAttribute()->is($this->getStateAttribute())
-            && $this->hasTransitionRestrictions() === true
-        ) {
-            $validStateIds = array_map('strval', array_keys($state->getTransitions()));
-            $validStateIds[] = (string) $state->getStateId();
-            $widget->setValidStateIds(array_values(array_unique($validStateIds)));
-        }
-        
         // Disable buttons saving or deleting data if the respecitve operations are disabled in the current state.
         if ($widget instanceof iHaveButtons) {
             foreach ($widget->getButtons() as $btn) {
@@ -1077,7 +1062,7 @@ class StateMachineBehavior extends AbstractBehavior
      * 
      * @return bool
      */
-    protected function hasTransitionRestrictions() : bool
+    public function hasTransitionRestrictions() : bool
     {
         if ($this->ignoreTransitionRestrictions === true) {
             return false;
@@ -1088,6 +1073,24 @@ class StateMachineBehavior extends AbstractBehavior
             }
         }
         return false;
+    }
+    
+    /**
+     * Returns the ids of states, that can be selected in each state: `[state id => [reachable state ids]]`.
+     * 
+     * The state itself is always included, so it remains selectable even if its editing is disabled.
+     * 
+     * @return string[][]
+     */
+    public function getReachableStateIds() : array
+    {
+        $map = [];
+        foreach ($this->getStates() as $state) {
+            $ids = array_map('strval', array_keys($state->getTransitions()));
+            $ids[] = (string) $state->getStateId();
+            $map[(string) $state->getStateId()] = array_values(array_unique($ids));
+        }
+        return $map;
     }
     
     /**
