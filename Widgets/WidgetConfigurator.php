@@ -80,6 +80,12 @@ class WidgetConfigurator extends Tabs implements iConfigureWidgets, iAmCollapsib
     }
 
     /**
+     * Set to TRUE to disable the configurator.
+     * 
+     * @uxon-property disabled
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
      * {@inheritDoc}
      * @see AbstractWidget::setDisabled()
      */
