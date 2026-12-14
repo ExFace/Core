@@ -80,7 +80,12 @@ class WidgetConfigurator extends Tabs implements iConfigureWidgets, iAmCollapsib
     }
 
     /**
-     * Set to TRUE to disable the configurator.
+     * Set to TRUE to remove the configurator completely.
+     * 
+     * A disabled configurator is not rendered at all: its filters only use their static
+     * values or widget links from UXON. Values from prefills and other runtime changes will
+     * not be applied to filters. Use `hidden` instead if you only want to remove the button,
+     * but keep filters fully functional.
      * 
      * @uxon-property disabled
      * @uxon-type boolean
@@ -105,6 +110,26 @@ class WidgetConfigurator extends Tabs implements iConfigureWidgets, iAmCollapsib
     {
         // Need to override this method to prevent the container to auto-disable all children.
         return $this->disabled;
+    }
+
+    /**
+     * Set to TRUE to hide the button for the configurator, but keep it working in the background.
+     * 
+     * In contrast to `disabled`, filters of a hidden configurator still receive values
+     * from prefills and widget links and still trigger a refresh on change. Facades
+     * may still show some of its parts outside of the hidden configurator: e.g. filters
+     * in the header of a page or a filter summary.
+     * 
+     * @uxon-property hidden
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * {@inheritDoc}
+     * @see AbstractWidget::setHidden()
+     */
+    public function setHidden($value)
+    {
+        return parent::setHidden($value);
     }
 
     /**
