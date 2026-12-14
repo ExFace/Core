@@ -34,7 +34,7 @@ use exface\Core\Widgets\Parts\DateRange;
 class InputDateRange extends InputDate
 {
     private bool $allowCustomRange = true;
-    private bool $allowDefaultOptions = false;
+    private bool $allowDefaultOptions = true;
     private array $ranges = [];
     private ?RangeDataType $rangeDataType = null;
 
