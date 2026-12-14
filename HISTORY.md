@@ -5,6 +5,12 @@
 Big points
 
 - Markdown editing and display now use Markian Editor; the legacy Toast UI Editor has been replaced.
+- Security: Console widgets and CLI queues check commands as complete commands and reject shell syntax that
+  could start another command. Existing allow-lists keep working for ordinary commands; commands with chains,
+  redirection or variables (`%`, `$`, `!`) and catch-all regexes need attention. See
+  [upgrade notes](UPGRADE.md#console-and-cli-queue-command-allow-lists).
+- Security: privileged console permissions (catch-all regexes, command chains) are only active in a console's
+  privileged mode, which the user switches on per console and which ends after a configurable timeout.
 - Fixed the unsaved changes warning of actions being switched off as soon as
   it was read for the first time. Dialogs closed with the default Close button
   did not warn about unsaved changes. This affected all facades and every action

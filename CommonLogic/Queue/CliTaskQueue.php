@@ -7,8 +7,10 @@ use exface\Core\CommonLogic\Tasks\ScheduledTask;
 use exface\Core\CommonLogic\Debugger\LogBooks\MarkdownLogBook;
 use exface\Core\CommonLogic\Traits\TranslatablePropertyTrait;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\CommonLogic\Security\CommandAllowList;
 use exface\Core\Exceptions\CliRuntimeException;
 use exface\Core\Exceptions\Queues\QueueRuntimeError;
+use exface\Core\Exceptions\Security\CommandAllowListConfigError;
 use exface\Core\Facades\ConsoleFacade\CliCommandRunner;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\Interfaces\Debug\LogBookInterface;
@@ -25,6 +27,34 @@ use exface\Core\Interfaces\Tasks\TimeoutingTaskInterface;
  * — due to a deadlock, waiting for user input, or an unresponsive external service — would keep 
  * the PHP process alive forever and leave the queue item stuck in IN_PROGRESS state with no way 
  * to recover automatically. By enforcing a timeout, the process is killed cleanly.
+ * 
+ * Every command is checked against `allowed_commands` as a COMPLETE command before it runs - with the same
+ * rules as the `Console` widget (see its documentation for all entry kinds). Shell syntax that could start
+ * another command (`&`, `;`, `>`, `$( )`, backticks, etc.) is always rejected.
+ * 
+ * Unlike consoles, queues never use privileged console permissions: they often run without an interactive
+ * user (e.g. from the scheduler). Catch-all regular expressions are configuration errors and command chains
+ * are not supported - to run several commands, pass them as a list in the task's `cmd` parameter.
+ * 
+ * ## Example
+ * 
+ * A queue for BDT test runs: `Behat init` as a literal command, test runs with declared options and the
+ * `--rerun` flag.
+ * 
+ * ```
+ * {
+ *     "command_timeout": 3600,
+ *     "allowed_commands": [
+ *         "vendor/bin/action axenox.BDT:Behat init",
+ *         {
+ *             "command": ["vendor/bin/action axenox.BDT:RunTest", "vendor/bin/action axenox.BDT:RunParallel"],
+ *             "options": {"suite": "text", "tags": "text", "feature": "path"},
+ *             "flags": ["rerun"]
+ *         }
+ *     ]
+ * }
+ * 
+ * ```
  * 
  * @author Andrej Kabachnik
  *
@@ -49,7 +79,15 @@ class CliTaskQueue extends SyncTaskQueue
     private ?int $commandTimeout = null;
     private array $environmentVars = [];
     private array $environmentVarsInherit = [];
-    private array $allowedCommands = [];
+    private array $allowedCommandEntries = [];
+    private ?CommandAllowList $commandAllowList = null;
+    private ?QueueRuntimeError $allowListConfigError = null;
+    private string $securityLevel = CommandAllowList::LEVEL_STANDARD;
+    /**
+     * Allow-list warnings already logged in this request, so queues instantiated repeatedly (e.g. by the queue
+     * broker) do not log the same warning again.
+     */
+    private static array $loggedWarnings = [];
     private ?string $outputFolder = null;
 
     /**
@@ -84,8 +122,9 @@ class CliTaskQueue extends SyncTaskQueue
      * @return ResultInterface
      *
      * @throws \exface\Core\Exceptions\Queues\QueueRuntimeError
-     *      if the `cmd` parameter is neither a string, array nor UxonObject, or if a
-     *      command is not matched by any of the configured `allowed_commands`.
+     *      if the `cmd` parameter is neither a string, array nor UxonObject, if a command
+     *      is not completely covered by the configured `allowed_commands` (see assertCommandAllowed())
+     *      or if `allowed_commands` is invalid.
      *
      * @see AbstractInternalTaskQueue::performTask()
      */
@@ -164,7 +203,8 @@ class CliTaskQueue extends SyncTaskQueue
             // Run every command one after another within this single queue run.
             foreach ($commands as $command) {
                 $currentCommand = $command;
-                $this->assertCommandAllowed($command);
+                $command = $this->assertCommandAllowed($command);
+                $currentCommand = $command;
 
                 // Start a new logbook section for this command.
                 $logBook->addSection($command);
@@ -260,23 +300,30 @@ class CliTaskQueue extends SyncTaskQueue
     }
 
     /**
-     * Ensures a command matches at least one configured allowed-command pattern.
+     * Returns authorized execution text using the same rules as the Console widget.
      *
      * Extracted from performTask() so the security check is separated from the
      * execution loop, can be reused and tested on its own, and so the loop body stays
-     * focused on running commands. Throws if the command is not whitelisted.
+     * focused on running commands. Rebuilding here prevents checking one string while
+     * executing another. Throws if the command is not whitelisted.
+     *
+     * WHY THE CONFIGURATION ERROR IS THROWN HERE: this is the first moment the invalid allow-list
+     * actually matters, so the failing task names the real cause instead of "not allowed".
      *
      * @param string $command
      * @throws QueueRuntimeError
-     * @return void
+     * @return string
      */
-    protected function assertCommandAllowed(string $command) : void
+    protected function assertCommandAllowed(string $command) : string
     {
-        $normalized = str_replace('\\', '/', $command);
-        foreach ($this->getAllowedCommands() as $allowedCommand) {
-            if (preg_match($allowedCommand, $normalized) === 1) {
-                return;
-            }
+        $allowList = $this->getCommandAllowList();
+        if ($this->allowListConfigError !== null) {
+            throw $this->allowListConfigError;
+        }
+        // No privilege check: queues never grant privileged permissions (see the class description).
+        $normalized = $allowList->normalizeCommand($command);
+        if ($normalized !== null) {
+            return $normalized;
         }
         throw new QueueRuntimeError($this, 'Command "' . $command . '" not allowed in CLI queue "' . $this->getAliasWithNamespace() . '"!');
     }
@@ -342,34 +389,133 @@ class CliTaskQueue extends SyncTaskQueue
     }
 
     /**
-     * Returns Array of regular expressions with allowed commands
+     * Returns the configured allowed_commands entries as written in the configuration.
+     *
+     * An invalid configuration is returned as well, so diagnostics show what was configured even though the
+     * queue rejects every command (see getAllowedCommandsError()).
      *
      * @return array
      */
     public function getAllowedCommands() :array
     {
-        return $this->allowedCommands;
+        return $this->allowedCommandEntries;
     }
 
     /**
-     * Set array of regular expressions to check if a command is allowed.
+     * Returns the configuration error of allowed_commands, or NULL if the list is valid.
      *
-     * Each command is treated as aregular expression, so take care of placing it
-     * between valid regex delimiters: e.g. type `/whoami/i` to allow the `whoami`
-     * command (the `/` would be the regex delimiter and `i` - the regex flag for
-     * case-insensitive matching).
+     * WHY: an invalid list must not break the queue broker (see setAllowedCommands()), but it must still be
+     * visible before the first task fails - e.g. in queue diagnostics or tests.
      *
+     * @return QueueRuntimeError|null
+     */
+    public function getAllowedCommandsError() : ?QueueRuntimeError
+    {
+        $this->getCommandAllowList();
+        return $this->allowListConfigError;
+    }
+
+    /**
+     * Compiles the allow-list on first use, so the result does not depend on the order of UXON properties.
+     *
+     * WHY AN INVALID LIST DOES NOT THROW HERE: the queue broker instantiates ALL queues, e.g. for the CleanUp
+     * action or for routing any task. Throwing for a broken allow-list would break unrelated actions. The queue
+     * instead denies every command and reports the configuration error when it is asked to run one of its own
+     * commands (see assertCommandAllowed()).
+     *
+     * @return CommandAllowList
+     */
+    private function getCommandAllowList() : CommandAllowList
+    {
+        if ($this->commandAllowList === null) {
+            try {
+                $allowList = new CommandAllowList($this->allowedCommandEntries, [], false, $this->securityLevel);
+                // Queues have no privileged users: an entry only privileged users could use is a configuration error.
+                $catchAlls = $allowList->getPrivilegedEntries();
+                if ($catchAlls !== []) {
+                    throw new CommandAllowListConfigError('Invalid allowed_commands entry "' . $catchAlls[0] . '": it allows ANY command, which CLI queues never accept. List the commands the queue needs instead.');
+                }
+                $this->commandAllowList = $allowList;
+                $this->allowListConfigError = null;
+                // Configuration risks (e.g. regular expressions accepting any arguments) do not block the queue, but are logged.
+                foreach ($this->commandAllowList->getWarnings() as $warning) {
+                    $message = 'CLI queue "' . $this->getAliasWithNamespace() . '": ' . $warning;
+                    if (! isset(self::$loggedWarnings[$message])) {
+                        self::$loggedWarnings[$message] = true;
+                        $this->getWorkbench()->getLogger()->warning($message);
+                    }
+                }
+            } catch (CommandAllowListConfigError $e) {
+                // Fail closed for this queue only; other queues and actions keep working.
+                $this->commandAllowList = new CommandAllowList([]);
+                $this->allowListConfigError = new QueueRuntimeError(
+                    $this,
+                    'Invalid allowed_commands in CLI queue "' . $this->getAliasWithNamespace() . '": ' . $e->getMessage(),
+                    null,
+                    $e
+                );
+            }
+        }
+        return $this->commandAllowList;
+    }
+
+    /**
+     * Commands this queue may run - each checked as a COMPLETE command. Same rules as the Console widget.
+     * 
+     * Entries can be literal commands (`git status`, `action my.App:Do [#ALIAS#]`), typed rules
+     * (`{"command": "...", "arguments": "token", "options": {"name": "text"}}`) or regular expressions,
+     * which are always applied as full matches. Commands that could start another command are always
+     * rejected. A regex that allows any command (e.g. `/.+/`) is a configuration error in queues: list the
+     * commands the queue needs instead. An empty list denies every command.
+     * 
+     * If the list is invalid (e.g. a broken regular expression), the queue rejects all its commands and
+     * every task reports the configuration error. Other queues keep working.
+     * 
      * @uxon-property allowed_commands
      * @uxon-type array
-     * @uxon-template [""]
-     *
+     * @uxon-template ["", {"command": "", "options": {"": "text"}, "flags": [""]}]
+     * 
      * @param UxonObject $uxon
      * @return CliTaskQueue
      */
     public function setAllowedCommands(UxonObject $uxon) : CliTaskQueue
     {
-        $this->allowedCommands = $uxon->toArray();
+        $this->allowedCommandEntries = $uxon->toArray();
+        $this->resetCommandAllowList();
         return $this;
+    }
+
+    /**
+     * How much this queue may allow: `standard` (default) or `strict`.
+     * 
+     * - `standard` - literal commands, commands with declared options and regular expressions (except
+     * catch-alls).
+     * - `strict` - literal commands and commands with declared options only. Regular expressions are
+     * configuration errors.
+     * 
+     * @uxon-property security_level
+     * @uxon-type [standard,strict]
+     * @uxon-default standard
+     * 
+     * @param string $value
+     * @return CliTaskQueue
+     */
+    public function setSecurityLevel(string $value) : CliTaskQueue
+    {
+        $this->securityLevel = mb_strtolower($value);
+        $this->resetCommandAllowList();
+        return $this;
+    }
+
+    /**
+     * Forces the allow-list to be compiled again with the current settings on next use.
+     *
+     * @return void
+     */
+    private function resetCommandAllowList() : void
+    {
+        $this->commandAllowList = null;
+        $this->allowListConfigError = null;
     }
 
     /**

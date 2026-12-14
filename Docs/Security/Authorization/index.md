@@ -26,6 +26,7 @@ This principle helps decrease the number of policies. After all, we would have t
 - [Action authorization point](Authorization_points/Action_AP.md) to restrict access to certain actions
 - [Data authorization point](Authorization_points/Data_AP.md) to restrict access to CRUD operations on metamodel objects
 - [Context authorization point](Authorization_points/Conext_AP.md) to control access to contexts
+- [Privileged console commands](Authorization_points/Console_command_AP.md) to control who may use catch-all permissions and command chains in consoles and CLI queues
 
 ## Policies
 

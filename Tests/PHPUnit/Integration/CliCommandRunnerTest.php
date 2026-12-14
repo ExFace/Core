@@ -1,6 +1,7 @@
 <?php
 namespace exface\Core\Tests\PHPUnit\Integration;
 
+use exface\Core\CommonLogic\Security\CommandAllowList;
 use exface\Core\Exceptions\CliRuntimeException;
 use exface\Core\Facades\ConsoleFacade\CliCommandRunner;
 use PHPUnit\Framework\TestCase;
@@ -10,6 +11,27 @@ use PHPUnit\Framework\TestCase;
  */
 class CliCommandRunnerTest extends TestCase
 {
+    /**
+     * Verifies real shell interpretation because regex matching alone cannot prove operator isolation.
+     */
+    public function testRebuiltAllowListTextDoesNotExecuteQuotedOperators() : void
+    {
+        $isWindows = PHP_OS_FAMILY === 'Windows';
+        $command = $isWindows ? 'cmd /d /c echo' : 'sh -c \'echo "$@"\' --';
+        $value = 'left && echo SECOND_COMMAND | echo PIPE_COMMAND';
+        $allowList = new CommandAllowList([[
+            'command' => $command,
+            'options' => ['text' => 'text']
+        ]]);
+        $rebuilt = $allowList->normalizeCommand($command . ' --text="' . $value . '"');
+        $this->assertNotNull($rebuilt);
+        $output = implode('', iterator_to_array(CliCommandRunner::runCliCommand($rebuilt, [], 10, null, false)));
+
+        // Full output equality detects either extra echo executing, even though both are harmless.
+        $expected = $isWindows ? '--text="' . $value . '"' : '--text=' . $value;
+        $this->assertSame($expected, trim($output));
+    }
+
     /**
      * Stderr must be visible without an ExFace LogID.
      *
