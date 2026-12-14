@@ -280,15 +280,87 @@ abstract class AbstractSqlDatabaseInstaller extends AbstractAppInstaller impleme
      */
     protected function installMigrations(string $source_absolute_path, string $indent = '') : \Iterator
     {
-        yield $indent . 'SQL migrations:';
-        
-        $indent2 = PHP_EOL . $indent . $this->getOutputIndentation();
         $connection = $this->getDataConnection();
         $migrationsInApp = $this->getMigrationsFromApp($source_absolute_path);
         $migrationsInDB = $this->getMigrationsFromDb($connection);
+
+        yield from $this->runMigrations(
+            $this->getUpMigrations($migrationsInDB, $migrationsInApp),
+            $this->getDownMigrations($migrationsInDB, $migrationsInApp),
+            $indent
+        );
+    }
+
+    /**
+     * Executes explicitly selected migrations, including already applied UP migrations.
+     * DOWN uses the scripts saved in the migration log. All names are resolved before execution.
+     *
+     * @param string[] $upFiles Migration file names in execution order.
+     * @param string[] $downFiles Migration file names in execution order (executed before UP).
+     * @return \Iterator
+     */
+    public function installFiles(array $upFiles, array $downFiles) : \Iterator
+    {
+        if ($this->isDisabled()) {
+            yield $this->getOutputIndentation() . 'Migrations disabled' . PHP_EOL;
+            return;
+        }
+
+        $migrationsInApp = $this->getMigrationsFromApp($this->getApp()->getDirectoryAbsolutePath());
+        $migrationsInDB = $this->getMigrationsFromDb($this->getDataConnection());
+        $upMigrations = $this->findMigrationsByFileNames($upFiles, $migrationsInApp);
+        $downMigrations = $this->findMigrationsByFileNames($downFiles, $migrationsInDB);
+
+        foreach ($upMigrations as $migration) {
+            foreach ($migrationsInDB as $installed) {
+                if ($migration->equals($installed)) {
+                    $migration->setId($installed->getId());
+                    break;
+                }
+            }
+        }
+
+        yield from $this->runMigrations($upMigrations, $downMigrations, $this->getOutputIndentation());
+    }
+
+    /**
+     * @param string[] $files
+     * @param SqlMigration[] $migrations
+     * @return SqlMigration[]
+     */
+    protected function findMigrationsByFileNames(array $files, array $migrations) : array
+    {
+        $selected = [];
+        foreach (array_unique($files) as $file) {
+            $matches = [];
+            foreach ($migrations as $migration) {
+                if (FilePathDataType::findFileName($migration->getMigrationName(), true) === $file) {
+                    $matches[] = $migration;
+                }
+            }
+            if (count($matches) !== 1) {
+                throw new InstallerRuntimeError($this, 'Expected exactly one SQL migration for file "' . $file . '", found ' . count($matches) . '.');
+            }
+            $selected[] = $matches[0];
+        }
+        return $selected;
+    }
+
+    /**
+     * @param SqlMigration[] $upMigrations
+     * @param SqlMigration[] $downMigrations
+     * @param string $indent
+     * @return \Iterator
+     */
+    protected function runMigrations(array $upMigrations, array $downMigrations, string $indent = '') : \Iterator
+    {
+        yield $indent . 'SQL migrations:';
+
+        $indent2 = PHP_EOL . $indent . $this->getOutputIndentation();
+        $connection = $this->getDataConnection();
         $cnt = 0;
 
-        foreach ($this->getDownMigrations($migrationsInDB, $migrationsInApp) as $migration) {
+        foreach ($downMigrations as $migration) {
             $noscript = '';
             if (! $migration->hasDownScript()) {
                 $noscript = ' not required - migration has no down-script';
@@ -303,7 +375,7 @@ abstract class AbstractSqlDatabaseInstaller extends AbstractAppInstaller impleme
                 throw new InstallerRuntimeError($this, 'SQL migration ' . $migration->getMigrationName() . ' failed! ' . $e->getMessage() . ' - see SQL migration logs for troubleshooting.', null, $e);
             }
         }
-        foreach ($this->getUpMigrations($migrationsInDB, $migrationsInApp) as $migration) {
+        foreach ($upMigrations as $migration) {
             try {
                 $this->migrateUp($migration, $connection);
                 $cnt++;
