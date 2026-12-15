@@ -175,6 +175,16 @@ class PostgreSqlConnector extends AbstractSqlConnector
     {
         $message = 'PostgreSQL query failed. ' . $message;
         $e = new PostgreSqlError($this, $message, '6T2T2UI', null, $res);
+        return $this->wrapQueryError($query, $e);
+    }
+
+    /**
+     * Wrap PostgreSQL diagnostics in the appropriate query error.
+     */
+    protected function wrapQueryError(DataQueryInterface $query, PostgreSqlError $postgresError) : DataQueryExceptionInterface
+    {
+        $e = $postgresError;
+        $message = $e->getMessage();
         $obj = $e->getAffectedObject();
         $attrVals = $e->getAffectedAttributeValues();
         $sqlState = intval($e->getSqlState());
@@ -197,6 +207,11 @@ class PostgreSqlConnector extends AbstractSqlConnector
             default:
                 $e = new DataQueryFailedError($query, $message, null, $e);
                 break;
+        }
+
+        if ($postgresError->hasTriggerMessage()) {
+            $e->setAlias($postgresError->getAlias());
+            $e->setUseExceptionMessageAsTitle(false);
         }
 
         return $e;
