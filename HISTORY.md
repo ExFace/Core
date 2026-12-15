@@ -38,6 +38,7 @@ Improvements
 - Dialogs with a `DataSpreadSheet` with unsaved changes are now refreshed by action effects (e.g. after adding
   a related object), if the spreadsheet loads its data via `ReadData` joining `[#~task:prefill#]`. The
   unsaved changes are merged back, so they do not block the refresh anymore.
+- Improved column and filter naming in UI5 data configurators to avoid visually duplicate entries.
 
 Important fixes
 
@@ -56,6 +57,16 @@ Important fixes
     selection anymore.
   - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
     Only task placeholders like `[#~task:prefill#]` are supported there.
+
+Breaking changes for developers
+
+- `DataConfigurator::getFilterableAttributes()` and `DataConfigurator::getSortableAttributes()`
+  now return `attribute_alias => caption` instead of `caption => attribute_alias`. Captions are
+  not unique, so keying by caption silently dropped attributes. Custom facades iterating over
+  these arrays must swap key and value: `foreach (... as $alias => $caption)`.
+- `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
+  implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
+
 
 ## 1.43 - in development
 
