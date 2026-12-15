@@ -1,5 +1,3 @@
-# Workflows and node graphs
-
 This file describes a new unified approach to managing Workflows and node graphs in general in the metamodel.
 
 There are already many workflows implicitly defined in our models: `StateMachineBehavior`s, complex `ActionChain`s, data flows, and probably many more. They all work differently and have different configuration, but for many of them we use flow charts to make them better understandable for designers.  The idea is to add a standardized feature-rich node editor to allow working with all of the consistently.
@@ -137,7 +135,7 @@ Important definitions:
 
 The very first step is to integrate the PoC into the core and allow drawing node diagrams and Workflows in particular.
 
-Imolement:
+Implement:
 
 - NodeEditor
 - Main interfaces
@@ -150,40 +148,44 @@ Imolement:
     - GenericPort
 - Generic workflow SQL tables and metamodel.
 
-### P1. GenericWorkflow + `CallWorkflow` action.
+P0 is complete when a designer can:
 
-Now that we can draw After the first phase we need to be able to use the NodeEditor to sketch future Workflows and other types of node graphs - in particular, autonomous AI flows with human-in-the-loop. We need a good editor, nice visualization and easy to add node tapes, saving all of that in the generic workflow storage.
+1. Create nodes, ports, edges and visual groups.
+2. Edit, move, clone, delete, undo and redo without intermediate database writes.
+3. Save and reload an equivalent graph.
+4. Preserve timestamps of untouched records.
+5. Receive explicit validation, permission and concurrency errors.
+6. View the graph read-only without mutation.
+7. Export/install an app-owned graph successfully.
 
-On the other hand, we also need to demonstrate integration of existing Workflows into the new model.
+### P1. Runnable generic workflows + `CallWorkflow` action.
+
+Now that we can draw diagrams, we need to start running them. However, since we will not know exactly, what nodes real workflows will need, the most important objective of P1 is to establish a framework, that allows to add nodes and edges easily.
+
+In P1 we focus on workflows saved in the generic workflow storage and triggered by `CallWorkflow` actions and by background processes (which is very similar as the scheduler triggers actions in the most cases).
 
 Objectives:
 
-- Create and save a generic workflow visually to demonstrate the idea
-- Focus on nice UI and ability to quickly create and save graphs for different use cases - no workflow functionality yet, just UIaand persistence.
+- Create and save real workflows, that can be triggerd by a button or the scheduler
+- Focus on extensible node and edges types
+- Generic workflow nodes from P0 shall be used together with runnable ones. Many workflows after P1 will not be runnable end-to-end, they will contain generic nodes as placeholders. These generic nodes will also serve as objectives for the development of "real" nodes.
 
 Implement
 
 - NodeEditor
-- Main interfaces
-- GenericWorkflow and StateMachineGraph prototypes, their nodes and edges.
-- Nodes, edges. Just dummies, no inner logic. Editors just edit generic workflow tables: titles, descriptions, icons, prototype selection, UXON editor.
-    - GenericNode
+- RunnableWorkflowInterface
+- Nodes, edges.
+    - StartWithActionNode
+    - StartWithSchedulerNode - very similar to StartWithActionNode, but triggered by the scheduler instead of a button.
     - CallActionNode
-    - CallAiAgentNode
-    - CallAiAgentWorkerNode
     - ForEachDataRowNode
     - SwitchNode
-    - DataMapperNode
-    - StartWithActionNode
-    - StartWithBehaviorNode
-    - StartWithSchedulerNode
-    - EndWithResultNode
-    - EndWithMesageNode
-    - EndWithErrorNode
+    - DataMapperNode - just applies a mapper to the input data and passes the resulting sheet further
+    - EndWithResultNode - produces an ResultInterface
+    - EndWithMesageNode - produces a message to be displayed to the user or logged
+    - EndWithErrorNode - throws an exception
 - Work packages
-    - Task Work Package (for GenericWorkflow)
-    - EventWorkPackage (for StateMachineBehavior)
-- Generic workflow SQL tables and metamodel.
+    - TaskWorkPackage, TaskResultWorkPackage
 
 ### P2. Runnable workflow for DevMan AI flows (codiware agent)
 
@@ -204,18 +206,7 @@ We will still use the Scheduler to start the workflow. Since schedules trigger a
     - TaskPackage
     - TaskResultPackage
     - AiPackage
-### P2. Runnable workflow
 
-Make generic Workflows runnable. Implement `CallWorkflow`, which will also allow to start workflows via scheduler.
-
-Objectives:
-
-- use Workflows like action chains
-- use Workflows for Autonomous agents
-
-Imolementat:
-
-- RunnableWorkflowInterface and support for it in GenericWorkflow nodes
 
 ### P3. StateMachineGraph
 
@@ -253,7 +244,7 @@ Global layout:
 
 ### WorkflowDesigner PoC
 
-There is a PoC for the NodeEditor called "WorkflowDesigner". The PoC worked well. Use it as base. However, it was only there to prototype the look&feel. It did not have the correct JSON schema or storage models.
+There is a PoC for the NodeEditor called "WorkflowDesigner" in `c:\EDF\wamp\www\WorkflowDemo\`. The PoC worked well. Use it as base. However, it was only there to prototype the look&feel. It did not have the correct JSON schema or storage models.
 
 ### Toolbar
 
@@ -377,6 +368,37 @@ Since we will not explicitly perform the actions in the server, their policies w
 The editor keeps all changes in memory until the save button is pressed. When this happens, the entire workflow is sent to the API at once. The middleware needs to translate this into various data sheet create/update operations.
 
 It is important, to know which nodes/edges actually were changed in the NodeEditor. This information should be included in the global JSON model behind the designer, so the API can know, what really changed and take care of changes only, leaving unchanged model components untouched (to avoid changing their create/modified_on timestamps). Similarly, the model must let the API know, which items were created or deleted.
+
+## NodeEditorApiFacade
+
+This is the server side API for the NodeEditor - shared between facades.
+
+The payload JSON shall use attribute aliases as keys where possible. Non-attributes shall start with an underscore because attribute aliases cannot.
+
+```
+{
+	UID:, 
+	PROTOTYPE_PATH: exface/core/Workflos/GenericWorkflow.php, 
+	ALIAS: MyWorkflow, 
+	APP: 0x...,
+	VERSION:, 
+	_NODES: [], 
+	_EDGES: []
+}
+```
+
+Routes:
+
+- api/nodegraph/
+    - workflow/
+        - load
+        - save
+        - expand - load a subgraph for a lazy group node (e.g. one with another graph type)
+    - library/
+        - load
+        - save
+
+
 
 ## Running workflows
 
@@ -726,7 +748,7 @@ One of the first use cases for generic Workflows will be Autonomous AI flows. Te
     - node_id (the in-workflow id, not the UID)
     - prototype_path
     - config_uxon
-    - diagram_uxon - JSON with position, size, color, icon, etc. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
+    - diagram_uxon - JSON with diagram coordinates. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
 - exf_workflow_edge
     - from_node_oid
     - from_port_alias
@@ -734,6 +756,7 @@ One of the first use cases for generic Workflows will be Autonomous AI flows. Te
     - to_port_alias
     - prototype_path
     - config_uxon
+    - diagram_uxon - coordinates of corners, etc.
 - exf_workflow_sim_scenario
     - name, description
     - input_uxon
@@ -744,6 +767,11 @@ Alias selector with optional name space and version.
 
 Static factory with support for version-less selectors - very similar to AiFactory agent instantiation.
 
+### Installer
+
+Use the Metamodel Installer to export . Folders:
+
+TODO
 
 ## Simulation
 
@@ -765,4 +793,4 @@ Simulation will need to make sure, that no changes are made anywhere. It is not 
 
 ### Simulated WPs
 
-Some nodes may need result WPs/data provided explicitly in the scenario definition. In this case, the nodes can be referenced by their ID.  
+Some nodes may need result WPs/data provided explicitly in the scenario definition. In this case, the nodes can be referenced by their ID. 
