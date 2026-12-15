@@ -174,4 +174,59 @@ class ReadDataTaskJoinTest extends TestCase
         self::assertTrue($result->hasUserInput());
         self::assertSame(1, $this->reads);
     }
+
+    /**
+     * Without row_key_attribute_aliases, a spreadsheet identifies its rows by the keys of the user input join -
+     * not by the UID, that template rows do not have yet.
+     */
+    public function testSpreadSheetRowKeysFromUserInputJoin() : void
+    {
+        $alias = $this->object->getAliasWithNamespace();
+        $spreadsheet = WidgetFactory::createFromUxon(UiPageFactory::createEmpty($this->workbench), new UxonObject([
+            'widget_type' => 'DataSpreadSheet',
+            'object_alias' => $alias,
+            'lazy_loading_action' => [
+                'alias' => 'exface.Core.ReadData',
+                'joins' => [[
+                    'join' => 'left',
+                    'join_data_sheet' => '[#~task:prefill#]',
+                    'join_on_columns' => [
+                        ['left' => 'LOCATION', 'right' => 'LOCATION'],
+                        ['left' => 'TYPE', 'right' => 'TYPE']
+                    ]
+                ]]
+            ],
+            'columns' => [
+                ['attribute_alias' => 'LOCATION', 'hidden' => true],
+                ['attribute_alias' => 'TYPE', 'hidden' => true],
+                ['attribute_alias' => 'DESCRIPTION']
+            ]
+        ]));
+        $keys = array_map(fn($col) => $col->getDataColumnName(), $spreadsheet->getRowKeyColumns());
+        self::assertSame(['LOCATION', 'TYPE'], $keys);
+    }
+
+    /**
+     * Unsaved changes survive a refresh only if the lazy loading action joins the prefill - even without 
+     * explicit join keys.
+     */
+    public function testSpreadSheetKeepsUserInputOnRefreshOnlyWithPrefillJoin() : void
+    {
+        $alias = $this->object->getAliasWithNamespace();
+        $createSpreadSheet = function(array $joins) use ($alias) {
+            return WidgetFactory::createFromUxon(UiPageFactory::createEmpty($this->workbench), new UxonObject([
+                'widget_type' => 'DataSpreadSheet',
+                'object_alias' => $alias,
+                'lazy_loading_action' => [
+                    'alias' => 'exface.Core.ReadData',
+                    'joins' => $joins
+                ],
+                'columns' => [
+                    ['attribute_alias' => 'DESCRIPTION']
+                ]
+            ]));
+        };
+        self::assertTrue($createSpreadSheet([['join' => 'left', 'join_data_sheet' => '[#~task:prefill#]']])->isUserInputKeptOnRefresh());
+        self::assertFalse($createSpreadSheet([['join' => 'left', 'join_data_sheet' => '[#~task:input#]']])->isUserInputKeptOnRefresh());
+    }
 }

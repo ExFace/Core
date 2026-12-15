@@ -241,6 +241,129 @@ Existing events keep their UID and concurrency values; unmatched templates have 
 An empty main read still produces eligible templates; empty sources do not manufacture templates.
 Joins do not save anything. Validate changed-row saving and dialog subsheets in the owning app.
 
+## Joining unsaved user input
+
+An editable `DataSpreadSheet` can keep unsaved edits while it is refreshed from the server - e.g.
+after the user added a new location in the same dialog and the spreadsheet needs new rows for it.
+Nothing is saved during the refresh.
+
+How it works:
+
+1. Whenever the spreadsheet has unsaved changes, it sends its current rows with every refresh as
+   `prefill` data marked as user input (`"user_input": true`). This works in UI5 (standard online
+   server adapter) and jEasyUI.
+2. A `ReadData` join with `join_data_sheet: "[#~task:prefill#]"` merges these rows into the data read
+   from the server. Without unsaved changes the placeholder is empty and the join is skipped.
+3. The response is marked as user input too. The spreadsheet finds its changed rows in the merged data
+   again via `row_key_attribute_aliases` - or, if not set, the `left` keys of the `join_on_columns` of that
+   join (UID column as last fallback). The changed cells stay marked, so closing
+   the dialog still warns and a save button with `input_rows: "changed"` still saves exactly the changed rows.
+
+Actions without such a join simply ignore the prefill data - the refresh drops the edits as before.
+
+Task placeholders (`[#~task:prefill#]`, `[#~task:data#]`, `[#~task:input#]` or the name of any other task parameter) are
+rendered when the action runs. Any other `[#...#]` placeholder in `joins`, including a typo like `[#~taks:prefill#]`,
+makes the `ReadData` throw an error.
+
+The design of this feature, open questions and the technical background are described in the
+[roadmap](../Roadmap/Task_data_joins/index.md).
+
+```json
+{
+  "widget_type": "DataSpreadSheet",
+  "object_alias": "app.Planning.EVENT",
+  "editable": true,
+  "editable_changes_reset_on_refresh": false,
+  "allow_to_add_rows": false,
+  "allow_to_delete_rows": false,
+  "paginate": false,
+  "columns": [
+    {"attribute_alias": "ID", "hidden": true},
+    {"attribute_alias": "REPORT", "hidden": true},
+    {"attribute_alias": "TASK", "hidden": true},
+    {"attribute_alias": "TASK__LABEL"},
+    {"attribute_alias": "NAME", "editable": true}
+  ],
+  "lazy_loading_action": {
+    "alias": "exface.Core.ReadData",
+    "joins": [
+      {
+        "join": "left",
+        "join_data_sheet": "[#~task:prefill#]",
+        "join_on_columns": [
+          {"left": "REPORT", "right": "REPORT"},
+          {"left": "TASK", "right": "TASK"}
+        ],
+        "join_data_sheet_mapper": {
+          "from_object_alias": "app.Planning.EVENT",
+          "to_object_alias": "app.Planning.EVENT",
+          "inherit_columns": false,
+          "column_to_column_mappings": [{"from": "NAME", "to": "NAME"}]
+        }
+      }
+    ]
+  }
+}
+```
+
+Put the user input join **last**: all keys must exist before it runs. A constant needed as a key (e.g.
+`'PLAN'`) must be produced by a mapper of an earlier join - the `output_mapper` of the action runs too late.
+
+### Merge rules
+
+- User input is never read again: `refresh_data_after_mapping` and reading missing rows are skipped
+  for it automatically.
+- On a match, the mapped user values win over the server values - even if the user cleared a cell.
+  The `join_on_columns` keys are never overwritten.
+- The mapper only needs the columns to take over from the user. The keys are added automatically
+  for mappers with the same from- and to-object. They must be part of the spreadsheet columns, even if
+  hidden: use raw relation keys like `TASK`, not labels like `TASK__LABEL`.
+- Without a mapper, every column the UI sent overwrites the server values (except the keys).
+
+### Rows without a match
+
+| Join | Server rows without user row | User rows without server row |
+|---|---|---|
+| `left` (recommended) | kept - e.g. new rows for a new location | dropped: the server is the source of truth |
+| `right` | dropped | kept - e.g. rows added by the user |
+| `inner` | dropped | dropped |
+
+Do not use the `left` join for spreadsheets, that allow users to add rows: their new rows would be lost.
+
+### Choosing `inherit_columns`
+
+The mapper's from- and to-object are the same, so it would inherit all columns by default. Every
+inherited column would then overwrite the server value of a matched row.
+
+| `inherit_columns` | Risk |
+|---|---|
+| `all` (default) | Outdated labels, formulas, read-only and calculated columns, the UID and the timestamp come from the UI. Only new rows reflect the server state. |
+| `own_attributes` | Same as `all`, minus related columns like labels. |
+| `own_system_attributes` / `all_system_attributes` | UID and timestamp come from the UI. If another user created the row in the meantime, the UI sends no UID and saving creates a duplicate. |
+| `false` (recommended) | UID and timestamp come from the server - see the limitations below. |
+
+### Refresh triggers
+
+- Set `editable_changes_reset_on_refresh` to `false` on the spreadsheet. Otherwise UI5 asks the user
+  to discard the edits before refreshing.
+- The spreadsheet identifies its changed rows by the `left` keys of `join_on_columns` automatically, if all
+  of them are columns of the spreadsheet (hidden is fine). Set `row_key_attribute_aliases` only if other
+  columns are needed. Otherwise the UID column is used - this does not work for template rows without a UID:
+  refreshing such a changed row shows an error and its cells are no longer marked as changed.
+- If a changed row is no longer part of the refreshed data (e.g. its location was removed), the user
+  gets a hint, that its unsaved changes were discarded.
+- A button changing related data (e.g. adding a location) must list the spreadsheet in its
+  `refresh_widgets`. Otherwise UI5 does not refresh an editable widget with unsaved changes after the action.
+- A dialog containing such a spreadsheet is refreshed by action effects even if the spreadsheet has unsaved
+  changes: they are not lost, so they do not block the refresh like other unsaved changes in the dialog.
+
+### Limitations
+
+- The merged rows carry the latest server timestamps. If another user changed a row in the meantime,
+  saving does not report a conflict.
+- The `user_input` flag comes from the browser. It only affects the data returned to the same user
+  and must never be used for permission checks.
+
 ## Filter-to-column broadcasting and positional mapping
 
 | Values / existing destination | Behavior |

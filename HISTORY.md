@@ -15,6 +15,11 @@ Big points
   This allows, for example, to show a row for every planned event even if it does not exist yet. The same
   improvements are available in the `joins` of every data mapper. See
   [ReadData joins](Docs/Creating_UIs/ReadData_joins.md).
+- Editable spreadsheets can keep unsaved changes while being refreshed: they send their rows as
+  user input and `ReadData` can merge them via `join_data_sheet: "[#~task:prefill#]"`. Changed cells
+  stay marked, so `input_rows: "changed"` keeps working. The spreadsheet finds its changed rows by the keys
+  of that join or by the new `row_key_attribute_aliases` of the `DataSpreadSheet`. See
+  [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
 
 Changes to existing behavior
 
@@ -33,9 +38,16 @@ Changes to existing behavior
   these rows could not be matched. Rows with UIDs are still matched by UID.
 - Dialogs and other containers no longer show "not refreshed to keep unsaved changes" after an action, that
   handled the changes itself (e.g. `SaveData`): the changes are stored by then.
+- Dialogs with a `DataSpreadSheet` with unsaved changes are now refreshed by action effects (e.g. after adding
+  a related object), if the spreadsheet loads its data via `ReadData` joining `[#~task:prefill#]`. The
+  unsaved changes are merged back, so they do not block the refresh anymore.
 - UI5: a dialog being closed no longer shows "not refreshed to keep unsaved changes" for the effects of the
   action, that opened it. Before, this toast appeared together with the success message of the action
   performed in that dialog (e.g. "1 item created").
+- Buttons of a `DataSpreadSheet` with `input_rows: "selected"` now pass only the selected rows to the
+  action. Before, the automatic modes for actions modifying data took precedence and passed all rows.
+  Selected rows are now matched by their spreadsheet row index, so skipped empty rows do not shift the
+  selection anymore.
 - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
   Only task placeholders like `[#~task:prefill#]` are supported there.
 
