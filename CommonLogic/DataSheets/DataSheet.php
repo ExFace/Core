@@ -19,6 +19,7 @@ use exface\Core\Interfaces\Debug\DataLogBookInterface;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Exceptions\DataSheets\DataSheetMergeError;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Factories\QueryBuilderFactory;
 use exface\Core\QueryBuilders\AbstractSqlBuilder;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
@@ -3561,7 +3562,16 @@ class DataSheet implements DataSheetInterface
         // to dublicate them!
         
         // Merge columns
+        // Rows are matched by UID. If both sheets have the same UIDs in the same order (e.g. because one
+        // of them was calculated from the other one), the rows are matched by their position instead. This
+        // also allows to merge rows, that do not have a UID yet - e.g. new rows about to be created. If that
+        // is not possible and several rows have no UID, the rows may be duplicated: this is logged as a warning.
         $joinKey = $this->getMetaObject()->getUidAttributeAlias();
+        if ($this->hasSameUidsInSameOrder($other_sheet)) {
+            $joinKey = null;
+        } else {
+            $this->logMergeUidsAmbiguous($other_sheet);
+        }
         if ($overwriteValues) {
             $this->joinLeft($other_sheet, $joinKey, $joinKey);
         } else {
@@ -3578,6 +3588,52 @@ class DataSheet implements DataSheetInterface
         }
 
         return $this;
+    }
+
+    /**
+     * Returns TRUE if both sheets have UID columns with exactly the same values in the same row order
+     * 
+     * Empty UIDs are compared too, so rows without UIDs are only matched with rows at the same position.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return bool
+     */
+    protected function hasSameUidsInSameOrder(DataSheetInterface $otherSheet) : bool
+    {
+        $thisUidCol = $this->getUidColumn();
+        $otherUidCol = $otherSheet->getUidColumn();
+        if (! $thisUidCol || ! $otherUidCol || $this->countRows() !== $otherSheet->countRows()) {
+            return false;
+        }
+        $otherUids = array_values($otherUidCol->getValues(false));
+        foreach (array_values($thisUidCol->getValues(false)) as $i => $uid) {
+            if ((string) $uid !== (string) $otherUids[$i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Logs a warning if rows without UIDs cannot be matched unambiguously while merging
+     * 
+     * Joining over empty UIDs matches every empty row of one sheet with every empty row of the
+     * other sheet and multiplies the rows. These new rows may then be created multiple times when saving.
+     * The merge is still performed to keep existing logic working - the log entry helps to find the cause.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return void
+     */
+    protected function logMergeUidsAmbiguous(DataSheetInterface $otherSheet) : void
+    {
+        $thisEmptyCnt = count($this->getUidColumn()?->findRowsByValue('') ?? []);
+        $otherEmptyCnt = count($otherSheet->getUidColumn()?->findRowsByValue('') ?? []);
+        if ($thisEmptyCnt > 0 && $otherEmptyCnt > 0 && ($thisEmptyCnt > 1 || $otherEmptyCnt > 1)) {
+            $this->getWorkbench()->getLogger()->logException(
+                new DataSheetMergeError($this, 'Merging data sheets with ' . $thisEmptyCnt . ' and ' . $otherEmptyCnt . ' rows without UID values: these rows cannot be matched unambiguously and may be duplicated!'),
+                LoggerInterface::WARNING
+            );
+        }
     }
 
     public function getMetaObjectRelationPath(MetaObjectInterface $related_object)

@@ -249,7 +249,8 @@ class CalculatingBehavior extends AbstractBehavior implements DataModifyingBehav
 
             // Make sure this behavior does not react to reads eventually performed while extracting data
             $this->inProgress = true;
-            $filteredSheet = $inputSheet->extract($this->getOnlyIfDataMatchesConditions(), true);
+            $filteredRowIdxs = $inputSheet->findRows($this->getOnlyIfDataMatchesConditions(), true);
+            $filteredSheet = $inputSheet->extractRows($filteredRowIdxs);
             $this->inProgress = false;
 
             if ($filteredSheet->isEmpty()) {
@@ -258,6 +259,7 @@ class CalculatingBehavior extends AbstractBehavior implements DataModifyingBehav
                 return;
             }
         } else {
+            $filteredRowIdxs = $inputSheet->getRowIndexes();
             $filteredSheet = $inputSheet->copy();
         }
 
@@ -273,19 +275,69 @@ class CalculatingBehavior extends AbstractBehavior implements DataModifyingBehav
         $logbook->addLine('Applying calculations to ' . $filteredSheet->countRows() . ' data rows');
         $calculatedSheet = $mapper->map($filteredSheet, true, $logbook);
         $logbook->addDataSheet('Calculation data', $calculatedSheet);
+        // The calculated rows are in the same order as the rows they were calculated from (the calculation mapper
+        // works row by row), so they can be matched with these rows by position. Give them the system columns
+        // (UIDs, etc.) of these rows. This makes them mergeable by UID or - if some rows do not have UIDs yet - 
+        // by position.
+        $calculatedSheet->merge($filteredSheet->extractSystemColumns(), false, true);
         if ($this->willNeedToUpdateData($event)) {
             $logbook->addLine('Performing an update using the calculation data');
-            $calculatedSheet->merge($filteredSheet->extractSystemColumns(), false, true);
             $calculatedSheet->dataUpdate(false, ($event instanceof DataTransactionEventInterface) ? $event->getTransaction() : null);
         } else {
             $logbook->addLine('No update in data source required - all calculation can be directly applied to event data');
         }
 
-        $logbook->addLine('Merging calculation data into event data overwriting previous values');
-        $inputSheet->merge($calculatedSheet, true);
+        // If only some rows of the event data were calculated AND some rows have no UIDs (e.g. new rows about to 
+        // be created), `DataSheet::merge()` cannot tell, which row received which values: the calculated rows are
+        // written back to the rows they were calculated from instead. In all other cases merge() matches the rows 
+        // either by UID or by position (if all rows were calculated).
+        $inputUidCol = $inputSheet->getUidColumn();
+        $hasRowsWithoutUid = $inputUidCol === null || ! empty($inputUidCol->findRowsByValue(''));
+        if ($hasRowsWithoutUid && count($filteredRowIdxs) < $inputSheet->countRows() && $calculatedSheet->countRows() === count($filteredRowIdxs)) {
+            $logbook->addLine('Writing calculation data into event data by row position (some rows have no UID) overwriting previous values');
+            $this->mergeByRowIndexes($inputSheet, $calculatedSheet, $filteredRowIdxs);
+        } else {
+            $logbook->addLine('Merging calculation data into event data overwriting previous values');
+            $inputSheet->merge($calculatedSheet, true);
+        }
         $this->inProgress = false;
 
         $this->getWorkbench()->eventManager()->dispatch(new OnBehaviorAppliedEvent($this, $event, $logbook));
+    }
+
+    /**
+     * Writes the values of the calculated sheet into the given rows of the input sheet
+     * 
+     * Only used if just some rows of the input sheet were calculated and some rows have no UIDs: `DataSheet::merge()` 
+     * cannot match these rows. The n-th row of the calculated sheet is written to the input row with the n-th 
+     * index in `$rowIdxs`. This relies on the calculated rows having the same order as the rows they were
+     * calculated from - the calculation mapper only maps column by column, so it does not reorder rows.
+     * The UID column is not touched.
+     * 
+     * @param DataSheetInterface $inputSheet
+     * @param DataSheetInterface $calculatedSheet
+     * @param int[] $rowIdxs
+     * @return void
+     */
+    protected function mergeByRowIndexes(DataSheetInterface $inputSheet, DataSheetInterface $calculatedSheet, array $rowIdxs) : void
+    {
+        $rowIdxs = array_values($rowIdxs);
+        $calcRows = array_values($calculatedSheet->getRows());
+        $calcUidCol = $calculatedSheet->getUidColumn();
+        foreach ($calculatedSheet->getColumns() as $calcCol) {
+            if ($calcCol === $calcUidCol) {
+                continue;
+            }
+            $colName = $calcCol->getName();
+            if (! $inputSheet->getColumns()->get($colName)) {
+                $inputSheet->getColumns()->add($calcCol, null, false);
+            }
+            foreach ($rowIdxs as $i => $rowIdx) {
+                $inputSheet->setCellValue($colName, $rowIdx, $calcRows[$i][$colName] ?? null);
+            }
+            // Same as DataSheet::merge() - the calculated values are up-to-date
+            $inputSheet->getColumns()->get($colName)->setFresh(true);
+        }
     }
 
     /**

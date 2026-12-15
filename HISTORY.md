@@ -22,6 +22,15 @@ Changes to existing behavior
   `CustomDataSourceQuery`.
 - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
   for empty sheets with user input and skip `refresh_data_after_mapping` for them.
+- `DataSheet::merge()` matches rows by position if both sheets have the same UIDs in the same order - this
+  also works for new rows without UIDs. If several rows without UIDs cannot be matched unambiguously, they are 
+  still joined by UID as before, but a warning is logged because these rows may be duplicated. This affects all 
+  callers of `merge()`: prefilling widgets (`iPrefillWidgetTrait`), `CreateData`
+  (with `ignore_related_objects_in_input_data`), `CallActionBehavior` and `CalculatingBehavior`.
+- `CalculatingBehavior` now uses `DataSheet::merge()` to write calculated values back into the event data. 
+  Only if some rows without UIDs were not calculated (`only_if_data_matches_conditions`), the calculated rows are 
+  written back by their position. This way, new rows without UIDs now receive calculated values too. Before,
+  these rows could not be matched. Rows with UIDs are still matched by UID.
 - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
   Only task placeholders like `[#~task:prefill#]` are supported there.
 
