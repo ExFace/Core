@@ -46,7 +46,38 @@ trait JqueryLiveReferenceTrait {
         $output = '';
         if ($linked_element = $this->getLinkedFacadeElement()) {
             $link = $this->getWidget()->getCalculationWidgetLink();
-            if ($link->isOnlyIfNotEmpty()) {
+            if ($this->getWidget() instanceof Value && !$this->getWidget()->getWidgetLinksOverwrite()) {
+                // Write only if the target is empty or still holds what this reference wrote last.
+                // The written value is remembered AFTER the write by reading it back from the
+                // element, because controls may reformat what they were given (e.g. numbers).
+                // An undefined source value means "not available yet" (e.g. combo suggestions
+                // still loading) and is ignored, while null means "nothing selected".
+                $targetGetterJs = $this->buildJsValueGetter();
+                $output = <<<JS
+
+(function() {
+    var oLast = (window._exfLiveRefLast = window._exfLiveRefLast || {});
+    var sKey = '{$this->getId()}';
+    var mVal = {$linked_element->buildJsValueGetter($link->getTargetCoordinate())};
+    var mCur = {$targetGetterJs};
+    var bIsEmpty = (mCur === undefined || mCur === null || mCur === '');
+    var bIsOwn = (oLast[sKey] !== undefined && String(mCur) === String(oLast[sKey]));
+    if (mVal === undefined || (! bIsEmpty && ! bIsOwn)) {
+        return;
+    }
+    if (mVal === null || mVal === '') {
+        if (bIsOwn) {
+            {$this->buildJsValueSetter("''")};
+            delete oLast[sKey];
+        }
+        return;
+    }
+    {$this->buildJsValueSetter('mVal')};
+    oLast[sKey] = {$targetGetterJs};
+})();
+
+JS;
+            } elseif ($link->isOnlyIfNotEmpty()) {
                 $output = <<<JS
 
 (function() {

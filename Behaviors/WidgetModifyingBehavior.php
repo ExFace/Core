@@ -15,7 +15,13 @@ use exface\Core\Interfaces\Widgets\iHaveButtons;
 use exface\Core\Events\Behavior\OnBeforeBehaviorAppliedEvent;
 use exface\Core\Events\Behavior\OnBehaviorAppliedEvent;
 use exface\Core\Interfaces\Widgets\iHaveSidebar;
+use exface\Core\Interfaces\Widgets\iContainOtherWidgets;
+use exface\Core\Widgets\DataTable;
+use exface\Core\Widgets\DataConfigurator;
 use exface\Core\Widgets\DataTableConfigurator;
+use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
+use exface\Core\CommonLogic\Debugger\LogBooks\BehaviorLogBook;
+use exface\Core\Exceptions\Behaviors\BehaviorRuntimeError;
 use exface\Core\CommonLogic\DataSheets\DataAggregation;
 use exface\Core\Exceptions\Model\MetaAttributeNotFoundError;
 
@@ -55,6 +61,48 @@ use exface\Core\Exceptions\Model\MetaAttributeNotFoundError;
  * attribute's `default_aggregate_function` to columns, that would otherwise be neither grouped
  * nor aggregated.
  * 
+ * ## Filters added via `add_filters`
+ * 
+ * Filters configured in `add_filters` are added to every `DataTable` showing the object of this
+ * behavior - the root widget of a page or dialog as well as tables nested inside it (e.g. in tabs
+ * or panels). Each table is checked separately against `only_widget_ids`. With `only_page_roots`
+ * only tables being the root of a page are modified.
+ * 
+ * Tables are only found, if the widget above them is initialized by a page or an action: the root of
+ * a page or the widget shown by an action (e.g. a dialog). From there, the behavior searches through
+ * container widgets like tabs, panels and dialogs. Tables, that are not placed inside such containers - 
+ * e.g. tables within other data widgets or input widgets - are not modified.
+ * 
+ * The added filters are placed after the filters, that the table already has. If the table already
+ * has a filter over the same attribute, the filter of the table always wins and the one from `add_filters` 
+ * is not added - regardless of the `comparator` of either filter. Whoever defined the filter in the table,
+ * decided explicitly, how this attribute is to be filtered there, so a second filter over the same attribute
+ * with another comparator would only be confusing. If you need both, define them in the table itself.
+ * 
+ * Attributes with a different relation path or aggregator are different attributes - e.g. `ORDER` and 
+ * `ORDER__UID` or `VALUE` and `VALUE:SUM`. `attribute_group_alias` can be used to add filters for multiple 
+ * attributes at once.
+ * 
+ * Filters with a custom `condition_group` are always added: they filter by their own conditions, so
+ * they are neither replaced by a filter of the table nor do they replace one. Adding the same
+ * `condition_group` filter twice (e.g. from two behaviors) results in two filters.
+ * 
+ * Filters with an invalid configuration (e.g. an unknown attribute or a filter without any of `attribute_alias`,
+ * `attribute_group_alias`, `condition_group` or `input_widget`) will cause an error, that names the
+ * behavior and the table. The logbook of the behavior shows, which filters were added to which table
+ * and which ones were skipped.
+ * 
+ * ```json
+ *  {
+ *      "only_on_pages": ["my.app.orders"],
+ *      "add_filters": [
+ *          {"attribute_alias": "STATUS"},
+ *          {"attribute_alias": "CREATED_ON", "comparator": ">="}
+ *      ]
+ *  }
+ *  
+ * ```
+ * 
  * @author Andrej Kabachnik
  *
  */
@@ -69,6 +117,7 @@ class WidgetModifyingBehavior extends AbstractBehavior
     private ?UxonObject $propertiesToSet = null;
     private ?UxonObject $buttonsToAddUxon = null;
     private ?UxonObject $columnsToAddUxon = null;
+    private ?UxonObject $filtersToAddUxon = null;
     private ?UxonObject $sideBarToAdd = null;
 
     /**
@@ -299,17 +348,37 @@ class WidgetModifyingBehavior extends AbstractBehavior
     }
 
     /**
+     * Applies the modifications of the behavior to the widget of the event and - for `add_filters` - to
+     * the tables inside of it.
+     * 
+     * The events `OnBeforeBehaviorApplied` and `OnBehaviorApplied` are fired whenever the behavior is relevant 
+     * for the widget or at least one table inside of it - regardless of whether something is really changed 
+     * in the end: e.g. filters, that already exist in the table, are skipped, but the behavior was still applied. 
+     * 
+     * If applying the modifications fails, only `OnBeforeBehaviorApplied` was fired and the error is
+     * thrown without a matching `OnBehaviorApplied` - like in other behaviors (e.g. `PreventDuplicatesBehavior`).
+     * This is intentional: `OnBehaviorApplied` stands for a successfully applied behavior, so listeners
+     * must not receive it for a modification that was aborted halfway.
      * 
      * @param \exface\Core\Events\Widget\OnUiActionWidgetInitEvent $event
      * @return void
      */
     public function onUiActionWidgetInitialized(OnUiActionWidgetInitEvent $event) : void
     {
-        if ($this->buttonsToAddUxon === null && $this->sideBarToAdd === null && $this->propertiesToSet === null) {
+        $hasRootModifications = $this->buttonsToAddUxon !== null || $this->sideBarToAdd !== null || $this->propertiesToSet !== null;
+        if (! $hasRootModifications && $this->filtersToAddUxon === null) {
             return;
         }
 
-        if (! $this->isRelevant($event)) {
+        if ($this->isDisabled() || ! $this->isRelevantPage($event->getPage())) {
+            return;
+        }
+
+        // Buttons, sidebar and properties only modify the root widget, while filters are added to all
+        // matching tables inside it - so relevance is determined separately for each of them.
+        $modifyRoot = $hasRootModifications && $this->isRelevant($event);
+        $tables = $this->filtersToAddUxon !== null ? $this->findDataTablesForFilters($event->getWidget()) : [];
+        if (! $modifyRoot && empty($tables)) {
             return;
         }
 
@@ -317,22 +386,150 @@ class WidgetModifyingBehavior extends AbstractBehavior
             return;
         }
 
-        $this->getWorkbench()->eventManager()->dispatch(new OnBeforeBehaviorAppliedEvent($this, $event));
-        $widget = $event->getWidget();
+        $logbook = new BehaviorLogBook($this->getAlias(), $this, $event);
+        $logbook->setIndentActive(1);
         
-        if ($this->propertiesToSet !== null) {
-            $widget->importUxonObject($this->propertiesToSet);
-        }
+        $this->getWorkbench()->eventManager()->dispatch(new OnBeforeBehaviorAppliedEvent($this, $event, $logbook));
         
-        if ($this->buttonsToAddUxon !== null && $widget instanceof iHaveButtons) {
-            $this->addButtonsToWidget($widget, $this->buttonsToAddUxon);
-        }
+        if ($modifyRoot) {
+            $widget = $event->getWidget();
+            $logbook->addLine('Modifying root widget `' . $widget->getWidgetType() . '` (id "' . $widget->getId() . '")');
+            if ($this->propertiesToSet !== null) {
+                $widget->importUxonObject($this->propertiesToSet);
+            }
+            
+            if ($this->buttonsToAddUxon !== null && $widget instanceof iHaveButtons) {
+                $this->addButtonsToWidget($widget, $this->buttonsToAddUxon);
+            }
 
-        if ($this->sideBarToAdd !== null && $widget instanceof iHaveSidebar) {
-            $widget->setSidebar($this->sideBarToAdd);
+            if ($this->sideBarToAdd !== null && $widget instanceof iHaveSidebar) {
+                $widget->setSidebar($this->sideBarToAdd);
+            }
         }
         
-        $this->getWorkbench()->eventManager()->dispatch(new OnBehaviorAppliedEvent($this, $event));
+        foreach ($tables as $table) {
+            $this->addFiltersToDataTable($table, $this->filtersToAddUxon, $logbook);
+        }
+        
+        $this->getWorkbench()->eventManager()->dispatch(new OnBehaviorAppliedEvent($this, $event, $logbook));
+    }
+
+    /**
+     * Returns all DataTables within the given root widget (including the root itself), that should get the filters
+     * from `add_filters`.
+     * 
+     * Every table is checked separately: it must show the object of this behavior and match `only_widget_ids`
+     * and `only_page_roots`.
+     * 
+     * @param WidgetInterface $rootWidget
+     * @return DataTable[]
+     */
+    protected function findDataTablesForFilters(WidgetInterface $rootWidget) : array
+    {
+        // Check the cheap conditions first and the object last: the latter might need to load the object
+        $isRelevantTable = function(WidgetInterface $widget) : bool {
+            return $widget instanceof DataTable
+                && $this->isRelevantForWidget($widget)
+                && $widget->getMetaObject()->isExactly($this->getObject());
+        };
+        
+        $tables = [];
+        if ($isRelevantTable($rootWidget)) {
+            $tables[] = $rootWidget;
+        }
+        if ($this->onlyPageRoot === false && $rootWidget instanceof iContainOtherWidgets) {
+            $tables = array_merge($tables, $rootWidget->findChildrenRecursive($isRelevantTable));
+        }
+        return $tables;
+    }
+
+    /**
+     * Appends the given filters to the table unless it already has a filter over the same attribute - filters 
+     * explicitly defined in the table always win, regardless of their comparators.
+     * 
+     * Creating the filters and detecting duplicates is done by the configurator of the table 
+     * (see `DataConfigurator::addFilterUnlessExists()`). This method only decides where to add filters 
+     * and documents what happened in the logbook.
+     * 
+     * Errors are wrapped in a `BehaviorRuntimeError` to make the behavior and the table visible in the log -
+     * see `createAddFilterError()` for the reasons.
+     * 
+     * @param DataTable $table
+     * @param UxonObject $filtersUxon
+     * @param BehaviorLogBook $logbook
+     * @throws BehaviorRuntimeError
+     * @return void
+     */
+    protected function addFiltersToDataTable(DataTable $table, UxonObject $filtersUxon, BehaviorLogBook $logbook) : void
+    {
+        $logbook->addLine('Adding filters to `' . $table->getWidgetType() . '` (id "' . $table->getId() . '")');
+        $logbook->addIndent(1);
+        
+        try {
+            // Get the filters via the table to make sure the filters required by the data address of its object
+            // are added before the filters of this behavior
+            $table->getFilters();
+            
+            $configurator = $table->getConfiguratorWidget();
+            if (! ($configurator instanceof DataConfigurator)) {
+                throw new WidgetConfigurationError($table, 'The configurator of the table is a `' . $configurator->getWidgetType() . '`, which does not support filters!');
+            }
+            $filterDefinitions = $configurator->resolveFilterDefinitions($filtersUxon);
+        } catch (\Throwable $e) {
+            throw $this->createAddFilterError($table, $filtersUxon->toJson(), $e, $logbook);
+        }
+        
+        foreach ($filterDefinitions as $filterUxon) {
+            try {
+                $filter = $configurator->addFilterUnlessExists($filterUxon);
+                if ($filter === null) {
+                    $logbook->addLine('Skipped filter ' . $filterUxon->toJson() . ': the table already has a filter over the same attribute');
+                } else {
+                    $logbook->addLine('Added filter ' . $filterUxon->toJson());
+                }
+            } catch (\Throwable $e) {
+                throw $this->createAddFilterError($table, $filterUxon->toJson(), $e, $logbook);
+            }
+        }
+        $logbook->addIndent(-1);
+    }
+    
+    /**
+     * Wraps an error while adding filters in a `BehaviorRuntimeError` naming the table and the page.
+     * 
+     * ## Why `BehaviorRuntimeError` and not `BehaviorConfigurationError`
+     * 
+     * Most errors here are caused by the UXON of `add_filters` (unknown attribute, empty filter, invalid
+     * comparator), which would normally call for a `BehaviorConfigurationError`. We still use the runtime error
+     * deliberately:
+     * 
+     * - The UXON of a filter can only be validated against a concrete table: `attribute_group_alias` is
+     * resolved by the table's object and the table's configurator decides what is valid. So the problem
+     * can only be detected when the behavior is applied to a table - at runtime. Validating in the setter
+     * would be impossible and, even for the checks that were possible, would throw while the object is
+     * loaded, breaking every page and the model editor for that object instead of one table.
+     * - The error needs the logbook: only `BehaviorRuntimeError` accepts one and renders it in the debug widget. 
+     * The logbook shows, which filters were added and skipped before the failing one. A 
+     * `BehaviorConfigurationError` cannot carry it.
+     * - The original, specific error (e.g. `MetaAttributeNotFoundError` or `WidgetConfigurationError`) remains
+     * available as the previous exception and is shown in the debug widget too.
+     * 
+     * @param DataTable $table
+     * @param string $filterJson
+     * @param \Throwable $e
+     * @param BehaviorLogBook $logbook
+     * @return BehaviorRuntimeError
+     */
+    protected function createAddFilterError(DataTable $table, string $filterJson, \Throwable $e, BehaviorLogBook $logbook) : BehaviorRuntimeError
+    {
+        $logbook->addLine('**Failed** to add filter ' . $filterJson);
+        return new BehaviorRuntimeError(
+            $this, 
+            'Cannot add filter ' . $filterJson . ' to ' . $table->getWidgetType() . ' "' . $table->getId() . '" on page "' . $table->getPage()->getAliasWithNamespace() . '": ' . $e->getMessage(), 
+            null, 
+            $e, 
+            $logbook
+        );
     }
 
     /**
@@ -373,6 +570,34 @@ class WidgetModifyingBehavior extends AbstractBehavior
     protected function setAddColumns(UxonObject $uxonArray) : WidgetModifyingBehavior
     {
         $this->columnsToAddUxon = $uxonArray;
+        return $this;
+    }
+
+    /**
+     * Array of filters to be added to every DataTable showing the object of this behavior
+     * 
+     * The filters are appended after the existing filters of each table - including tables nested
+     * inside dialogs, tabs or panels. Tables are only found, if the widget above them is initialized by
+     * a page or an action (e.g. the root of a page or a dialog) and they are placed inside container widgets
+     * like tabs or panels. Tables within other data widgets or input widgets are not modified.
+     * 
+     * If a table already has a filter over the same attribute, the table's own filter is kept and the filter 
+     * from here is skipped - regardless of the `comparator` of either filter. Filters explicitly defined in the 
+     * table always win.
+     * 
+     * `ORDER` and `ORDER__UID` are different attributes, as are `VALUE` and `VALUE:SUM`. Filters with a 
+     * `condition_group` are always added.
+     * 
+     * @uxon-property add_filters
+     * @uxon-type \exface\Core\Widgets\Filter[]
+     * @uxon-template [{"attribute_alias": ""}]
+     *
+     * @param UxonObject $uxonArray
+     * @return WidgetModifyingBehavior
+     */
+    protected function setAddFilters(UxonObject $uxonArray) : WidgetModifyingBehavior
+    {
+        $this->filtersToAddUxon = $uxonArray;
         return $this;
     }
 

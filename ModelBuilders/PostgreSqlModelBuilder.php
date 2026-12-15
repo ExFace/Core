@@ -65,7 +65,7 @@ class PostgreSqlModelBuilder extends AbstractSqlModelBuilder
         foreach ($columns_array as $col) {
             $dataType = $this->guessDataType($meta_object, $col['data_type'], $col['character_maximum_length'], $col['numeric_scale']);
             $row = [
-                'NAME' => $this->generateLabel($col['column_name'], $col['column_comment']),
+                'NAME' => $this->generateLabel($col['column_name']),
                 'ALIAS' => $col['column_name'],
                 'DATATYPE' => $this->getDataTypeId($dataType),
                 'DATA_ADDRESS' => $col['column_name'],

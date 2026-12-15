@@ -20,6 +20,8 @@ Big points
   stay marked, so `input_rows: "changed"` keeps working. The spreadsheet finds its changed rows by the keys
   of that join or by the new `row_key_attribute_aliases` of the `DataSpreadSheet`. See
   [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
+- `NotifyingBehavior` can now react to multiple events via the new `notify_on_events` property.
+  Existing configurations with `notify_on_event` or `notify_on_action` work as before.
 
 Changes to existing behavior
 
@@ -55,6 +57,7 @@ Breaking changes for developers
 
 - `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
   implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
+
 
 ## 1.43 - in development
 
