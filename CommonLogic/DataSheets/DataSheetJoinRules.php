@@ -23,6 +23,7 @@ class DataSheetJoinRules
     private array $keyPairs = [];
     private string $joinType = self::JOIN_LEFT;
     private bool $overwriteLeftValues = true;
+    private bool $overwriteKeyColumns = true;
     private bool $normalizeKeys = false;
     private bool $caseSensitive = false;
     private bool $matchNullKeys = true;
@@ -262,6 +263,46 @@ class DataSheetJoinRules
     {
         $this->overwriteLeftValues = $value;
         return $this;
+    }
+
+    /**
+     * Rules to merge user input into data read from the data source.
+     * 
+     * Same as enrichment, but matched right values overwrite left values - including `null`, because a user may
+     * have cleared a cell on purpose. Key columns are never overwritten: keys are equal on a match anyway, but
+     * may differ in format (e.g. `"1053"` vs. `1053`) - the left (server) value is kept.
+     * 
+     * @return DataSheetJoinRules
+     */
+    public static function createForMerge() : DataSheetJoinRules
+    {
+        return static::createForEnrichment()
+            ->setOverwriteLeftValues(true)
+            ->setOverwriteKeyColumns(false);
+    }
+
+    /**
+     * Controls whether matched rows take key values from the right sheet (default) or keep their own.
+     * 
+     * Unmatched right rows of a right join always get their keys.
+     *
+     * @param bool $value
+     * @return DataSheetJoinRules
+     */
+    public function setOverwriteKeyColumns(bool $value) : DataSheetJoinRules
+    {
+        $this->overwriteKeyColumns = $value;
+        return $this;
+    }
+
+    /**
+     * Returns whether matched rows take key values from the right sheet.
+     * 
+     * @return bool
+     */
+    public function getOverwriteKeyColumns() : bool
+    {
+        return $this->overwriteKeyColumns;
     }
 
     /**

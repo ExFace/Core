@@ -115,6 +115,8 @@ class DataSheet implements DataSheetInterface
     
     private $is_fresh = true;
     private $is_fresh_tag = null;
+
+    private bool $userInput = false;
     
     private ?bool $is_cacheable = null;
 
@@ -450,6 +452,10 @@ class DataSheet implements DataSheetInterface
         }
         $emptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
         $rightEmptyRow = array_fill_keys(array_values($rightColumnNames), null);
+        $protectedKeys = $rules->getOverwriteKeyColumns() ? [] : array_fill_keys(array_merge(
+            array_column($pairs, 'left'),
+            array_map(static fn (array $pair) => $rightColumnNames[$pair['right']], $pairs)
+        ), true);
         $index = [];
         foreach ($rightRows as $rowIndex => $row) {
             $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $rightColumns, $leftColumns, $rules);
@@ -473,7 +479,10 @@ class DataSheet implements DataSheetInterface
             foreach ($matches as $rightIndex) {
                 $rightRow = [];
                 foreach ($rightRows[$rightIndex] as $name => $value) {
-                    $rightRow[$rightColumnNames[$name]] = $value;
+                    $target = $rightColumnNames[$name];
+                    if (! isset($protectedKeys[$target])) {
+                        $rightRow[$target] = $value;
+                    }
                 }
                 $updated += $rightRow;
                 $joined = $rules->getOverwriteLeftValues() ? array_replace($row, $rightRow) : ($row + $leftEmptyRow + $rightRow);
@@ -498,6 +507,9 @@ class DataSheet implements DataSheetInterface
         $this->rows = $joinedRows;
         foreach (array_keys($updated) as $name) {
             $this->getColumns()->get($name)->setFresh(true);
+        }
+        if ($rightSheet->hasUserInput()) {
+            $this->setUserInput(true);
         }
         return $this;
     }
@@ -3108,6 +3120,10 @@ class DataSheet implements DataSheetInterface
             $arr['aggregators'][] = $aggr->exportUxonObject()->toArray();
         }
         
+        if ($this->hasUserInput()) {
+            $arr['user_input'] = true;
+        }
+        
         return new UxonObject($arr);
     }
 
@@ -3195,6 +3211,10 @@ class DataSheet implements DataSheetInterface
         if (null !== $val = $uxon->getProperty('auto_count')) {
             $val = BooleanDataType::cast($val);
             $this->setAutoCount($val);
+        }
+        
+        if (null !== $val = $uxon->getProperty('user_input')) {
+            $this->setUserInput(BooleanDataType::cast($val) === true);
         }
     }
 
@@ -3413,6 +3433,34 @@ class DataSheet implements DataSheetInterface
     public function getFreshStamp() : ?string
     {
         return $this->is_fresh_tag;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataSheets\DataSheetInterface::hasUserInput()
+     */
+    public function hasUserInput() : bool
+    {
+        return $this->userInput;
+    }
+
+    /**
+     * Set to `true` if the sheet contains values entered by a user, that are not saved yet.
+     * 
+     * Logic working with such a sheet may add missing columns, but never replaces existing values with data
+     * from the data source. Facades set this flag for the current rows of editable widgets.
+     * 
+     * @uxon-property user_input
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataSheets\DataSheetInterface::setUserInput()
+     */
+    public function setUserInput(bool $value) : DataSheetInterface
+    {
+        $this->userInput = $value;
+        return $this;
     }
 
     public function getRowsLimit() : ?int

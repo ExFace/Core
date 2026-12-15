@@ -9,6 +9,26 @@ Big points
   it was read for the first time. Dialogs closed with the default Close button
   did not warn about unsaved changes. This affected all facades and every action
   with `confirmation_for_unsaved_changes`. Note that JEasyUI still does not warn about unsaved changes in default close buttons.
+- `ReadData` can now join additional data into its result via `joins` - similar to SQL JOINs, but working
+  with data sheets of any data source. Joins support `left`, `right` and `inner` joins, multiple key columns
+  (`join_on_columns`), source restrictions (`join_on_filters`) and mapped sources (`join_data_sheet_mapper`).
+  This allows, for example, to show a row for every planned event even if it does not exist yet. The same
+  improvements are available in the `joins` of every data mapper. See
+  [ReadData joins](Docs/Creating_UIs/ReadData_joins.md).
+
+Changes to existing behavior
+
+- `[#~task:prefill#]` and `[#~task:data#]` now resolve to data sheet JSON. This also affects
+  `CustomDataSourceQuery`.
+- Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
+  for empty sheets with user input and skip `refresh_data_after_mapping` for them.
+- `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
+  Only task placeholders like `[#~task:prefill#]` are supported there.
+
+Breaking changes for developers
+
+- `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
+  implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
 
 ## 1.43 - in development
 

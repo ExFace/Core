@@ -11,8 +11,10 @@ There is no separate template-row mechanism: these are ordinary in-memory joins.
   restrict the source read.
 - Map source objects into the destination object's shape with `join_data_sheet_mapper`.
   This mapper can contain its own joins.
-- Keep original values when rows match, even null, empty string, zero and false. Append right-only
+- For server joins, keep original values when rows match, even null, empty string, zero and false. Append right-only
   columns. On an unmatched right row, retain mapped values and copy right keys into left key columns.
+  Unsaved user input is the exception: its values win on a match - see
+  [Joining unsaved user input](#joining-unsaved-user-input).
 - Keep one result row for every match. Joining does not deduplicate distinct records with the same keys.
 - Read through DataSheets so data access policies and behaviors remain applicable.
   The feature does not generate a single cross-source SQL query.

@@ -40,6 +40,7 @@ class ReadDataJoinTest extends TestCase
     private MetaObjectInterface $types;
     private MetaObjectInterface $locations;
     private array $reads = [];
+    private UxonObject $joinsUxon;
 
     /**
      * {@inheritDoc}
@@ -132,7 +133,7 @@ class ReadDataJoinTest extends TestCase
     private function action(?WidgetInterface $widget = null) : ReadData
     {
         $action = new ReadData($this->workbench->getCoreApp(), $widget);
-        $action->importUxonObject(new UxonObject(['joins' => [[
+        $this->joinsUxon = new UxonObject([[
             'join' => 'right',
             'join_on_columns' => [
                 ['left' => 'A', 'right' => 'A'],
@@ -158,7 +159,8 @@ class ReadDataJoinTest extends TestCase
                     ]
                 ]]
             ]
-        ]]]));
+        ]]);
+        $action->importUxonObject(new UxonObject(['joins' => $this->joinsUxon->toArray()]));
         return $action;
     }
 
@@ -183,7 +185,8 @@ class ReadDataJoinTest extends TestCase
      */
     private function read(DataSheetInterface $sheet) : DataSheetInterface
     {
-        return (new ReflectionMethod(ReadData::class, 'readWithJoins'))->invoke($this->action(), $sheet, new MarkdownLogBook('Read join test'));
+        $action = $this->action();
+        return (new ReflectionMethod(ReadData::class, 'readWithJoins'))->invoke($action, $sheet, new MarkdownLogBook('Read join test'), $this->joinsUxon);
     }
 
     /**
@@ -406,7 +409,7 @@ class ReadDataJoinTest extends TestCase
             'filters' => ['operator' => 'AND', 'conditions' => [['expression' => 'A', 'comparator' => '==', 'value' => '219']]]
         ]));
 
-        $result = (new ReflectionMethod(ReadData::class, 'readWithJoins'))->invoke($action, $sheet, new MarkdownLogBook('Fixed filters'));
+        $result = (new ReflectionMethod(ReadData::class, 'readWithJoins'))->invoke($action, $sheet, new MarkdownLogBook('Fixed filters'), $this->joinsUxon);
 
         $this->assertTrue($observedMainRead);
         $this->assertSame(['219'], $result->getColumnValues('A'));
