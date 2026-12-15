@@ -1,28 +1,79 @@
-# Workflows
+This file describes a new unified approach to managing Workflows and node graphs in general in the metamodel.
 
-This file describes a new unified approach to managing workflows in the metamodel.
+There are already many workflows implicitly defined in our models: `StateMachineBehavior`s, complex `ActionChain`s, data flows, and probably many more. They all work differently and have different configuration, but for many of them we use flow charts to make them better understandable for designers.  The idea is to add a standardized feature-rich node editor to allow working with all of the consistently.
 
-There are already many workflows implicitly defined in our models: `StateMachineBehavior`s, complex `ActionChain`s, data flows, and probably many more. They all work differently and have different configuration, but for many of them we use flow charts to make them better understandable for designers.
-
-We will not add a global workflow designer widget and common interfaces, that different model components can implement to be editable via WorkflowDesigner. Thus, the editor for StateMachineBehavior will have and edit workflow button, the editor for ETL flows, the editor for Autonomous agents, etc. The models of these components will still be saved where they are now, but using a common interface will allow the WorkflowDesigner to open and edit them.
+To make this work we introduce a global NodeEditor widget and common interfaces, that different model components can implement to be editable via NodeEditor. Thus, the editor for StateMachineBehavior will have and edit workflow button, the editor for ETL flows, the editor for Autonomous agents, etc. The models of these components will still be saved where they are now, but using a common interface will allow the NodeEditor to open and edit them.
 
 We will also add a generic workflow storage model, which will allow infrastructure app developers to add workflows to their apps in a plug-and-play manner in future. Without reinventing the wheel or having to copy one of the existing approaches.
 
+## Use cases
+
+These are use cases for the new node framework. We will not build them at once. We will pick most opportune depending on the situation, but we shall take them all into account when planning.
+
+1. Workflow component - new set of core objects, that allow to design Workflows and other node graph types. Workflows shall be executable via `CallWorkflow` action.
+2. Configurable AI agent flows. Currently we have a small Autonomous agent component, that is tied to a scheduled task calling a custom written action class. They have a mermaid graph saved as text to demonstrate the flow. All of this shall be replaced by a workflow based on the core workflow model and configurable via NodeEditor.
+3. Node based editor for `StateMachineBehavior`. States and transitions will remain as they are, but there will be editable via NodeEditor to improve UX. This will be a state graph, not a workflow (nothing traveling along the edges)
+4. Node based editor for `ActionChain`. Ideally wwith Nested chains in one graph!
+5. Node editor for `CallActionBehavior`.  Especially useful when combined with one or more  `ActionChain`s in one NodeEditor.
+6. Node editor for DataFlows. Nodes are steps, web APIs and file uploads.
+7. Visualization of event flow through behaviors. Shows, when which behavior will be called after an event is fired. The event travels along the edges from behavior to behavior. Simulation would be cool here. Multi-event graphs would be especially helpful - e.g. Updating an object causes multiple events, that all trigger behaviors!
+8. Action simulation. Similar to the event flow use case, but here we really simulate an action on a specific object and maybe even input data. Actions can save data, trigger behaviors, send messages - all of this is only visible when the action is really triggered - and only in the form of a tree in the action Logbook or a trace. The simulation will greatly simplify this.
+9. Architecture diagram for API models. The exf_api tables are not quite finished. They were supposed to document all API endpoints an installation has and their connections to external systems. A graph would really help here! We could also visualize information flow for important object groups - e.g. a filter with a list groups (clients, orders, lroducts), which will easily show routes of each of them through the entire landscape.
+
 ## Workflow model
 
-All the current implicitly included workflows will need to be made compatible with the global workflow model by implementing certain PHP interfaces and translating their current model components to the following workflow entities.
+All the current implicitly included workflows will need to be made compatible with the global workflow model by implementing certain PHP interfaces and translating their current model components to the following graph entities.
+
+To ensure maximum reusablitiy for different use cases, the base level shall not be bound to Workflows specifically, but shall be a generic node graph with edges and ports connecting edges to nodes. For visualization and comfortable editing we will create a node editor component.
+
+### Node graphs
+
+`NodeGraphInterface` and `AbstractNodeGraph` shall form the base of the framework.
+
+All node graphs consist of
+- nodes with ports
+- edges connecting ports of nodes
+- positioning information for the elements of they were aligned manually.
+
+Node graphs are not automatically Workflows. Nothing flows through them by default. The visualize any type of node and connections between them.
+
+Examples besides workflows:
+
+- API maps can be visualized as node graphs
+- EAM architecture diagrams showing applications and interfaces
+
+### Workflow prototype
+
+Workflow prototypes are UXON configurable node graph classes, that model Workflows.
+
+In Workflows, edges are directed connectors. Work packages travel along the edges from node to node. Nodes receive these work packages trough in-ports, process them and pass on via out-ports.
+
+Different workflow prototypes represent different types of workflows.
+
+- runnable Workflows contain real logic and can execute it when "fed" with a work package
+- simulatable Workflows can simulate the result for a given scenario.
 
 ### Nodes
 
-Nodes represent the steps of a workflow. A node can be an action, a DataFlow step, or a control-flow node like `Switch` or `ForEachDataRow`
+Different node graphs have different types of nodes. While in a workflow each node is a step in the process, in a EAM diagram it is an application.
 
-Node properties are:
+In Workflows nodes can be different too: they can represent an action, a DataFlow step, or a control-flow node like `SwitchNode` or `ForEachDataRowNode`
+
+General properties all nodes have in common are:
 - type
 - name
 - description
-- alias (can be used in UXON)
-- icon
+- Id - used for referencing, similar to widget Id. Some workflow prototypes generate fixed ids (e.g. state machine state ids are the states) while others allow users to change them (e.g. GenericWorkflow will generate an ID from the first name specified for the node, but will allow to change it later). Node ids must be unique intthe workflow.
+- icon and icon set
 - color
+
+Depending on the node prototype, these properties can be stored in a data source (sql table), in UXON (e.g. in actions) or be hard-coded in the prototype.
+
+#### Group nodes
+
+Some nodes can enclose a group of of other nodes. E.g. `ForEach...` nodes contain on or more nodes, that will handle each work package being iterate over.
+
+Group nodes have exactly one start node and one or more group end nodes (comparable to `break` statements in programming). Depending on the prototype these inner end nodes may lead to the same or different ports of the group node.
 
 ### Edges
 
@@ -32,6 +83,7 @@ Edges are connections between nodes. Their properties are:
 - line (soli, dashed, dotted)
 - color
 
+Edges can have prototypes too - e.g. in a `StateMachineGraph` they represent transitions.
 ### Ports
 
 Ports are points on the border of a node, that edges can connect to. Port propeties are:
@@ -41,6 +93,16 @@ Ports are points on the border of a node, that edges can connect to. Port propet
 - alias (used in edge config)
 - direction
 
+### Work packages
+
+Work packages (WPs) are the things, that travel along the workflow. Technically they will mostly be wrappers around so other object, which give Workflows standardized access to whatever they need.
+
+Work packages are can be converted to and from UXON in order to save them in simulation scenarios.
+
+Nodes will require certain types (interfaces) WPs. For example, the `ForEachDataRowNode` will require `DataWorkPackageInterface` with `getDataSheet()`. This interface can be implemented by a `TaskWorkPackage` (wrapper around `TaskInterface`) or `DataEventWorkPackage` (wraps data events).
+
+Other types of node graphs may not need work packages (e.g. EAM architecture diagrams).
+
 ### Start and end nodes
 
 It is important to show clearly, where start and end nodes of the workflow are and what they mean. Start nodes are triggers:
@@ -49,6 +111,8 @@ Start nodes define the information available at the beginning of the workflow
 
 - `StartWithSchedulerNode` - if the workflow is triggered by a scheduled task, there may be no input data at all
 - `StartWithActionNode` - when the workflow is triggered by `CallWorkflow` action we will have the input data at the beginning of it, we will also know the page and the trigger widget if the action was triggered by a button.
+- `StartWithEventNode` - triggers a workflow via static event listener. Produces `DataEventWorkPackage` or simple `EventWorkPackage`.
+- `StartWithBehaviorNode` - allows a workflow to be triggered from a behavior.
 
 End nodes define, what the workflow can pass to the outside:
 
@@ -59,26 +123,122 @@ End nodes define, what the workflow can pass to the outside:
 
 Important definitions:
 
-- **Workflow implementation** = whatever represents a workflow and can supply a workflow prototype to work with the designer API. E.g. `StateMachineBehavior`, `EtlStepGroup`.
-- **Workflow prototype** = a bridge between the workflow implementation and the designer API. It translates the generic workflow API into whatever the implementation can work with. E.G. `StateMachineFlow` will allow to render a workflow from the `StateMachineBehavior` and to save changes back to the behavior.
-- **Workflow and edge prototypes** = PHP classes, that implement node functionality. Some of the will be wrappers around other classes - e.g. the `StateMachineStateNode` will wrap a `StateMachineState` making it compatible with workflows. There will also be stand-alone prototypes like `SwitchNode` and `ForEachDataRowRone`. And there may even be mixtures like the `ActionNode`, which will allow to call an existing action or specify a new one (like a `Button` widget does)
-- **WorkflowDesigner** - a widget for viewing/editing Workflows. Needs to know the workflow prototype and have a compatible MetaObject. In contrast to regular widgets it has ist own server api (middleware), that lets us build a tailored interaction model. It must be really easy to use!
+- Node graph implementation = whatever  can supply a node graph prototype to work with the NodeEditor API. E.g. `StateMachineBehavior`, API models (objects over `exf_api` tables), all sorts of workflow implementations too.
+- **Workflow implementation** = whatever represents a workflow - e.g. `ActionChain`, `DataFlow` and `EtlStepGroup` classes.
+- **Workflowprototype** or more general **NodeGraphPrototype** = a bridge between the graph implementation and the NodeEditor API. It translates the generic editor API into whatever the implementation can work with. E.G. `StateMachineGraph` will allow to render a node graph from the `StateMachineBehavior` and to save changes back to the behavior.
+- **Node and edge prototypes** = PHP classes, that implement node functionality. Some of the will be wrappers around other classes - e.g. the `StateMachineStateNode` will wrap a `StateMachineState` making it compatible with node graphs. There will also be stand-alone prototypes like `SwitchNode` and `ForEachDataRowRone`. Others will make existing model components usable as node - e.g. the `ActionNode`, which will allow to call an existing action or specify a new one (like a `Button` widget does)  inside a workflow
+- **NodeEditor** - a widget for viewing/editing Workflows. Needs to know the workflow prototype and have a compatible MetaObject. In contrast to regular widgets it has ist own server api (middleware), that lets us build a tailored interaction model. It must be really easy to use!
 
-## Workflow designer
+## Implementation phases
 
-A unified workflow designer widget is very important! Workflows are hard to understand, to develop and to test. The new WorkflowDesigner shall make all of this more intuitive. App designers shall be able to edit Workflows in different components in a similar way, without bothering much about the specific implementation underneath.
+### P0. Generic NodeEditor
+
+The very first step is to integrate the PoC into the core and allow drawing node diagrams and Workflows in particular.
+
+Implement:
+
+- NodeEditor
+- Main interfaces
+- GenericNodeGraph and GenericWorkflow prototypes
+- Nodes
+    - `GenericNode` - fully configurable, but only for visualization.
+    - `GroupNode` - just a container for any other nodes. Visual proupung only.
+- Edges and ports
+    - GenericEdge
+    - GenericPort
+- Generic workflow SQL tables and metamodel.
+- Node library and ability to create node templates
+
+Exclude:
+
+- Nested graphs (expandable nodes). Group nodes shall be possible, but not nested graphs of other types
+- Clipboard operations
+- Runnable workflows (`GenericWorkflow` will be editable, but not runnable until P1)
+
+P0 is complete when a designer can:
+
+1. Create nodes, ports, edges and visual groups.
+2. Edit, move, clone, delete, undo and redo without intermediate database writes.
+3. Save and reload an equivalent graph.
+4. Preserve timestamps of untouched records.
+5. Receive explicit validation, permission and concurrency errors.
+6. View the graph read-only without mutation.
+7. Export/install an app-owned graph successfully.
+
+### P1. Runnable generic workflows + `CallWorkflow` action.
+
+Now that we can draw diagrams, we need to start running them. However, since we will not know exactly, what nodes real workflows will need, the most important objective of P1 is to establish a framework, that allows to add nodes and edges easily.
+
+In P1 we focus on workflows saved in the generic workflow storage and triggered by `CallWorkflow` actions and by background processes (which is very similar as the scheduler triggers actions in the most cases).
+
+Objectives:
+
+- Create and save real workflows, that can be triggerd by a button or the scheduler
+- Focus on extensible node and edges types
+- Generic workflow nodes from P0 shall be used together with runnable ones. Many workflows after P1 will not be runnable end-to-end, they will contain generic nodes as placeholders. These generic nodes will also serve as objectives for the development of "real" nodes.
+
+Implement
+
+- NodeEditor
+- RunnableWorkflowInterface
+- Nodes, edges.
+    - StartWithActionNode
+    - StartWithSchedulerNode - very similar to StartWithActionNode, but triggered by the scheduler instead of a button.
+    - CallActionNode
+    - ForEachDataRowNode
+    - SwitchNode
+    - DataMapperNode - just applies a mapper to the input data and passes the resulting sheet further
+    - EndWithResultNode - produces an ResultInterface
+    - EndWithMesageNode - produces a message to be displayed to the user or logged
+    - EndWithErrorNode - throws an exception
+- Work packages
+    - TaskWorkPackage, TaskResultWorkPackage
+
+### P2. Runnable workflow for DevMan AI flows (codiware agent)
+
+Time to build the first working Workflows. We will replace existing ProcessDevManTicket action with a configurable workflow and integrate it into the autonomous agent model in axenox.GenAI.
+
+We will still use the Scheduler to start the workflow. Since schedules trigger actions, we will need the `CallWorkflow` action. The action will receive the same task as the ticket process action does now.
+
+- `AiFlow` extends `GenericWorkflow`. Persistence in core workflow tables. Special prototype for workflows. Not sure, if it will have more methods, but it definitely needs a name.
+- Nodes
+    - StartWithSchedulerNode. This will be the default start node for `ScheduledTask` instances. It will passtthe task to the next action without really doing anything.
+    - CallWebServiceNode to access DevMan API. Similar to CallWebService action, but without object binding. All placeholders filled from incoming work package. Will produce JsonPackage (or a `TaskPackage` with a `GenericTask`? )
+    - ForEachJsonPathNode - iterates over the result of the given JSONpath (tickets in our case) and puts each in asseparate `JsonPackage` to pass on to the next node.
+    - CallAiAgentWorkerNode - will call the agent with the same response schema as it does now. The result is a JsonPackage.
+    - TryNode
+    - EndNode
+- Work packages
+    - JsonPackage.
+    - TaskPackage
+    - TaskResultPackage
+    - AiPackage
+
+
+### P3. StateMachineGraph
+
+To demonstrate other types of use cases (not quite Workflows) we shall implement the `StateMachineGraph` prototype and replace the current mermaid diagram with a dialog showing the NodeEditor.
+
+Objectives
+
+- Demonstrate integration possibilities using StateMachineBehavior as example
+- Test and fine-tune interfaces to fit different scenarios
+
+## Node editor
+
+A unified `NodeEditor` widget is very important! Workflows are hard to understand, to develop and to test. The new NodeEditor shall make all of this more intuitive. App designers shall be able to edit Workflows in different components in a similar way, without bothering much about the specific implementation underneath.
 
 The Designer widget shall allow to create, edit and even simulate a workflow easily - without having to jump between different dialogs. It shall save the workflow as a whole and not ervery part separately, like current editors often do. Simulation shall add confidence before saving.
 
 ### Visualization
 
-The WorkflowDesigner shall be built around an interactive flow chart. Basic features like adding nodes, connecting them, etc. shall be the same for all workflow types.
+The NodeEditor shall be built around an interactive flow chart. Basic features like adding nodes, connecting them, etc. shall be the same for all workflow types.
 
 ### Look&Feel
 
-The WorkflowDesigner shall be a JS library shipped with the Core, but easy to integrate with jEasyUI, UI5 and potential other facades. For the first step, only an integration in jEasyUI is required.
+The NodeEditor shall be a JS library shipped with the Core, but easy to integrate with jEasyUI, UI5 and potential other facades. For the first step, only an integration in jEasyUI is required.
 
-The UI shall be visually similar to the Markian Editor. However, the WorkflowDesigner does not need to work stand-alone without the workbench.
+The UI shall be visually similar to the Markian Editor. However, the NodeEditor does not need to work stand-alone without the workbench.
 
 Global layout:
 - Top toolbar
@@ -92,7 +252,7 @@ Global layout:
 
 ### WorkflowDesigner PoC
 
-There is a PoC for the WorkflowDesigner. The PoC worked well. Use it as base. However, it was only there to prototype the look&feel. It did not have the correct JSON schema or storage models.
+There is a PoC for the NodeEditor called "WorkflowDesigner" in `c:\EDF\wamp\www\WorkflowDemo\`. The PoC worked well. Use it as base. However, it was only there to prototype the look&feel. It did not have the correct JSON schema or storage models.
 
 ### Toolbar
 
@@ -109,6 +269,7 @@ The toolbar structure shall be the same as in the Markian editor. Allow workflow
     - Open edge editor
     - Clone node - this does not save the workflow yet! After cloning the editor is opened automatically, so the user can change the new node.
     - Delete node
+    - Save node as template
 - Layout group
     - Auto-layout
     - Reset manual connection points
@@ -128,10 +289,26 @@ Some of the toolbar action are also available in a right-click menu for nodes an
 - Clone (node only)
 - Delete
 - Reset manual connection points (edges only)
+
 ### Keyboard shortcuts
 
 - ctrl+c, ctrl+x, ctrl+v for nodes
 - ctrl+drag to copy a node
+
+### Clipboard operations
+
+TODO
+
+### Sidebar
+
+The sidebar shall show quick info for the selected node:
+
+- id
+- type
+- name
+- description
+
+In simulation mode the sidebar shall show Simulation results as an overview + detailed results for selected node.
 
 ### Canvas elements
 #### Nodes
@@ -148,73 +325,185 @@ Ports are part of node definition. A node can have any number of input and outpu
 
 The number and properties of ports depend on the configuration of the model component behind the node. Thus, if a `SwitchNode` has three cases, we need three output ports. Some nodes (like the `NoOpNode`) can even allow direct configuration of ports in their UXON.
 
+If there are multiple ports on one side, their names should be visible. I like how this looks in Dify. Note the node with approve and reject ports.
+
+![Dify workflow](https://dify.ai/_astro/two-ways-workflow.DwiNhIH9_Z14Jkih.avif)
+
+
+
 ### Node and edge editors
 
 Type specific editors can be opened for nodes and edges showing default editors or other action widgets for the objects behind the nodes of this specific workflow.
 
 ### Node library
 
-Each workflow prototype shall supply a number of node types to show in the node library.
+Each workflow prototype shall supply a number of node types to show in the node library. Edges too if the prototype supports selectable types for its edges
 
 We should have a `NodeTemplate` PHP class, that a prototype can configure to make nodes of this type appear in a common way. The template should set node properies in a way, that the node is recognizable even without any inner UXON config. Of course, when the config is there, the workflow prototype will generate node properties from that config.
 
-### Disabled mode
+Templates are organized in groups and shown in the left sidebar of the graph editor.
 
-Disabled WorkflowDesigner will be used to visualize Workflows without editing. It should still be interactive though: show descriptions of nodes and edges, expand group nodes, open info dialogs, etc.
+#### User templates
+
+Some prototypes can provide a possibility for users to save their own templates. The prototype shall provide an editor widget for the templates and a storage for them. It should also define, in which groups users can place their templates.
+
+### Nested graphs
+
+An important feature of the node editor is the ability to show nested graphs at once.
+
+For example, if we are working on some workflow with a `CallWorkflowNode` (or `CallActionNode` with `CallWorkflow` action), we can click expand on that node and see it's inner graph, which is another workflow. This allows to visualize processes across different model components!
+
+Since it is all nodes and edges, we can even expand nodes housing different workflow types - the editor simply asks its server API to open a node and receives its editor widget. Similarly, it asks to expand a node and receives the inner graph - even if that graph is of a different prototype, it will still have nodes and edges!
+
+Examples:
+- `CallActionNode` with `ActionChain` in it. The chain is also a workflow implementation
+- An autonomous AI agent, that fetches tickets from DevMan, categorizes them andddistributes them between other local autonomous agents. The orchestrator will have `CallAutonomousAgentNode`s, that a workflows themselves. Seeing them in the same editor would allow to visualize the information flow end-to-end: from reading the DevMan ticket through planning, implementing, testing - all the way to giving it back. All steps in this complex process taking part on one installation will become visible and even editable as a continuous graph!
+### Disabled mode, viewer
+
+Disabled NodeEditor will be used to visualize Workflows without editing. It should still be interactive though: show descriptions of nodes and edges, expand group nodes, open info dialogs, etc.
 
 ### Facade integration
 
-We need to reuse the often complex editors for parts of the workflow (mainly nodes and edges). The editors shall still be rendered using the currently active facade. However, we cannot use ShowObjectEditDialog and similar actions as-is because the save data directly. Instead we can use their dialog widget and replace the saving buttons with a JS script, that will pass the data to the big workflow model in the WorkflowDesigner instead of saving it.
+We need to reuse the often complex editors for parts of the workflow (mainly nodes and edges). The editors shall still be rendered using the currently active facade. However, we cannot use ShowObjectEditDialog and similar actions as-is because the save data directly. Instead we can use their dialog widget and replace the saving buttons with a JS script, that will pass the data to the big workflow model in the NodeEditor instead of saving it.
 
-To allow sich a hybrid approcha, we will use a WorkflowEditorMiddleware, that will provide the same server-side API across all facades. The middleware will translate AJAX requests required for a good designer widgets into PHP method calls for the workflow prototype classes, that will be supplied by the different workflow implementations.
+To allow such a hybrid approach, we will use a NodeEditorMiddleware, that will provide the same server-side API across all facades. The middleware will translate AJAX requests required for a good editor widgets into PHP method calls for the workflow prototype classes, that will be supplied by the different workflow implementations.
 
 ### Buttons and permissions
 
-For buttons in the designer, that require server interaction, the workflow prototype will supply button widgets to be placed in the toolbar of the designer widget: e.g. `$workflow->getButtonToEditNode()`. There should be such a method for every button, the WorkflowDesigner needs.
+Since we are going to reuse existing editors for nodes and edges, it is important, that these are rendered by the current UI facade in the same way as if they were regular buttons. All we need to do is to make sure they do not send their data to the UI facade directly, but leave it in the NodeEditor facade element.
 
-The actions will need to be modified for use in the WorkflowDesigner. In most cases, we will replace the primary (save) button with a `CustomFacadeScript` action to pass data to the main editor model.
+The NodeEditor shall implement `IHaveToolbars` and `IHaveButtons` interfaces. It shall populate its toolbars automatically by getting buttons from the workflow prototype. This means, the editor will probably need to be rendered for a specific prototype. It is not quite clear though, how that will work with nested workflows. We expect most buttons to be ShowDialog actions, which are loaded lazily anyway, so chances are, that we could even press the "edit" button for nodes of other prototypes.
 
-Since we will not explicitly perform the actions in the server, their policies will have limited effect. When building the buttons for the toolbar, the WorkflowDesigner should check, if the user has access to the buttons action and only include the button in that case. This will at least allow non-data-dependent policies to work properly.
+Graph prototypes will supply button widgets for every button in the editor, that require server interaction: e.g. `$workflow->getButtonToEditNode()`. There should be such a method for every button, the NodeEditor needs.
 
-### Saving the workflow
+The actions will need to be modified for use in the NodeEditor. In most cases, we will replace the primary (save) button with a `CustomFacadeScript` action to pass data to the main editor model.
 
-The editor keeps all changes in memory until the save button is pressed. When this happens, the entire workflow is sent to the API at once. The middleware needs to translate this into various data sheet create/update operations.
+Since we will not explicitly perform the actions in the server, their policies will have limited effect. When building the buttons for the toolbar, the NodeEditor should check, if the user has access to the buttons action and only include the button in that case. This will at least allow non-data-dependent policies to work properly.
 
-It is important, to know which nodes/edges actually were changed in the WorkflowDesigner. This information should be included in the global JSON model behind the designer, so the API can know, what really changed and take care of changes only, leaving unchanged model components untouched (to avoid changing their create/modified_on timestamps). Similarly, the model must let the API know, which items were created or deleted.
+### Saving the graph
+
+The editor keeps all changes in memory and passes them to the server at once - either as a separate request to the facade (handled by NodeEditorMiddleware) or as regular widget data returned by the data getter of the facade element rendering the widget. 
+
+Saving the data is handled by the node graph or workflow prototype. After all, saving an action chain is very different from saving a set of node and edges in the generic workflow model. So the task of the facade is basically to pass the modified JSON to the correct prototype instance:
+
+- The NodeEditorMiddleware will use the `WorkflowFactory` to instantiate the workflow. If the request does not have a workflow selector, it will create an empty workflow from the prototype. Then it will call `$workflow->update($json)->save()`
+- If the data is transported via regular action data (i.e. the `NodeEditor` widget is used alongside other widgets), the NodeGraphBehavior will take care of saving it. Technically it will use the same logic as the NodeEditorMiddleware, but it will pass the outer transaction to the prototype to ensure atomic save.
+
+In any case, the entire workflow must be saved in a single transaction. If part of an outer action, it must be the outer transaction respectively.
+
+The `save()` method must only save really changed nodes and edges. It is important for prototypes to track real changes! 
+
+## NodeEditorMiddleware
+
+This is the server side API for the NodeEditor - shared between all UI facades. It allows the `NodeEditor` widget to load its data lazily and save it explicitly instead of sending it via regular action request.
+
+It is not quite clear, what saving mechanism is easier to implement and maintain: saving via API middleware or via NodeGraphBehavior. We can implement both and decide later which one to prefer based on practical experience.
+
+### Payload JSON
+
+The payload JSON shall use attribute aliases as keys where possible. Non-attributes shall start with an underscore because attribute aliases cannot.
+
+```
+{
+    widget: <id_of_editor_widget>,
+    page: <alias_of_page>
+    data: {
+        UID:, 
+        PROTOTYPE_PATH: exface/core/Workflos/GenericWorkflow.php, 
+        ALIAS: MyWorkflow, 
+        APP: 0x...,
+        VERSION:, 
+        CONFIG_UXON: {},
+        _NODES: [
+            {
+                UID:,
+                NAME:,
+                DESCRIPTION:,
+                ALIAS:,
+                PROTOTYPE_PATH: <type_of_node>,
+                CONFIG_UXON: {
+                    // node-specific configuration
+                },
+                DIAGRAM_UXON:
+            }
+        ], 
+        _EDGES: []
+    }
+}
+```
+
+### Routes
+
+- api/nodegraph/
+    - workflow/
+        - load
+        - save
+        - expand - load a subgraph for a lazy group node (e.g. one with another graph type)
+    - library/
+        - load
+        - save
+
+### Security
+
+The middleware will not have its own authorization mechanism - it will only work if a non-anonymous session is active.  
+
+However, the middleware must check, if the current user has access to the page housing the editor widget and verify if the widget really exists there. Since we are not performing actions here, we cannot rely on the regular action authorization points, that takes care of these checks normally.
+
+Currently, we do not plan to restrict access to certain workflows only. However, this could be made possible using DataAuthorizationPoint in the future. For now, a user having access to a workflow editor, that is not disabled, shall be able to save workflows.
+
+## NodeGraphBehavior
+
+Identifies its object as a node graph implementation. Can be used to save data provided by the `NodeEditor` widget inside regular action data. The behavior will intercept create/update requests, extract editor data from the data sheet and save it via node graph prototype. 
+
+Using the behavior is an alternative mechanism to saving via NodeEditorMiddleware.
 
 ## Running workflows
 
 Some workflow prototypes are just there for editing and visualization (like for the StateMachineBehavior), others can explicitly be run. Since we want to keep the architecture as open as possible, there should be different types of runnable workflows expecting different input and producing different output.
 
-The most obvious input/output contract is our standard TaskInterface (input) and TaskResultInterface (output) - this is what the `GenericTaskWorkflow` will be. Its configuration is saved in the core generic workflow storage, the input is a task and the output is a task result.
+The most obvious input/output contract is our standard TaskInterface (input) and TaskResultInterface (output) - this is what the `GenericWorkflow` will be. Its configuration is saved in the core generic workflow storage, the input is a task and the output is a task result.
 
 These workflows can be triggered by the `CallWorkflow` action. They are similar to
+
+## Reusing workflows
+
+Workflows can be very complex and valuable. When a good workflow is created, it can be reused in different apps as long as it's input and output contracts are compatible with caller.
+
+We could achieve that with a `CallWorkflowNode`, that has a workflow alias in its config. It would run the external workflow and pass its result to the next node. Maybe it is just a wrapper around `CallActionNode`? That could allow to use input and output mappers while still keeping the config fairly somple.
 
 ## Workflow classes and interfaces
 
 - exface\Core
+    - CommonLogic\
+        - Workflows\
+            - AbstractNodeGraph
+        - Sectors\
+            - WorkflowSelector
+            - WorkflowNodeSelector
     - Interfaces\Workflows
+        - NodeGraphInterface
+        - NodeGraphImolementationInterface
         - WorkflowImplementationInterface
         - WorkflowInterface
-        - WorkflowNodeInterface
+        - GraphNodeInterface
         - StartNodeInterface
         - EndNodeInterface
-        - WorkflowEdgeInterface
-        - WorkflowPortInterface (?)
+        - GraphEdgeInterface
+        - GraphPortInterface
         - SimulatableWorkflowInterface
-        - TaskHandlingWorkflowInterface
+        - RunnableWorkflowInterface
         - TaskHandlingNodeInterface
-    - Workflows\
+        - WorkflowSimScenarioInterface
+        - WorkPackageInterface
+        - DataPackageInterface
+        - TaskPackageInterface
+        - TaskResultPackageInterface
+    - Workflows\  - prototypes go here. Prototype Autosuggest will list these files.
         - Nodes\
             - CallActionNode
             - SwitchNode
-            - ForEachDataRowNode - must have something with a DataSheet as input (e.g. a task) and will call its out-port with a task containing the same sheet with each row separately - similarly to `ActionChain`
-            - GroupNode - just a group of nodes, that does not do anything except grouping
-            - NoOpNode
-            - PlaceholderNode (temp. node, where we can configure everything in the UXON)
-            - TryNode - Group node, that catches errors from any of the inner nodes and offers multiple out-ports: success, error (possible different error ports in future for different errors)
-            - ErrorNode - throws an exception
-        - GenericTaskWorkflow
+            - ...
+        - GenericWorkflow
         - StateMachineBehaviorWorkflow
 - axenox\GenAI
     - Workflows\
@@ -228,69 +517,394 @@ These workflows can be triggered by the `CallWorkflow` action. They are similar 
             - UpdateTicketNode
             - CreateCommentNode
 
-### WorkflowImplementationInterface
+### Interfaces
 
-All classes, that can be loaded into the WorkflowDesigner API must implement this interface.
+#### WorkflowImplementationInterface
+
+All classes, that can be loaded into the NodeEditor API must implement this interface.
 
 - `getWorkflow() : WorkflowInterface` - returns the configured workflow prototype
 
-### WorkflowInterface
+#### NodeGraphInterface
 
-This is the interface for workflow prototypes.
+This is the interface for all node graph prototypes.
 
 - getName()
 - getDescription()
+- getVersion()
+- getAliasWithNamespace()
+- getAliasWithNamespaceAndVersion()
 - getButtonToEditWorkflow()
 - getButtonToEditNode()
 - getButtonToEditEdge()
-- saveWorkflowUxon()
-- loadWorkflowUxon()
+- update($uxon) - update the inner model (but not the storage) - probably, same as `importUxonObject()`
+- save(?DataTransactionInterface $transaction = null) - save the current configuration. Passing the transaction will allow to place the operation in a larger transactional context.
+- reload() - reload the current configuration from storage
 
-### TaskHandlingWorkflowInterface
+#### WorkflowInterface
 
-These workflows can run triggerd by a TaskInterface instance. The GenericTaskWorkflow is one of them. These workflow prototypes will need to know, which node to pass the task to initially. The GenericTaskWorkflow should allow some configuration to pick the correct start node depending on the task type (interface). On the other hand, we could iterate over all start tasks and ask them if they support the task we have and find the best fit: there should be one for ScheduledTask, one for AiPrompt, etc.
+Extends `NodeGraphInterface`
 
-- handle($task)
-### SimulatableWorkflowInterface
+#### RunnableWorkflowInterface
 
-- simulate($task)
+These workflows can run triggerd by a work package instance. The GenericWorkflow is one of them.
 
-## Workflow prototypes
+These workflow prototypes will need to know, which node to pass the task initially. They will go through all start nodes and ask each, if it is responsible for the given WP and trigger. Thus, a `StartWithActionNode` should know its action and will check, if the trigger is that particular action.
 
-- GenericTaskWorkflow
-- StateMachineBehaviorWorkflow
+- run($workPackage, $trigger)
+#### SimulatableWorkflowInterface
+
+- `simulate($scenario)`
+- `getSimulationScenarioPrototype()` - UXON schema class responsible for simulation input. This can be used to build an UXON editor widget for simulation input.
+
+### Selectors
+
+We will need selectors for
+- generic task workflows (e.g. to select a workflow in `CallWorkflow` action) - UID or alias.
+- workflow prototypes - alias, class name or file path. A MetaObject will be needed to make the selectable via InputComboTable
+- node prototypes - alias, class name or file path. A MetaObject will be needed to make the selectable via InputComboTable
+
+Many workflow prototypes based on existing components will use selectors of these components. For example, the `ActionChainWorkflow` will need the action selector, while the `DataFlowWorkflow` will need a data flow selector.
+
+### Factories
+
+A central `WorkflowFactory` shall be able to create instances of any type of workflow. It will provide `createXXX()` methods for the generic workflow storage too.
+
+- `createNodeGraph(WorkbenchInterface $workbench, string $prototypeSelector, string $workflowSelector) : NodeGraphInterface` - generic factory method, that reads any workflow from the model. Since only prototypes know how their data is stored, the factory can only instantiate the prototype. 
+- `createWorkflow($workbench, string $workflowSelector) : WorkflowInterface` - creates an instance for a selector pointing to the generic workflow storage. The prototype is stored there, so we only need the alias or UID.
+- `createWorkflowFromPrototype($workbench, string $prototypeSelector)` - creates an empty instance of the given prototype (required to create new workflows)
+
+When a graph prototype is instantiated, it should take care of loading its data (nodes and edges) itself because the central factory does not know, where it is stored.
+
+### Graph prototypes
+
+#### GenericNodeGraph
+
+A freely definable node graph, not necessarily a workflow. Will be stored in the generic workflow storage to allow quick visualizations.
+
+For example, if a client wishes to have a configurable flow of anything - we can put together a realistic visual configurator using the GenericNodeGraph and demonstrate, how it would look.
+
+This prototype does not have a built-in template library, but templates can be created from nodes in the editor directly. This will help design new workflow prototypes: not only an example workflow can be created, but also visual styles for required node types. These configurable templates are just nodes with full or partial configuration.
+
+Custom templates shall be saved in the workflow UXON:
+
+```
+{
+	templates_for_nodes: [
+		{
+			group_name:, 
+			nodes: [
+				{}
+			]
+		}
+	], 
+	templates_for_edges: []
+}
+```
+
+#### GenericWorkflow
+
+This prototype uses the core workflow storage, but produces runnable Workflows, that can be invoked by the `CallWorkflow` action.
+
+In contrast to the GenericNodeGraph, the GenericWorkflow is specifically designed to represent executable workflows. It relies on the core workflow storage and supports the invocation of workflows through start nodes like the `CallWorkflow` action.
+
+#### StateMachineBehaviorGraph
+
+#### ActionChainWorkflow
+
+#### DataFlowWorkflow
+
+### Package prototypes
+
+In Workflows work packages travel along the edges from node to node.
+
+Workflow packages can be different, but they all must be conertable to UXON. This way, their contents can be used in placeholders like `[#~wp:$.task#]` independently of their type. Other placeholders may be type specific: e.g. nodes working with data can also offer `[#~data:#]` placeholders (or you could access task and result data separately via generic placeholder).
+
+Nodes may be generic (support any WP incoming) or require specific WP type. In fact, this can even differ per port.
+
+#### GenericWorkflowPackage
+
+This is just a parameter bag similar to `GenericTask`. Parameters can be scalar values, arrays or objects. However, only scalars and arrays can be directly converted to UXON. Objects can only be converted if the implement `ICanBeConvertedToUxon` interface.
+
+#### Data Packages
+
+Interface for WPs with DataSheets
+
+- `getDataSheet():?DataSheetInterface`
+- `hasData():bool`
+
+Common interface for many WP types: task packages, event packages, etc. Since many of them are wrappers for different types of objects (with and without data), this interface basically means, CAN transport data.
+
+#### Task packages
+
+Wraps `TaskInteface`. Publish task input data via `DataPackageInterface::getDataSheet()`.
+
+#### Task result package
+
+Wraps task results. Publishes result data in contrast to `TaskPackage`. Also implements `TaskPackageInterface`.
+
+Generic `~wp` placeholders can access `~wp:$.task` and `~wp:$.result`
+
+#### AI packages
+
+Do we need special packages for `AiPrompt` and `AiResponse`? Taks/result packages are probably fine for now.
+
+#### Event packages
+
+Produced by `StartWithEvent` nodes. Implements `DataPackageInterface`.
+
+#### HttpMessagePackage
+
+Wraps an HTTP request and optionally the corresponding response. Allows placeholders to for response and request properties by converting both to JSON.
+
+Attempts to covert bodies to JSON too. Obviously only if possible (e.g. for JSON and url encoded bodies) - otherwise only allows to access the body as a whole.
+
+- `$.request.url.path`
+- `$.request.url.params.myparam`
+- `$.response.body.path.in.json`
+
+#### Error packages
+
+Contain an exception. An error port will issue a error package, which can be transformed by an error node into something else.
+
+Can Exceptions have data? Probably, this can also implement `DataPackageInterface`.
+
+#### Workflows without packages
+
+Not all Workflows need packages. Non-runnable ones like `StateMachineBehaviorWorkflow` do not need packages.
+
+### Port prototypes
+
+#### Generic ports
+
+#### Task ports
+
+Support WPs with TaskInterface
+
+#### Data ports
+
+#### Error ports
+
+Some nodes have special on-error ports, that produce `ErrorPackages` and allow to handle errors explicitly.
+
+
+### Node prototypes
+
+#### GenericNode
+
+Completely configurable, like in the WorkflowDesigner PoC. UXON allows to describe ports, color, icon and even node type name freely. This will allow to visualize any future type of node.
+
+When we model a new node graph using these nodes, it shall look like the real one in future. Consequently, when the new prototypes are implemented, they shall look like the configured generic nodes.
+
+#### GroupNode
+
+Generic group node. Can contain any other nodes. Everything configurable: name, icon, color.
+
+#### CallActionNode
+
+Calls an action. Make it similar to `CallActionTool` in `axenox.GenAI`.
+
+One port on each side. Returns TaskResult wrapped in a TaskResultPackage.
+
+
+```
+{
+	action: {
+		alias:
+	}, 
+	task: {
+		class:, 
+		data: [#~wp:$.data#]
+	}
+}
+```
+
+The `task` property is optional. If omitted, the work package will be passed if it implements TaskInterface. However, we can customize the task here.
+
+#### CallWebServiceNode
+
+#### ForEachJsonPathNode
+
+Group node, that can contain any number of any other nodes.
+
+Accepts any package since all of them can be converted to UXON/JSON.
+
+```
+{
+	json: [#~wp:$.response.body#], 
+	foreach: $.items, 
+	output: {
+		class: // only if need another one than on in-side, 
+		message: Processed [#~count#] items
+	}	
+}
+```
+
+Creates a `GenericWorkPackage` for every JSONpath match and passes it to the first inner node.
+
+On the out side there is a single port. The outgoing package is freely configurable.
+
+If the output needs to contain/combine data from the iterations, a merge node is needed before output - e.g. a LogBookNode.
+
+#### ForEachDataRowNode
+
+Another foreach node - this time, we create new data packages for every row in the input data package.
+
+To combine all rows back to a single data sheet, use a `DataMergeNode` at the end.
+
+#### LogBookNode
+
+Adds a line to an internal notebook for every input package. The line can contain placeholders filled from input.
+
+Can be used to build a combined result message in `ForEach` nodes. Each would produce a new line in the Logbook.
+
+Produces any type of package on the out side. The Logbook markdown can be used as text placeholder.
+
+#### DataMergeNode
+
+Multiple input data packages are merged into a single data sheet. Allows any package, allows to set a DataSheet on the out side (e.g task/result packages).
+
+#### CallAiAgentNode
+
+Call an agent and put it's response somewhere in the response.
+
+One port on each side. Return an `AiRespone` wrapped in a `TaskPackage`.
+
+```
+{
+	agent: my.App.TicketReviewer, 
+	prompt: {
+		data: [#~wp:data#]
+	}, 
+	response_output_path: $.data.rows[0].MY_ATTR
+}
+```
+
+In future we could extend the config to be able to specify a response schema and use its properties as placeholders in the result.
+
+#### CallAiAgentWorkerNode
+
+Calls an agent and lets it do some work returning a state and a response text. The node has as many out-ports as there are states.
+
+```
+{
+	agent: my.App.TicketReviewer, 
+	prompt: {
+		message: [#~wp:#]
+	}
+}
+```
+
+#### ErrorNode
+
+Throws a defined exception. The class, message, code and hint are configurable.
+
+#### TryNode
+
+Try-catch around one or more nodes. Three out-ports: ok, catch, finally.
+
+#### StateMachineStateNode
+
+Special node for `StateMachineBehavior` states.
 
 ## Generic workflow storage
+
+The core shall provide the storage for GenericWorkflow configs. This means, designers can create Workflows, that takes `TaskInterface` as input directly in the core. These Workflows can be triggered by `CallWorkflow` Action and run synchronously - similarly to `ActionChain`. These generic Workflows should make it easy to design Workflows for any app.
+
+The GenericWorkflow prototype supports any `TaskHandlingNodeInterface` nodes. So it's node library will search all node prototypes
+
+One of the first use cases for generic Workflows will be Autonomous AI flows. Technically they are just generic Workflows with `CallAgentNode`s inside, that can be triggered by scheduler or via AI chat. They will have a separate `AutonomousAiWorkflow` prototype, that extends from `GenericWorkflow`. It is not clear yet, if this prototype will have any own implementation, but we need a separate prototype for filtering.
 
 ### Tables
 
 - exf_workflow
     - name, description
     - alias - чтобы можно было указать в [[CallWorkflow]].
-    - app_oid - workflow можно экспортировать как часть модели серез [[MetamodelInstaller]].
-- exf_workflow_node - от прототипа и конфига тут зависят порты.
+    - app_oid - nullable - workflow можно экспортировать как часть модели серез [[MetamodelInstaller]].
+    - version - no null, default "1.0"
+- exf_workflow_node - each node is a row here. Which nodes are possible depends on the prototype.
     - workflow_oid
     - name, description
+    - alias (node alias is the in-workflow id, not the UID)
+    - parent_alias - nullable - indicates the parent node in case it belongs to a group node. Whether a node can be a group node (or be expanded) depends on the prototype and is not saved here explicitly.
     - prototype_path
     - config_uxon
-    - diagram_uxon - JSON with position, size, color, icon, etc. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
+    - diagram_uxon - JSON with diagram coordinates. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
 - exf_workflow_edge
-    - from_node_oid
+    - from_node_oid - UID of the from-node in the DB
     - from_port_alias
-    - to_node_oid
+    - to_node_oid - UID of the to-node in the DB
     - to_port_alias
     - prototype_path
     - config_uxon
+    - diagram_uxon - coordinates of corners, etc.
 - exf_workflow_sim_scenario
     - name, description
     - input_uxon
+
+### User interface
+
+A new page shall be created in `Administration > Metamodel > Workflows`. It will list all workflows
+
+Columns
+
+- name
+- app alias, workflow alias, version
+- prototype path
+- number of nodes
+- description - `Left(60)`
+- modified_on, modified_by
+
+Buttons:
+
+- New (regular default editor)
+- Edit (opens a dialog with only the NodeEditor saving via middleware), bound to double click
+- Open (default editor)
+- Copy
+- Delete
+
+### Selector and factory
+
+Alias selector with optional name space and version - similar to `AiAgentSelector`.
+
+The `WorkflowFactory` will take care of instantiating graphs and workflows stored in the generic model with support for version-less selectors - very similar to `AiFactory` agent instantiation.
+
+To load node and edge data, these workflows will call `ModelLoader::loadWorkflow()` (for graphs too - the name is easier to understand than loadNodeGraph).
+
+### Saving changes
+
+Track changes inside the prototype, translate changed nodes and edges into DataSheet rows and save them via DataSheet API. This will automatically check permissions, apply default values, etc.
+
+One instance of the prototype will represent one specific workflow version. New versions can only be created from scratch or by copying an existing one. 
+
+### Installer
+
+Extend the `MetaModelInstaller` to export generic workflow data in the following structure:
+
+- Model/Workflows/
+  - my.App.MyWorkflow/2.0/
+    - WORKFLOW.json
+    - WORKFLOW_NODE.json
+    - WORKFLOW_EDGE.json
 
 ## Simulation
 
 One of the big problems of current multi-editor workflow models is trying out the config. We currently need to edit the nodes, save them (close the editors), visit a UI page, navigate to the place where the workflow can be started, start it for some demo data, see logs or traces to dig in. This is slow and often frustrating - especially if test data needs to be recreated.
 
-The new WorkflowDesigner will simplify this! It will allow to define example input data (reusable!) for different scenarios and run the workflow right from the editor. The flow chart should show the path this particular runnhas taken. Such simulation scenarios shall be saved for reuse.
+The new NodeEditor will simplify this! It will allow to define example input data (reusable!) for different scenarios and run the workflow right from the editor. The flow chart should show the path this particular runnhas taken. Such simulation scenarios shall be saved for reuse.
 
 Simulation shall be done on server-side by the workflow prototype. Not all prototypes will support it.
 
-In addition to the input data, sim scenarios will probably need some extra configuration. For example, the prototype could add listeners to data writes of certain objects and prevent them. This would allow to reuse the same data over and over again! 
+### Simulation scenarios
+
+In addition to the input data, sim scenarios will probably need some extra configuration. For example, the prototype could add listeners to data writes of certain objects and prevent them. This would allow to reuse the same data over and over again!
+
+This means, simulation scenarios are also UXON prototypes. Different workflow prototypes may require different specario prototypes. The scenario models defined in the NodeEditor fill a scenario prototype with configuration.
+
+### Simulatable nodes
+
+Simulation will need to make sure, that no changes are made anywhere. It is not quite clear yet, if nodes need a separate `simulate()` method (and SimulatableWorkflowNodeInterface) or if some event listeners registered by the workflow and mocking changes are enough. Ideally, as many Workflows should be simulatable as possible.
+
+### Simulated WPs
+
+Some nodes may need result WPs/data provided explicitly in the scenario definition. In this case, the nodes can be referenced by their ID. 

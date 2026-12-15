@@ -3,9 +3,11 @@ namespace exface\Core\Facades\AbstractAjaxFacade;
 
 use exface\Core\CommonLogic\Tasks\HttpTask;
 use exface\Core\DataTypes\ListDataType;
+use exface\Core\DataTypes\RangeDataType;
 use exface\Core\Exceptions\Facades\WidgetFacadeRenderingError;
 use exface\Core\Exceptions\Widgets\WidgetLogicError;
 use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsListFormatter;
+use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsRangeFormatter;
 use exface\Core\Facades\AbstractHttpFacade\FacadeResolver;
 use exface\Core\Facades\AbstractHttpFacade\Middleware\TaskReader;
 use exface\Core\Interfaces\Facades\HttpFacadeInterface;
@@ -86,6 +88,9 @@ use Psr\Http\Message\UriInterface;
  */
 abstract class AbstractAjaxFacade extends AbstractHttpTaskFacade implements HtmlPageFacadeInterface
 {
+    const REQUEST_PARAM_INPUT_DATA = 'data';
+    const REQUEST_PARAM_PREFILL_DATA = 'prefill';
+    
     private $elements = [];
     
     /**
@@ -406,6 +411,9 @@ HTML;
     public function getDataTypeFormatter(DataTypeInterface $dataType)
     {
         switch (true) {
+            case $dataType instanceof RangeDataType:
+                $endpointType = $dataType->getEndpointDataType();
+                return new JsRangeFormatter($dataType, $endpointType === null ? new JsTransparentFormatter($dataType) : $this->getDataTypeFormatter($endpointType));
             case $dataType instanceof ListDataType: return new JsListFormatter($dataType, $this->getDataTypeFormatter($dataType->getValuesDataType()));
             case $dataType instanceof EnumDataTypeInterface: return new JsEnumFormatter($dataType);
             case $dataType instanceof NumberDataType: return new JsNumberFormatter($dataType);
@@ -443,11 +451,11 @@ HTML;
             ]
         );
         
-        $middleware[] = new DataUrlParamReader($this, 'data', 'setInputData');
+        $middleware[] = new DataUrlParamReader($this, static::REQUEST_PARAM_INPUT_DATA, 'setInputData');
         $middleware[] = new QuickSearchUrlParamReader($this, 'q', 'getInputData', 'setInputData');
         $middleware[] = new PrefixedFilterUrlParamsReader($this, $this->getUrlFilterPrefix(), 'getInputData', 'setInputData');
         
-        $middleware[] = new DataUrlParamReader($this, 'prefill', 'setPrefillData');
+        $middleware[] = new DataUrlParamReader($this, static::REQUEST_PARAM_PREFILL_DATA, 'setPrefillData');
         
         return $middleware;
     }
@@ -478,6 +486,11 @@ HTML;
             case $result instanceof ResultDataInterface:
                 $json = $this->buildResponseData($result->getData(), ($result->getTask()->isTriggeredByWidget() ? $result->getTask()->getWidgetTriggeredBy() : null));
                 $json["success"] = $result->getMessage();
+                // Tell the widget, that its unsaved changes were merged into the data, so they still count as
+                // unsaved. Not after write operations: the data is stored now, so it is not user input anymore.
+                if ($result->getData()->hasUserInput() && ! $result->isDataModified()) {
+                    $json["user_input"] = true;
+                }
                 break;
                 
             case $result instanceof ResultWidgetInterface:

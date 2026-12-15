@@ -55,6 +55,12 @@ required column expressions in its `getRequiredExpressions()` method. This
 way, the mapper knows, what data it needs and can read it once  for the 
 entire data sheet before performing the mappings.
 
+Declare only columns needed from the **source** object. Filter-to-column mappings consume filters,
+not SELECT columns, so their `getRequiredExpressions()` returns no column requirements.
+For mapped joins between different objects, destination keys produced by earlier mappings must not
+be declared as source attributes. `DataJoinMapping` resolves new `join_on_columns` keys against the
+current destination when it executes; ReadData explicitly prepares its own left keys before reading.
+
 ## Order of mappings
 
 Mappings inside of a mapper are placed in an array and executed 
@@ -66,4 +72,8 @@ desired order (using the generic `mappings` UXON property), but in reality
 it is much easier to use some of the autosuggested type-specific 
 properties: `column_to_column_mappings`, `lookup_mappings`, etc. The 
 corresponding setter methods are called in the order of UXON properties, 
-thus resulting in groups of mappings of the same type in the final array. 
+thus resulting in groups of mappings of the same type in the final array.
+
+Put producers of destination keys before joins using them, including nested joins. Preserve
+registration order; do not globally reorder mapping types. The complete mapped-join contract and
+examples are documented in [ReadData joins](../../Docs/Creating_UIs/ReadData_joins.md).

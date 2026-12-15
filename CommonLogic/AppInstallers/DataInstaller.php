@@ -6,6 +6,9 @@ use exface\Core\Behaviors\ValidatingBehavior;
 use exface\Core\CommonLogic\Model\CustomAttribute;
 use exface\Core\CommonLogic\DataSheets\DataColumn;
 use exface\Core\DataTypes\ArrayDataType;
+use exface\Core\DataTypes\BooleanDataType;
+use exface\Core\DataTypes\NumberDataType;
+use exface\Core\DataTypes\SemanticVersionDataType;
 use exface\Core\DataTypes\TextDataType;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\CommonLogic\UxonObject;
@@ -695,7 +698,7 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
                     // loader in a different order (e.g. between DB engines without a guaranteed sort)
                     $uxon = $this->reorderColumnsLikePreviousFile($uxon, $prevPath);
                     $result[array_key_last($result)] .= ' - changed ' . $sheet->countRows();
-                    $fileManager->dumpFile($filePath, $uxon->toJson(true));
+                    $fileManager->dumpFile($filePath, $uxon->toJson(true, numericsAsNumbers: false));
                 }
             }
         } else {
@@ -730,7 +733,7 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
             // loader in a different order (e.g. between DB engines without a guaranteed sort)
             $uxon = $this->reorderColumnsLikePreviousFile($uxon, $prevPath);
             $result[0] .= ' - changed ' . $sheet->countRows();
-            $contents = $uxon->toJson(true);
+            $contents = $uxon->toJson(true, numericsAsNumbers: false);
             $fileManager->dumpFile($filePath, $contents);
         }
         
@@ -838,6 +841,13 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
         return DataColumn::sanitizeColumnName($column['name'] ?? $expression);
     }
     
+    /**
+     * Prepare model cells for readable JSON without inferring types from numeric-looking text.
+     *
+     * @param DataSheetInterface $sheet
+     * @param array[]|null $rows Export subset, or null to use all decrypted sheet rows.
+     * @return array[]
+     */
     protected function exportModelRowsPrettified(DataSheetInterface $sheet, array $rows = null) : array
     {
         $rows = $rows ?? $sheet->getRowsDecrypted();
@@ -852,6 +862,33 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
                         if ($val !== null && $val !== '') {
                             $valEncrypted = EncryptedDataType::encrypt($salt, $val, EncryptedDataType::ENCRYPTION_PREFIX_DEFAULT);
                             $rows[$i][$colName] = $valEncrypted;
+                        }
+                    }
+                    break;
+                case $dataType instanceof NumberDataType:
+                    foreach ($rows as $i => $row) {
+                        $val = $row[$colName] ?? null;
+                        if (is_string($val) && is_numeric($val)) {
+                            $rows[$i][$colName] = $val + 0;
+                        }
+                    }
+                    break;
+                case $dataType instanceof BooleanDataType:
+                    // Keep the existing JSON representation of flags returned by SQL as strings.
+                    foreach ($rows as $i => $row) {
+                        $val = $row[$colName] ?? null;
+                        if ($val === '0' || $val === '1') {
+                            $rows[$i][$colName] = (int) $val;
+                        }
+                    }
+                    break;
+                case $dataType instanceof SemanticVersionDataType:
+                    foreach ($rows as $i => $row) {
+                        $val = $row[$colName] ?? null;
+                        if (is_int($val)) {
+                            $rows[$i][$colName] = (string) $val;
+                        } elseif (is_float($val)) {
+                            $rows[$i][$colName] = $dataType::cast($val);
                         }
                     }
                     break;
@@ -1187,7 +1224,7 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
                                 $rows[$i][$colName] = $val = $valDecrypt;
                             }
                             if (($dataType->getInnerDataType() instanceof JsonDataType) && is_array($val)) {
-                                $rows[$i][$colName] = (UxonObject::fromArray($val))->toJson();
+                                $rows[$i][$colName] = UxonObject::fromArray($val)->toJson(numericsAsNumbers: false);
                             }
                         }
                         break;
@@ -1196,7 +1233,7 @@ class DataInstaller extends AbstractAppInstaller implements AppExporterInterface
                             $val = $row[$colName];
                             if (is_array($val)) {
                                 $val = $this->textFromArrayRecursive($val);
-                                $rows[$i][$colName] = (UxonObject::fromArray($val))->toJson();
+                                $rows[$i][$colName] = UxonObject::fromArray($val)->toJson(numericsAsNumbers: false);
                             }
                         }
                         break;

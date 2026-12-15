@@ -1,9 +1,8 @@
 <?php
 namespace exface\Core\Interfaces\Actions;
 
-use exface\Core\Interfaces\Model\MetaObjectInterface;
+use exface\Core\Interfaces\Model\MetaObjectEffectInterface;
 use exface\Core\Interfaces\Model\MetaRelationPathInterface;
-use exface\Core\Interfaces\iCanBeConvertedToUxon;
 
 /**
  * An action can have one or more effects, each indicating that it modifies a meta object.
@@ -20,7 +19,7 @@ use exface\Core\Interfaces\iCanBeConvertedToUxon;
  * @author Andrej Kabachnik
  *        
  */
-interface ActionEffectInterface extends iCanBeConvertedToUxon
+interface ActionEffectInterface extends MetaObjectEffectInterface
 {
     /**
      * Returns the action that causes the effect.
@@ -30,22 +29,10 @@ interface ActionEffectInterface extends iCanBeConvertedToUxon
     public function getAction() : ActionInterface;
     
     /**
-     * 
-     * @return MetaObjectInterface
-     */
-    public function getEffectedObject() : MetaObjectInterface;
-    
-    /**
      * Returns the relation path from the actions object to the effected object.
      * 
      * @return MetaRelationPathInterface|NULL
      */
     public function getRelationPathToEffectedObject() : ?MetaRelationPathInterface;
     
-    /**
-     * Returns the name of the effect. 
-     * 
-     * @return string
-     */
-    public function getName() : string;
 }

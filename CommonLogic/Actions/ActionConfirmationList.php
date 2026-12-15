@@ -132,18 +132,44 @@ class ActionConfirmationList extends EntityList implements ActionConfirmationLis
     }
 
     /**
+     * Returns the confirmations to show if the action is performed with unsaved changes
+     * 
+     * The returned list is a filtered view: it shares the confirmation widgets with this list, but
+     * reading it never changes their configuration (in particular, it does not disable them).
+     * 
+     * If the action enabled the unsaved changes warning (e.g. `GoBack` does so by default), but
+     * no such confirmation was configured explicitly, the default warning is created lazily on
+     * the first read. It is registered in this list, so every further read returns the same
+     * widget instead of creating another one. The default is added at the END of this list, so it
+     * comes after confirmations for the action itself. This does not matter for facades: they ask
+     * for the unsaved changes confirmations and the action confirmations separately. Custom
+     * confirmations configured later via `confirmation_for_unsaved_changes` are prepended to the
+     * list, so they stay in front of the default.
+     * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Actions\ActionDataCheckListInterface::getConfirmationsForUnsavedChanges()
      */
     public function getConfirmationsForUnsavedChanges() : self
     {
-        $list = $this->filter(function(ConfirmationWidgetInterface $widget){
-            return $widget->getDisabledIfNoChanges() === true;
-        });
-        if ($this->isDisabledForUnsavedChanges() === false) {
+        $list = new static($this->getWorkbench(), $this->getParent());
+        foreach ($this as $confirmation) {
+            if ($this->isForUnsavedChanges($confirmation)) {
+                // append() instead of add() or filter(): add() would disable the shared widgets
+                // because the new list starts with its own default flags
+                $list->append($confirmation);
+            }
+        }
+        // Create the default warning only if
+        // - there is no confirmation for unsaved changes yet - otherwise we would add a duplicate
+        //   every time this method is called
+        // - the warning was not turned off - e.g. by `confirmation_for_unsaved_changes: false`
+        if ($list->isEmpty() && ! $this->isDisabledForUnsavedChanges()) {
             $conf = $this->createConfirmationForUnsavedChanges();
-            $this->prepend($conf);
-            $list->add($conf);
+            // Register the default in this list to make later reads return the same widget. It
+            // goes to the end of the list: its position only matters relative to other unsaved
+            // changes confirmations and there are none at this point.
+            $this->add($conf);
+            $list->append($conf);
         }
         return $list;
     }

@@ -106,17 +106,15 @@ class ComponentRegistry implements ComponentRegistryInterface
 
     /**
      * {@inheritDoc}
-     * @see ComponentRegistryInterface::getComponentSaveData()
+     * @see ComponentRegistryInterface::getComponentObjects()
      */
-    public function getComponentSaveData(string $component) : ?UxonObject
+    public function getComponentObjects(string $component) : array
     {
         $componentModel = $this->getComponentModel($component);
         if ($componentModel === null) {
             throw new InvalidArgumentException('Unknown component type "' . $component . '"');
         }
-
-        $saveData = new UxonObject($componentModel['save_component_data'] ?? []);
-        return $saveData->isEmpty() ? null : $saveData;
+        return $componentModel['model']['objects'] ?? [];
     }
     
     protected function canInstantiate(string $component) : bool
@@ -214,7 +212,11 @@ class ComponentRegistry implements ComponentRegistryInterface
         return $this->workbench;
     }
     
-    protected function getComponentModel(string $component) : ?array
+    /**
+     * {@inheritDoc}
+     * @see ComponentRegistryInterface::getComponentModel()
+     */
+    public function getComponentModel(string $component) : ?array
     {
         $component = mb_strtolower($component);
         return $this->config[$component] ?? null;

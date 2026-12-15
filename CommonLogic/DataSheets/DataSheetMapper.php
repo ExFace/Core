@@ -200,6 +200,8 @@ class DataSheetMapper implements DataSheetMapperInterface
         
         $fromSheetWasEmpty = $fromSheet->isEmpty();
         $freshStamp = $fromSheet->getFreshStamp();
+        // Mapped user input is still user input - remember it before the from-sheet gets prepared
+        $userInput = $fromSheet->hasUserInput();
         
         $logbook = $logbook ?? new MarkdownLogBook('Data mapper');
         $logbook->addLine('Mapping ' . $fromSheet->countRows() . ' rows of **' . $fromSheet->getMetaObject()->__toString() . '** to **' . $this->getToMetaObject()->__toString() . '**');
@@ -343,10 +345,20 @@ class DataSheetMapper implements DataSheetMapperInterface
             $logbook->addLine('Emptied to-data because `inherit_empty_data` is `true`');
         }
         
-        // Refresh data if needed
+        if ($userInput) {
+            $toSheet->setUserInput(true);
+            $logbook->addLine('To-data contains unsaved user input because the from-data does');
+        }
+        
+        // Refresh data if needed. Never refresh user input: reading would replace the user's values
+        // with those from the data source.
         if ($this->getRefreshDataAfterMapping()) {
-            $toSheet->dataRead();
-            $logbook->addLine('Refreshed to-data: read ' . $toSheet->countRows() . ' rows');
+            if ($toSheet->hasUserInput()) {
+                $logbook->addLine('**WARNING:** Skipped `refresh_data_after_mapping` because the to-data contains unsaved user input');
+            } else {
+                $toSheet->dataRead();
+                $logbook->addLine('Refreshed to-data: read ' . $toSheet->countRows() . ' rows');
+            }
         }
         
         // Remove duplicate rows if explicitly required or the sheet has a UID column. If there is a UID column,
@@ -389,6 +401,11 @@ class DataSheetMapper implements DataSheetMapperInterface
         // If the sheet is empty, just fill it with the required columns and read everything 
         // (no UID values to filter in this case)
         if ($data_sheet->isEmpty() && $this->getReadMissingFromData() !== false) {
+            // An empty user input sheet means, the user has no rows - do not invent rows from the data source!
+            if ($data_sheet->hasUserInput()) {
+                if ($logbook !== null) $logbook->addLine('Not reading anything for empty data sheet with user input', 1);
+                return $data_sheet;
+            }
             foreach ($this->getMappings() as $map){
                 foreach ($map->getRequiredExpressions($data_sheet) as $expr) {
                     $data_sheet->getColumns()->addFromExpression($expr);
@@ -1245,6 +1262,9 @@ class DataSheetMapper implements DataSheetMapperInterface
     
     /**
      * Set to TRUE to read data after all mappings were performed.
+     * 
+     * This is ignored if the mapped data contains unsaved user input (e.g. current rows of an
+     * editable widget): reading again would replace the user's values with those from the data source.
      * 
      * @uxon-property refresh_data_after_mapping
      * @uxon-type boolean

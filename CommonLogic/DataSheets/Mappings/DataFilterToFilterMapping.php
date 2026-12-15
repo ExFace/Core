@@ -10,6 +10,9 @@ use exface\Core\Interfaces\Debug\LogBookInterface;
 /**
  * Maps all filters matching the given expression from one sheet to corresponding filters of another.
  * 
+ * By default, the resulting to-filter will have the same `comparator` as the from-filter. You can
+ * enforce a specific comparator by setting `to_comparator` in the mapping.
+ * 
  * If `inherit_filters` is set in the mapper, matching filters will NOT be inherited by
  * default (because they are transformed to columns). If you want them to get inherited,
  * set `prevent_inheriting_filter` to `false` for this mapping.
@@ -109,7 +112,9 @@ class DataFilterToFilterMapping extends DataColumnMapping
     }
 
     /**
-     * Use this comparator in the to-filter instead of the one used in the from-filter
+     * Use this comparator in the to-filter instead of the one used in the from-filter.
+     * 
+     * By default, the resulting to-filter will have the same `comparator` as the from-filter.
      *
      * @uxon-property to_comparator
      * @uxon-type metamodel:comparator

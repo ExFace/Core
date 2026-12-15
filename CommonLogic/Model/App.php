@@ -50,6 +50,7 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\CommonLogic\AppInstallers\MetaModelInstaller;
 use exface\Core\CommonLogic\AppInstallers\ComponentRegistryInstaller;
+use exface\Core\CommonLogic\AppInstallers\AppDocsInstaller;
 
 /**
  * This is the base implementation of the AppInterface aimed at providing an
@@ -486,9 +487,10 @@ class App implements AppInterface
     {
         $installerContainer = new AppInstallerContainer($this->getSelector());
         
-        // Add the model installer by default
+        // Add the default app installers
         $installerContainer->addInstaller(new MetaModelInstaller($this->getSelector()));
         $installerContainer->addInstaller(new ComponentRegistryInstaller($this->getSelector()));
+        $installerContainer->addInstaller(new AppDocsInstaller($this->getSelector()));
         
         // DEPRECATED! Add the injected installer if provided
         if ($injected_installer !== null) {

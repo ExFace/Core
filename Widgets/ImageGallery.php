@@ -6,6 +6,7 @@ use exface\Core\Widgets\Traits\iCanUseProxyFacadeTrait;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
 use exface\Core\DataTypes\ImageUrlDataType;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\CommonLogic\Constants\Icons;
 use exface\Core\Widgets\Parts\Uploader;
 use exface\Core\CommonLogic\WidgetDimension;
 use exface\Core\Interfaces\Widgets\iTakeInput;
@@ -15,6 +16,7 @@ use exface\Core\DataTypes\BooleanDataType;
 use exface\Core\Exceptions\LogicException;
 use exface\Core\Facades\HttpFileServerFacade;
 use exface\Core\Factories\FacadeFactory;
+use exface\Core\Factories\WidgetFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\Interfaces\Widgets\iCanEditData;
 use exface\Core\Interfaces\Model\Behaviors\FileBehaviorInterface;
@@ -175,12 +177,16 @@ class ImageGallery extends Data implements iCanEditData, iCanUseProxyFacade, iTa
     private $thumbnailUrlColumn = null;
     
     private $orientation = self::ORIENTATION_HORIZONTAL;
+
+    private string $thumbnailAspectRatio = '4*3';
     
     private $uploader = null;
     
     private $uploaderUxon = null;
     
     private $uploadEnabled = false;
+
+    private ?Button $buttonToRemoveSlide = null;
     
     private $downloadEnabled = true;
     
@@ -387,10 +393,62 @@ class ImageGallery extends Data implements iCanEditData, iCanUseProxyFacade, iTa
         $this->orientation = $value;
         return $this;
     }
+
+    /**
+     * Sets the maximum thumbnail width relative to its height, without cropping the image.
+     *
+     * Use `width*height` with two positive integers, for example `16*9` for wider thumbnails.
+     *
+     * @uxon-property thumbnail_aspect_ratio
+     * @uxon-type string
+     * @uxon-default 4*3
+     *
+     * @param string $value
+     * @return ImageGallery
+     */
+    public function setThumbnailAspectRatio(string $value) : ImageGallery
+    {
+        if (!preg_match('/^\s*([1-9][0-9]{0,8})\s*\*\s*([1-9][0-9]{0,8})\s*$/D', $value, $matches)) {
+            throw new WidgetConfigurationError($this, 'Thumbnail aspect ratio must be two positive integers in width*height format.');
+        }
+        $this->thumbnailAspectRatio = $matches[1] . '*' . $matches[2];
+        return $this;
+    }
+
+    /**
+     * Returns the maximum thumbnail aspect ratio in width*height format.
+     */
+    public function getThumbnailAspectRatio() : string
+    {
+        return $this->thumbnailAspectRatio;
+    }
     
     public function isUploadEnabled() : bool
     {
         return $this->uploadEnabled;
+    }
+
+    /**
+     * Returns the built-in Remove button for deferred uploads, without adding it to a toolbar.
+     */
+    public function getButtonToRemoveSlide() : ?Button
+    {
+        if (! $this->isUploadEnabled() || $this->getUploader()->isInstantUpload()) {
+            return null;
+        }
+
+        if ($this->buttonToRemoveSlide === null) {
+            $translator = $this->getWorkbench()->getCoreApp()->getTranslator();
+            $this->buttonToRemoveSlide = WidgetFactory::createFromUxon($this->getPage(), new UxonObject([
+                'widget_type' => 'DataButton',
+                'icon' => Icons::TRASH,
+                'caption' => $translator->translate('WIDGET.IMAGEGALLERY.BUTTON_REMOVE'),
+                'hide_caption' => true,
+                'align' => 'right',
+            ]), $this);
+        }
+
+        return $this->buttonToRemoveSlide;
     }
     
     /**
@@ -497,7 +555,9 @@ class ImageGallery extends Data implements iCanEditData, iCanUseProxyFacade, iTa
     }
     
     /**
-     * Set to TRUE to zoom when an image is clicked
+     * Set to TRUE to zoom on a single click.
+     *
+     * By default, double-clicking opens the zoom unless a button is bound to double-click.
      * 
      * @uxon-property zoom_on_click
      * @uxon-type boolean

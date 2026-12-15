@@ -10,6 +10,7 @@ use exface\Core\Events\DataSheet\OnCreateDataEvent;
 use exface\Core\Events\DataSheet\OnDeleteDataEvent;
 use exface\Core\Events\DataSheet\OnReadDataEvent;
 use exface\Core\Events\DataSheet\OnUpdateDataEvent;
+use exface\Core\Exceptions\InternalError;
 use exface\Core\Interfaces\Events\CrudPerformedEventInterface;
 use exface\Core\Interfaces\Events\DataSheetEventInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
@@ -17,24 +18,48 @@ use exface\Core\Interfaces\WorkbenchDependantInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 
 /**
- * A dedicated class for counting CRUD (Create, Read, Update, Delete) operations for a specified set of
- * objects, within a specified scope.
- * 
- * To start counting, simply call `start([$objects], $reset)`. Make sure to call `stop()` before leaving
- * the scope within which you called `start()` or the counter will continue receiving events and counting their results.
- * 
- * Since any CRUD operation may cascade into any number of additional CRUD operations,
- * the resulting count might not reflect what you wanted to know. To avoid this,
- * you should specify a meaningful maximum depth with `setMaximumDepth(int)`. Any CRUD operation that occurs deeper
- * than this limit will not be counted.
- * 
- * - `-1`: Infinite depth. All CRUD operations will be counted.
- * - `0`: No operations will be counted.
- * - `1+`: All operations up to and including the specified depth will be counted.
- * 
- * **Example**: You set the depth at `2`.
- * Then, a CREATE operation causes an UPDATE, which in turn requires a READ. The counter would register +1 CREATE and
- * +1 UPDATE, ignoring the READ, because it is 3 levels deep.
+ * Counts affected rows and collects changed objects within a scoped series of DataSheet operations.
+ *
+ * ## Tracking a known set of objects
+ *
+ * Call `start([$object])` and add further objects with `addObject()`. An empty object list tracks
+ * nothing by default. Counters remain NULL until an operation supplies a known affected-row count;
+ * `getWrites()` includes creates, updates and deletes. Reads do not mark objects as changed.
+ *
+ * ## Discovering all changed objects
+ *
+ * Use the explicit fourth argument of `start()` to observe all objects, including cascading writes
+ * performed by behaviors. `getChangedObjects()` returns each changed object once, in first-seen order.
+ * Known zero-row writes are excluded; unknown row counts are included conservatively.
+ *
+ * ```php
+ * $counter = new CrudCounter($workbench);
+ * try {
+ *     $counter->start([], true, [CrudCounter::COUNT_READS], true);
+ *     // Perform the operations to observe.
+ * } finally {
+ *     $counter->stop();
+ * }
+ * $changedObjects = $counter->getChangedObjects();
+ * ```
+ *
+ * ## Lifecycle and limitations
+ *
+ * Always call `stop()` in `finally`: listeners otherwise remain active outside the intended scope.
+ * Stop preserves results; `start(..., false)` resumes accumulation, while reset clears counters,
+ * changed objects, object selection and operation exclusions. Track-all mode is selected on each start.
+ * Repeated starts do not duplicate listeners, but they are not nested scopes: only the outermost caller
+ * should stop tracking. Listener errors are logged without interrupting the observed operation.
+ *
+ * CRUD events occur before transaction commit. This counter does not track commits or rollbacks:
+ * its results describe observed operations, not guaranteed persisted changes. Remote operations that
+ * do not use local DataSheets cannot be observed.
+ *
+ * Maximum depth is measured separately per object using before/after CRUD events. `-1` means unlimited,
+ * `0` excludes all operations, and positive values include operations up to that nesting depth.
+ * Operations that throw without an after-event can leave depth unbalanced until `stop()`; use unlimited
+ * depth when discovering changes across failure paths. Skipped operations are excluded from both counts
+ * and changed objects; `COUNT_WRITES` skips creates, updates and deletes.
  * 
  * @see CrudPerformedEventInterface
  */
@@ -52,6 +77,10 @@ class CrudCounter implements WorkbenchDependantInterface
     private array $currentDepth = [];
     private array $operationsToSkip = [];
     private array $eventToCounter;
+    private bool $trackAllObjects = false;
+    private bool $tracking = false;
+    /** @var array<string, MetaObjectInterface> */
+    private array $changedObjects = [];
 
     private WorkbenchInterface $workbench;
     protected ?int $writes = null;
@@ -103,16 +132,20 @@ class CrudCounter implements WorkbenchDependantInterface
      *     FALSE. 
      * @param array $operationsToSkip
      * Operations contained in this array will be ignored, when counting.
+     * @param bool $trackAllObjects
+     * If TRUE, observe every object instead of only the explicitly registered objects.
      * @return $this
      * 
      * @see CrudCounter::stop()
      * @see CrudPerformedEventInterface
      */
-    public function start(array $objects, bool $reset = true, array $operationsToSkip = []) : CrudCounter
+    public function start(array $objects, bool $reset = true, array $operationsToSkip = [], bool $trackAllObjects = false) : CrudCounter
     {
         if($reset) {
             $this->reset();
         }
+        $this->trackAllObjects = $trackAllObjects;
+        $this->tracking = true;
 
         foreach ($objects as $object) {
             $this->addObject($object);
@@ -140,8 +173,13 @@ class CrudCounter implements WorkbenchDependantInterface
      */
     public function stop() : CrudCounter
     {
+        $this->tracking = false;
         foreach ($this->listeners as $event => $listener) {
-            $this->removeListener($event);
+            try {
+                $this->removeListener($event);
+            } catch (\Throwable $error) {
+                $this->logTrackingError($error);
+            }
         }
 
         foreach ($this->currentDepth as $key => $data) {
@@ -169,6 +207,8 @@ class CrudCounter implements WorkbenchDependantInterface
         $this->objects = [];
         $this->currentDepth = [];
         $this->operationsToSkip = [];
+        $this->trackAllObjects = false;
+        $this->changedObjects = [];
     }
 
     /**
@@ -182,7 +222,16 @@ class CrudCounter implements WorkbenchDependantInterface
             return;
         }
 
-        $listener = [$this, $functionName];
+        $listener = function (DataSheetEventInterface $event) use ($functionName) : void {
+            if (!$this->tracking) {
+                return;
+            }
+            try {
+                $this->{$functionName}($event);
+            } catch (\Throwable $error) {
+                $this->logTrackingError($error);
+            }
+        };
         $this->getWorkbench()->eventManager()->addListener(
             $eventName,
             $listener
@@ -208,6 +257,33 @@ class CrudCounter implements WorkbenchDependantInterface
         );
 
         unset($this->listeners[$eventName]);
+    }
+
+    /**
+     * Logs optional instrumentation failures without letting a failed logger interrupt data operations.
+     *
+     * @param \Throwable $error
+     * @return void
+     */
+    private function logTrackingError(\Throwable $error) : void
+    {
+        try {
+            $this->getWorkbench()->getLogger()->logException(
+                new InternalError('Could not track DataSheet CRUD operations: ' . $error->getMessage(), null, $error)
+            );
+        } catch (\Throwable $loggingError) {
+            error_log('CrudCounter: ' . $error->getMessage() . '; logging failed: ' . $loggingError->getMessage());
+        }
+    }
+
+    /**
+     * Returns deduplicated objects with observed writes, excluding known zero-row and skipped operations.
+     *
+     * @return MetaObjectInterface[]
+     */
+    public function getChangedObjects() : array
+    {
+        return array_values($this->changedObjects);
     }
 
     /**
@@ -285,12 +361,22 @@ class CrudCounter implements WorkbenchDependantInterface
         $objectAlias = $object->getAliasWithNamespace();
 
         $inRange = $this->inTrackingRange($objectAlias);
-        $this->currentDepth[$objectAlias] = Max(0, $this->currentDepth[$objectAlias] - 1);
+        $this->currentDepth[$objectAlias] = Max(0, ($this->currentDepth[$objectAlias] ?? 0) - 1);
 
         $counter = $this->eventToCounter[$event::getEventName()];
         $skipOperation = in_array($counter, $this->operationsToSkip);
 
-        return $inRange && !$skipOperation;
+        if (!$inRange || $skipOperation) {
+            return false;
+        }
+        if ($counter !== self::COUNT_READS && $event instanceof CrudPerformedEventInterface) {
+            $affectedRows = $event->getAffectedRowsCount();
+            if ($affectedRows === null || $affectedRows > 0) {
+                $this->changedObjects[$objectAlias] = $object;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -381,6 +467,7 @@ class CrudCounter implements WorkbenchDependantInterface
         }
 
         $this->addValueToCounter($event->getAffectedRowsCount(), self::COUNT_DELETES);
+        $this->addValueToCounter($event->getAffectedRowsCount(), self::COUNT_WRITES);
     }
 
     /**
@@ -391,6 +478,9 @@ class CrudCounter implements WorkbenchDependantInterface
      */
     public function appliesToObject(MetaObjectInterface $objectToCheck) : bool
     {
+        if ($this->trackAllObjects) {
+            return true;
+        }
         foreach ($this->objects as $object) {
             if($object->isExactly($objectToCheck)) {
                 return true;
@@ -553,6 +643,7 @@ class CrudCounter implements WorkbenchDependantInterface
         if(in_array(self::COUNT_WRITES, $operationsToSkip)) {
             $operationsToSkip[] = self::COUNT_CREATES;
             $operationsToSkip[] = self::COUNT_UPDATES;
+            $operationsToSkip[] = self::COUNT_DELETES;
         }
 
         $this->operationsToSkip = array_unique($operationsToSkip);

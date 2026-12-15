@@ -8,22 +8,35 @@ use kabachello\FileRoute\Exceptions\PageNotFoundException;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Interfaces\Selectors\AliasSelectorInterface;
+use exface\Core\DataTypes\FilePathDataType;
 use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\Exceptions\FileNotFoundError;
 use exface\Core\Exceptions\FileNotReadableError;
 use exface\Core\Exceptions\FilePathNotAllowedError;
+use Symfony\Component\Finder\Glob;
 
+/**
+ * Reads Markdown exposed by installed packages and renders the generated docs index and search.
+ */
 class MarkdownDocsReader extends MarkdownReader 
 {    
-    private $workbench = null;
+    private WorkbenchInterface $workbench;
+
+    private array $allowedPaths;
     
-    public function __construct(WorkbenchInterface $workbench) {
-        $this->workbench = $workbench;       
+    /**
+     * @param WorkbenchInterface $workbench
+     * @param string[] $allowedPaths Package-relative file masks.
+     */
+    public function __construct(WorkbenchInterface $workbench, array $allowedPaths)
+    {
+        $this->workbench = $workbench;
+        $this->allowedPaths = $allowedPaths;
     }
     
     /**
-     * Reads URL-derived documentation only from vendor so traversal cannot disclose installation files.
+     * Reads only Markdown matching the file masks of the allowlist.
      *
      * Generated index and search markdown remains in memory because its cache path is not a URL-selected source.
      *
@@ -43,7 +56,12 @@ class MarkdownDocsReader extends MarkdownReader
             $filePath = StringDataType::substringBefore($filePath, '?');
         }
         
-        if ($urlPath === '' || $urlPath === '/' || $urlPath === 'index.md') {
+        $isIndex = in_array($urlPath, ['', '/', 'index.md'], true);
+        if (! $isIndex && ! $this->isAllowedDocsPath(str_replace('\\', '/', $urlPath))) {
+            throw new PageNotFoundException('Page "' . $urlPath . '" not found!');
+        }
+
+        if ($isIndex) {
             $index = $this->buildMarkdownIndex();
             $indexPath = $this->workbench->filemanager()->getPathToCacheFolder() . DIRECTORY_SEPARATOR . 'index.md';
             file_put_contents($indexPath, $index);
@@ -60,8 +78,16 @@ class MarkdownDocsReader extends MarkdownReader
         }
         
         try {
-            $markdown = $generatedMarkdown
-                ?? $this->workbench->filemanager()->readFileSecure($filePath, $this->getAllowedBasePaths());
+            if ($generatedMarkdown === null) {
+                // MarkdownContent also opens the file in its parent constructor, so pass it only the checked path.
+                $filePath = $this->resolveDocsFilePath($filePath);
+                $markdown = file_get_contents($filePath);
+                if ($markdown === false) {
+                    throw new FileNotReadableError('Cannot read the documentation file.');
+                }
+            } else {
+                $markdown = $generatedMarkdown;
+            }
         } catch (FileNotFoundError | FileNotReadableError | FilePathNotAllowedError $e) {
             throw new PageNotFoundException('Page "' . $urlPath . '" not found!', 0, $e);
         }
@@ -77,15 +103,65 @@ class MarkdownDocsReader extends MarkdownReader
     }
 
     /**
-     * Returns the proposed default documentation roots, pending team decision.
+     * Checks the resolved file as well as the URL, so links cannot redirect to non-documentation files.
      *
-     * Vendor is the documented source and intentionally excludes configuration and other installation files.
-     *
-     * @return string[]
+     * @param string $filePath
+     * @return string
      */
-    protected function getAllowedBasePaths() : array
+    private function resolveDocsFilePath(string $filePath) : string
     {
-        return [$this->workbench->filemanager()->getPathToVendorFolder()];
+        $vendorPath = realpath($this->getVendorPath());
+        if ($vendorPath === false) {
+            throw new FilePathNotAllowedError('Documentation root could not be resolved.');
+        }
+
+        $resolvedPath = FilePathDataType::makeSecure($filePath, $this->workbench, [$vendorPath]);
+        $prefix = rtrim($vendorPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $prefixLength = strlen($prefix);
+        $hasVendorPrefix = PHP_OS_FAMILY === 'Windows'
+            ? strncasecmp($resolvedPath, $prefix, $prefixLength) === 0
+            : str_starts_with($resolvedPath, $prefix);
+        $relativePath = str_replace(DIRECTORY_SEPARATOR, '/', substr($resolvedPath, $prefixLength));
+        if (! $hasVendorPrefix || ! $this->isAllowedDocsPath($relativePath)) {
+            throw new FilePathNotAllowedError('Access to the documentation file is not allowed.');
+        }
+
+        return $resolvedPath;
+    }
+
+    /**
+     * Matches package-relative documentation under vendor, including nested pages.
+     *
+     * @param string $path
+     * @return bool
+     */
+    private function isAllowedDocsPath(string $path) : bool
+    {
+        if (str_contains($path, "\0") || preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $path)) {
+            return false;
+        }
+
+        $isWindows = PHP_OS_FAMILY === 'Windows';
+        if (preg_match('~\A[^/]+/[^/]+/(.+\.md)\z~' . ($isWindows ? 'i' : ''), $path, $matches) !== 1) {
+            return false;
+        }
+
+        foreach ($this->allowedPaths as $mask) {
+            if (preg_match(Glob::toRegex($mask, false) . ($isWindows ? 'iD' : 'D'), $matches[1]) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the vendor directory containing installed packages.
+     *
+     * @return string
+     */
+    protected function getVendorPath() : string
+    {
+        return $this->workbench->filemanager()->getPathToVendorFolder();
     }
     
     protected function buildMarkdownIndex()

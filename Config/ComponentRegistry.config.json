@@ -14,146 +14,23 @@
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\ObjectMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.OBJECT",
-      "columns": [
-        {
-          "attribute_alias": "UID"
-        },
-        {
-          "attribute_alias": "NAME"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        },
-        {
-          "attribute_alias": "APP"
-        },
-        {
-          "attribute_alias": "DATA_ADDRESS"
-        },
-        {
-          "attribute_alias": "ATTRIBUTE",
-          "nested_data": {
-            "object_alias": "exface.Core.ATTRIBUTE",
-            "columns": [
-              {
-                "attribute_alias": "UID"
-              },
-              {
-                "attribute_alias": "NAME"
-              },
-              {
-                "attribute_alias": "ALIAS"
-              },
-              {
-                "attribute_alias": "DATATYPE"
-              },
-              {
-                "attribute_alias": "DATA_ADDRESS"
-              },
-              {
-                "attribute_alias": "TYPE"
-              },
-              {
-                "attribute_alias": "REQUIREDFLAG"
-              },
-              {
-                "attribute_alias": "EDITABLEFLAG"
-              },
-              {
-                "attribute_alias": "WRITABLEFLAG"
-              }
-            ]
-          }
+    "model":  {
+        "objects": {
+            "exface.Core.OBJECT": "Head object for all objects in the metamodel",
+            "exface.Core.ATTRIBUTE": "Attribtes of objects (except for inherited ones)",
+            "exface.Core.ATTRIBUTE_COMPOUND": "Components of compound attributes",
+            "exface.Core.ATTRIBUTE_GROUP": "Groups of attributes",
+            "exface.Core.ATTRIBUTE_GROUP_ATTRIBUTES": "Attribute-group assignments"
         }
-      ]
     },
     "search_selector_data": {
       "object_alias": "exface.Core.OBJECT",
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "ALIAS_WITH_NS", "comparator": "=", "value": "[#~query#]"}
         ]
       }
-    }
-  },
-  "attribute": {
-    "name": "Meta attribute",
-    "description": "Attributes of objects in the metamodel",
-    "uxon_properties": [
-      "attribute_alias"
-    ],
-    "save_component_data": {
-      "object_alias": "exface.Core.ATTRIBUTE",
-      "columns": [
-        {
-          "attribute_alias": "UID"
-        },
-        {
-          "attribute_alias": "OBJECT"
-        },
-        {
-          "attribute_alias": "NAME"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        },
-        {
-          "attribute_alias": "DATATYPE"
-        },
-        {
-          "attribute_alias": "DATA_ADDRESS"
-        },
-        {
-          "attribute_alias": "TYPE"
-        },
-        {
-          "attribute_alias": "REQUIREDFLAG"
-        },
-        {
-          "attribute_alias": "EDITABLEFLAG"
-        },
-        {
-          "attribute_alias": "WRITABLEFLAG"
-        }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.ATTRIBUTE",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "OBJECT__ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias": "OBJECT__ALIAS_WITH_NS"
-        },
-        {
-          "attribute_alias": "ALIAS"
-        }
-      ]
     }
   },
   "action": {
@@ -175,19 +52,12 @@
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\ActionMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.OBJECT_ACTION",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "OBJECT" },
-        { "attribute_alias": "ACTION_PROTOTYPE" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "SHORT_DESCRIPTION" },
-        { "attribute_alias": "CONFIG_UXON" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "USE_IN_OBJECT_BASKET_FLAG" }
-      ]
+    "model": {
+        "objects": {
+            "exface.Core.OBJECT_ACTION": "Reusable action configurations for objects",
+            "exface.Core.ACTION": "Action prototypes - most of them directly usable even without object-specific configuration",
+            "exface.Core.ACTION_PRESET": "Recommended example action configurations"
+        }
     },
     "search_selector_data": [
       {
@@ -195,22 +65,12 @@
         "filters": {
           "operator": "OR",
           "conditions": [
-            {
-              "expression": "ALIAS_WITH_NS",
-              "comparator": "=",
-              "value": "[#~query#]"
-            },
-            {
-              "expression": "NAME",
-              "comparator": "=",
-              "value": "[#~query#]"
-            }
+            {"expression": "ALIAS_WITH_NS", "comparator": "=", "value": "[#~query#]"},
+            {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
           ]
         },
         "columns": [
-          {
-            "attribute_alias":  "ALIAS_WITH_NS"
-          }
+          {"attribute_alias":  "ALIAS_WITH_NS"}
         ]
       },
       {
@@ -218,11 +78,7 @@
         "filters": {
           "operator": "AND",
           "conditions": [
-            {
-              "expression": "FILENAME",
-              "comparator": "=",
-              "value": "[#~query#]"
-            }
+            {"expression": "FILENAME","comparator": "=","value": "[#~query#]"}
           ]
         }
       }
@@ -232,21 +88,12 @@
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
+        {"attribute_alias":  "NAME"},
+        {"attribute_alias":  "PATHNAME_RELATIVE", "name": "Selector"}
       ]
     }
   },
@@ -265,49 +112,25 @@
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\UiPageMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.PAGE",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "TEMPLATE" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "INTRO" },
-        { "attribute_alias": "CONTENT" },
-        { "attribute_alias": "MENU_PARENT" },
-        { "attribute_alias": "MENU_POSITION" },
-        { "attribute_alias": "REPLACE_PAGE" },
-        { "attribute_alias": "AUTO_UPDATE_WITH_APP" },
-        { "attribute_alias": "MENU_VISIBLE" },
-        { "attribute_alias": "PUBLISHED" },
-        { "attribute_alias": "MENU_HOME" },
-        { "attribute_alias": "ICON_SET" },
-        { "attribute_alias": "ICON" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.PAGE": "Pages in the main menu of the app",
+        "exface.Core.PAGE_TEMPLATE": "Templates for pages - specific configurations for UI facades with color schemes, densities, etc.",
+        "exface.Core.PAGE_GROUP": "Groups of pages for which security policies can be defined",
+        "exface.Core.PAGE_GROUP_PAGES": "Assignments of pages to page groups"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.PAGE",
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "ALIAS", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "ALIAS"
-        }
+        {"attribute_alias":  "ALIAS"}
       ]
     }
   },
@@ -321,32 +144,32 @@
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataTypeSelector",
       "factory": "\\exface\\Core\\Factories\\DataTypeFactory::create"
     },
+    "prototypes": {
+      "app_subfolder": "DataTypes",
+      "class_suffix": "DataType"
+    },
     "documentation": {
       "app_docs": null,
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
+    },
+    "model": {
+      "objects": {
+        "exface.Core.DATATYPE": "Data type configs usable in attributes and in UXON models in general",
+        "exface.Core.DATA_PROTOTYPE": "Prototypes for data types"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.DATA_TYPE",
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "ALIAS", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "ALIAS"
-        }
+        {"attribute_alias":  "ALIAS"}
       ]
     },
     "search_prototype_data": {
@@ -354,21 +177,12 @@
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
+        {"attribute_alias":  "NAME"},
+        {"attribute_alias":  "PATHNAME_RELATIVE", "name": "Selector"}
       ]
     }
   },
@@ -380,46 +194,33 @@
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\BehaviorSelector",
       "factory": "\\exface\\Core\\Factories\\BehaviorFactory::createFromSelector"
     },
+    "prototypes": {
+      "app_subfolder": "Behaviors",
+      "class_suffix": "Behavior"
+    },
     "documentation": {
       "app_docs": null,
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\BehaviorMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.OBJECT_BEHAVIORS",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "BEHAVIOR" },
-        { "attribute_alias": "CONFIG_UXON" },
-        { "attribute_alias": "OBJECT" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "DISABLED_FLAG" },
-        { "attribute_alias": "PRIORITY" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.OBJECT_BEHAVIORS": "Behaviors of objects - all behavior configuration is here",
+        "exface.Core.BEHAVIOR": "Behavior prototypes",
+        "exface.Core.BEHAVIOR_PRESET": "Recommended example behavior configurations"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.BEHAVIOR",
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "ALIAS", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "ALIAS"
-        }
+        {"attribute_alias":  "ALIAS"}
       ]
     },
     "search_prototype_data": {
@@ -427,180 +228,12 @@
       "filters": {
         "operator": "OR",
         "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
         ]
       },
       "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
-      ]
-    }
-  },
-  "snippet": {
-    "name": "UXON snippet",
-    "description": "Reusable UXON configuration templates that can be included by alias and supplied with parameters",
-    "uxon_properties": [
-      "~snippet"
-    ],
-    "selector":  {
-      "class": "\\exface\\Core\\CommonLogic\\Selectors\\UxonSnippetSelector",
-      "factory": "\\exface\\Core\\Factories\\UxonSnippetFactory::createFromSelector"
-    },
-    "documentation": {
-      "app_docs": null,
-      "ai_instructions": null,
-      "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
-    },
-    "save_component_data": {
-      "object_alias": "exface.Core.UXON_SNIPPET",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "UXON_SCHEMA" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "PROTOTYPE" },
-        { "attribute_alias": "UXON" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "OBJECT" }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.UXON_SNIPPET",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "ALIAS_WITH_NS"
-        }
-      ]
-    },
-    "search_prototype_data": {
-      "object_alias": "exface.Core.UXON_SNIPPET_PROTOTYPE",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
-      ]
-    }
-  },
-  "communication_template": {
-    "name": "Communication template",
-    "description": "Templates for communication messages (email, sms, push notifications, etc.)",
-    "uxon_properties": [
-      "alias"
-    ],
-    "selector":  {
-      "class": "\\exface\\Core\\CommonLogic\\Selectors\\CommunicationTemplateSelector",
-      "factory": "\\exface\\Core\\Factories\\CommunicationFactory::createTemplateFromSelector"
-    },
-    "documentation": {
-      "app_docs": null,
-      "ai_instructions": null,
-      "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
-    },
-    "save_component_data": {
-      "object_alias": "exface.Core.COMMUNICATION_TEMPLATE",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "COMMUNICATION_CHANNEL" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "MESSAGE_UXON" },
-        { "attribute_alias": "OBJECT" },
-        { "attribute_alias": "NAME" }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.COMMUNICATION_TEMPLATE",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "ALIAS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "ALIAS"
-        }
-      ]
-    }
-  },
-  "preset": {
-    "name": "Preset",
-    "description": "Named UXON configuration presets for widgets, actions, behaviors and other configurable components",
-    "uxon_properties": [],
-    "save_component_data": {
-      "object_alias": "exface.Core.UXON_PRESET",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "PROTOTYPE" },
-        { "attribute_alias": "UXON" },
-        { "attribute_alias": "UXON_SCHEMA" },
-        { "attribute_alias": "WRAP_PATH" },
-        { "attribute_alias": "THUMBNAIL" }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.UXON_PRESET",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          { "expression": "UID", "comparator": "=", "value": "[#~query#]" },
-          { "expression": "NAME", "comparator": "=", "value": "[#~query#]" }
-        ]
-      },
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "NAME" }
+        {"attribute_alias":  "NAME"},
+        {"attribute_alias":  "PATHNAME_RELATIVE", "name": "Selector"}
       ]
     }
   },
@@ -608,19 +241,10 @@
     "name": "Preset",
     "description": "Named UXON configuration presets for widgets, actions, behaviors and other configurable components",
     "uxon_properties": [],
-    "save_component_data": {
-      "object_alias": "exface.Core.UXON_PRESET",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "PROTOTYPE" },
-        { "attribute_alias": "UXON" },
-        { "attribute_alias": "UXON_SCHEMA" },
-        { "attribute_alias": "WRAP_PATH" },
-        { "attribute_alias": "THUMBNAIL" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.UXON_PRESET": "Base preset object - all presets accross all components. Use this to save a preset"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.UXON_PRESET",
@@ -652,19 +276,11 @@
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.UXON_SNIPPET",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "UXON_SCHEMA" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "PROTOTYPE" },
-        { "attribute_alias": "UXON" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "OBJECT" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.UXON_SNIPPET": "Available snippets",
+        "exface.Core.UXON_SNIPPET_PROTOTYPE": "Prototypes for snippets"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.UXON_SNIPPET",
@@ -703,23 +319,22 @@
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataConnectionSelector",
       "factory": "\\exface\\Core\\Factories\\DataConnectionFactory::createFromSelector"
     },
+    "prototypes": {
+      "app_subfolder": "DataConnectors",
+      "class_suffix": "Connector"
+    },
     "documentation": {
       "app_docs": null,
       "ai_instructions": null,
       "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.CONNECTION",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "TIME_ZONE" },
-        { "attribute_alias": "LABEL" },
-        { "attribute_alias": "CONNECTOR" },
-        { "attribute_alias": "CONFIG" },
-        { "attribute_alias": "READONLY" },
-        { "attribute_alias": "ALIAS" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.CONNECTION": "Connections to external data sources (databases, APIs, etc.)",
+        "exface.Core.CONNECTION_PRESET": "Recommended example connection configurations",
+        "exface.Core.DATA_CONNECTION_CREDENTIALS": "Encrypted credentials for users (private) and reusable",
+        "exface.Core.DATA_CONNECTOR": "Prototypes for data connectisons"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.CONNECTION",
@@ -758,19 +373,14 @@
       "class": "\\exface\\Core\\CommonLogic\\Selectors\\CommunicationChannelSelector",
       "factory": "\\exface\\Core\\Factories\\CommunicationFactory::createFromSelector"
     },
-    "save_component_data": {
-      "object_alias": "exface.Core.COMMUNICATION_CHANNEL",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "ALIAS" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "MESSAGE_PROTOTYPE" },
-        { "attribute_alias": "MESSAGE_DEFAULT_UXON" },
-        { "attribute_alias": "DATA_CONNECTION_DEFAULT" },
-        { "attribute_alias": "MUTE_FLAG_DEFAULT" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.COMMUNICATION_CHANNEL": "Communication channels provided by apps: dev emails, management emails, in-app notifications)",
+        "exface.Core.COMMUNICATION_TEMPLATE": "Reusable templates for messages for specific channels",
+        "exface.Core.COMMUNICATION_MESSAGE_PROTOTYPE": "Prototypes for messages: email, in-app notifications, etc.",
+        "exface.Core.COMMUNICATION_MESSAGE_PRESET": "Presets for typical message configurations",
+        "exface.Core.COMMUNICATION_TRIGGER": "Read-only list triggers, that send messages"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.COMMUNICATION_CHANNEL",
@@ -786,23 +396,83 @@
       ]
     }
   },
+  "communication_template": {
+    "name": "Communication template",
+    "description": "Templates for communication messages (email, sms, push notifications, etc.)",
+    "uxon_properties": [
+      "alias"
+    ],
+    "selector":  {
+      "class": "\\exface\\Core\\CommonLogic\\Selectors\\CommunicationTemplateSelector",
+      "factory": "\\exface\\Core\\Factories\\CommunicationFactory::createTemplateFromSelector"
+    },
+    "documentation": {
+      "app_docs": null,
+      "ai_instructions": null,
+      "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
+    },
+    "model": {
+      "objects": {
+        "exface.Core.COMMUNICATION_TEMPLATE": "Reusable templates for messages for specific channels"
+      }
+    },
+    "search_selector_data": {
+      "object_alias": "exface.Core.COMMUNICATION_TEMPLATE",
+      "filters": {
+        "operator": "OR",
+        "conditions": [
+          {"expression": "ALIAS", "comparator": "=", "value": "[#~query#]"},
+          {"expression": "NAME", "comparator": "=", "value": "[#~query#]"}
+        ]
+      },
+      "columns": [
+        {"attribute_alias":  "ALIAS"}
+      ]
+    }
+  },
+  "communication_message": {
+    "name": "Communication message",
+    "description": "Messages are sent through communication channels. They can be created from templates. Messages have different prototypes for email, in-app notifications, etc. Messages have no separate model - their models are stored in templates or inside triggers like actions or behaviors, that send messages.",
+    "uxon_properties": [
+      "message"
+    ],
+    "selector": {
+      "class": "\\exface\\Core\\CommonLogic\\Selectors\\CommunicationChannelSelector",
+      "factory": "\\exface\\Core\\Factories\\CommunicationFactory::createMessageFromPrototype"
+    },
+    "prototypes": {
+      "app_subfolder": "Communication/Messages",
+      "class_suffix": "Message"
+    },
+    "model": {
+      "objects": {
+        "exface.Core.COMMUNICATION_TEMPLATE": "Reusable templates for messages for specific channels",
+        "exface.Core.COMMUNICATION_MESSAGE_PROTOTYPE": "Prototypes for messages: email, in-app notifications, etc.",
+        "exface.Core.COMMUNICATION_MESSAGE_PRESET": "Presets for typical message configurations"
+      }
+    },
+    "search_selector_data": {
+      "object_alias": "exface.Core.COMMUNICATION_MESSAGE_PROTOTYPE",
+      "filters": {
+        "operator": "OR",
+        "conditions": [
+          { "expression": "NAME", "comparator": "=", "value": "[#~query#]" }
+        ]
+      },
+      "columns": [
+        { "attribute_alias": "NAME" },
+        { "attribute_alias": "PATHNAME_RELATIVE", "name": "Selector" }
+      ]
+    }
+  },
   "scheduler": {
     "name": "Scheduler",
     "description": "Scheduled background tasks with a schedule, action configuration and task parameters",
     "uxon_properties": [],
-    "save_component_data": {
-      "object_alias": "exface.Core.SCHEDULER",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "SCHEDULE" },
-        { "attribute_alias": "ACTION_UXON" },
-        { "attribute_alias": "TASK_UXON" },
-        { "attribute_alias": "FIRST_RUN" },
-        { "attribute_alias": "QUEUE_TOPICS" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.SCHEDULER": "Scheduled background tasks"
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.SCHEDULER",
@@ -823,19 +493,12 @@
     "name": "Mutation",
     "description": "Configured changes to model components, grouped into mutation sets and applied to selected targets",
     "uxon_properties": [],
-    "save_component_data": {
-      "object_alias": "exface.Core.MUTATION",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "NAME" },
-        { "attribute_alias": "DESCRIPTION" },
-        { "attribute_alias": "MUTATION_TYPE" },
-        { "attribute_alias": "MUTATION_SET" },
-        { "attribute_alias": "CONFIG_BASE_OBJECT" },
-        { "attribute_alias": "CONFIG_UXON" },
-        { "attribute_alias": "TARGETS_JSON" },
-        { "attribute_alias": "ENABLED_FLAG" }
-      ]
+    "model": {
+      "objects": {
+        "exface.Core.MUTATION": "Configured changes to model components, grouped into mutation sets and applied to selected targets",
+        "exface.Core.MUTATION_SET": "Sets of mutations that can be applied to selected targets",
+        "exface.Core.MUTATION_TARGET": "Targets for mutation sets - e.g. objects, attributes, actions, etc."
+      }
     },
     "search_selector_data": {
       "object_alias": "exface.Core.MUTATION",
@@ -849,80 +512,6 @@
       "columns": [
         { "attribute_alias": "UID" },
         { "attribute_alias": "NAME" }
-      ]
-    }
-  },
-  "connection": {
-    "name": "Data connection",
-    "description": "Connections to external data sources (databases, APIs, etc.). While the data source defines the type of source (e.g. MySQL, JSON API, etc.), the connection defines the concrete IP address or URL, the authentication credentials, etc.",
-    "uxon_properties": [
-      "connection_alias"
-    ],
-    "selector":  {
-      "class": "\\exface\\Core\\CommonLogic\\Selectors\\DataConnectionSelector",
-      "factory": "\\exface\\Core\\Factories\\DataConnectionFactory::createFromSelector"
-    },
-    "documentation": {
-      "app_docs": null,
-      "ai_instructions": null,
-      "markdown_printer_class": "\\exface\\Core\\Facades\\DocsFacade\\MarkdownPrinters\\GenericUxonComponentMarkdownPrinter"
-    },
-    "save_component_data": {
-      "object_alias": "exface.Core.CONNECTION",
-      "columns": [
-        { "attribute_alias": "UID" },
-        { "attribute_alias": "APP" },
-        { "attribute_alias": "TIME_ZONE" },
-        { "attribute_alias": "LABEL" },
-        { "attribute_alias": "CONNECTOR" },
-        { "attribute_alias": "CONFIG" },
-        { "attribute_alias": "READONLY" },
-        { "attribute_alias": "ALIAS" }
-      ]
-    },
-    "search_selector_data": {
-      "object_alias": "exface.Core.CONNECTION",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "ALIAS_WITH_NS",
-            "comparator": "=",
-            "value": "[#~query#]"
-          },
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "ALIAS_WITH_NS"
-        }
-      ]
-    },
-    "search_prototype_data": {
-      "object_alias": "exface.Core.DATA_CONNECTOR",
-      "filters": {
-        "operator": "OR",
-        "conditions": [
-          {
-            "expression": "NAME",
-            "comparator": "=",
-            "value": "[#~query#]"
-          }
-        ]
-      },
-      "columns": [
-        {
-          "attribute_alias":  "NAME"
-        },
-        {
-          "attribute_alias":  "PATHNAME_RELATIVE",
-          "name": "Selector"
-        }
       ]
     }
   }

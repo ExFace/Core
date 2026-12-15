@@ -4,7 +4,12 @@ The component registry in `<installation_root>/config/ComponentRegistry.config.j
 
 ## Structure overview
 
-Each top-level key is a component type. Common properties include:
+Each app fragment is keyed by component type. The combined installed-level registry stores these
+definitions below `COMPONENTS`, with app ownership tracked in `SOURCES`. 
+
+## Registry properties
+
+Common component properties include:
 
 | Property | Purpose | Example |
 | -------- | ------- | ------- |
@@ -23,7 +28,8 @@ Each top-level key is a component type. Common properties include:
 | &nbsp;&nbsp;&nbsp;&nbsp;`markdown_printer_class` | Fully qualified class name of a specialized Markdown printer to be used to print markdown docs for instance of the component. The class must implement the `MarkdownInstancePrinterInterface`. | `\exface\...\ActionMarkdownPrinter` |
 | `search_selector_data` | [DataSheet](../UXON/UXON_prototypes.md?selector=%5Cexface%5CCore%5CCommonLogic%5CDataSheets%5CDataSheet) or list of DataSheets for finding saved component instances. | See template examples below |
 | `search_prototype_data` | [DataSheet](../UXON/UXON_prototypes.md?selector=%5Cexface%5CCore%5CCommonLogic%5CDataSheets%5CDataSheet) for finding PHP-backed component prototypes . | See template examples below |
-| `save_component_data` | [DataSheet](../UXON/UXON_prototypes.md?selector=%5Cexface%5CCore%5CCommonLogic%5CDataSheets%5CDataSheet) template for saving component model data. | See the [save template example](#component-save-data-templates) below. |
+| `model` | Description of where to read and write the component's model. | See [model descriptions](#model-descriptions). |
+| &nbsp;&nbsp;&nbsp;&nbsp;`objects` | Map of fully qualified object aliases to descriptions of their role. | `{"exface.Core.OBJECT": "Object definitions"}` |
 
 ## Component selector enumeration
 
@@ -34,51 +40,54 @@ selectors even when their labels differ from their keys. The inherited `values`
 configuration can replace this map to restrict a selector to a subset of
 components.
 
-## Data templates
+## Model descriptions
 
-Most components will have configuration DB tables (or other type of configuration data sources), that should be discribed in the registry to let external tools properly read and write these components.
-
-### Component search data template
-
-<br />
-
-### Component save data templates
-
-`save_component_data` is regular DataSheet UXON. Consumers obtain a copy through `ComponentRegistryInterface::getComponentSaveData()`. A missing value means that the component type is not available for registry-driven writes.
+Use `model.objects` to guide humans and agents to the objects that store a
+component's configuration. Include the main object, supporting configuration
+objects, assignment objects, and relevant read-only prototype catalogues.
+Descriptions should explain which object to read or write, and where embedded
+configuration lives.
 
 ```json
 {
-  "save_component_data": {
-    "object_alias": "exface.Core.OBJECT",
-    "columns": [
-      { "attribute_alias": "UID" },
-      { "attribute_alias": "NAME" },
-      { "attribute_alias": "ALIAS" },
-      { "attribute_alias": "APP" },
-      {
-        "attribute_alias": "ATTRIBUTE",
-        "nested_data": {
-          "object_alias": "exface.Core.ATTRIBUTE",
-          "columns": [
-            { "attribute_alias": "UID" },
-            { "attribute_alias": "NAME" },
-            { "attribute_alias": "ALIAS" },
-            { "attribute_alias": "DATATYPE" }
-          ]
-        }
+  "object": {
+    "name": "Meta object",
+    "model": {
+      "objects": {
+        "exface.Core.OBJECT": "Object definitions",
+        "exface.Core.ATTRIBUTE": "Attributes belonging to an object",
+        "exface.Core.ATTRIBUTE_COMPOUND": "Components of compound attributes"
       }
-    ]
+    }
   }
 }
 ```
 
-The `columns` list is a security boundary. If it is present, consumers must treat it as an authoritative allowlist and must not add other writable metamodel attributes. If `columns` is absent, schema-oriented consumers may derive writable fields from the metamodel as a compatibility fallback. An empty `columns` list intentionally permits no flat fields.
+`ComponentRegistryInterface::getComponentObjects($component)` returns this
+alias-to-description map. Enumerate `getComponentKeys('model')` to collect the
+objects across all registered component types. An object may appear under more
+than one component; consumers should deduplicate aliases.
 
-Use the DataColumn property `nested_data` for child DataSheets. `nested_data_template` is not a valid DataColumn UXON property. Nested writes require a suitable relation, and DataSheet currently supports nested creation only for one-to-many relations.
+This is a navigation description, not a DataSheet template or a field allowlist.
+Read the metamodel to discover the current attributes, relations, required
+values, defaults and write restrictions. Listing a read-only object does not
+make it writable or bypass authorization. A component without `model.objects`
+does not contribute any model objects.
 
-Include the UID column when a consumer supports editing existing components. `DataSheet::dataSave()` creates rows when no UID column is present and updates rows when a UID is supplied. The UID must remain nullable so the same template can support creation without allowing arbitrary filters as update selectors. Technical optimistic-lock values do not belong in the template; consumers should enrich them from the current data before saving rows with a UID.
+GenAI's `ModelComponentReadWriteTool` uses these objects automatically for its
+configured `read`, `create` and `update` operations, retaining the original
+concurrency values on reviewed updates. `ModelComponentImportTool` derives
+import fields from direct writable attributes and the UID of writable registered
+objects. Imports use normal DataSheet upsert behavior and load current lock
+timestamps for compatibility with configuration imports. Neither tool grants
+access beyond normal DataSheet permissions.
 
-Core supplies defaults, fixed values, relation keys for nested children, context values, behaviors, authorization checks, and required-value validation during DataSheet writes. Schema consumers may expose configured attributes with defaults or fixed values as nullable so Core can supply their values. Core does not invent missing business values. Every required writable attribute without a Core-provided value must therefore be included in the template.
+## Search data templates
+
+`search_selector_data` and `search_prototype_data` remain DataSheet UXON queries
+for discovery. They are independent of `model.objects`: a search can use a view,
+while edits belong in an underlying configuration object. Use `[#~query#]` in
+conditions for the search term.
 
 ## How to add a new component type
 
@@ -102,7 +111,7 @@ Components, that need to be referenced (typically in UXON) must have [selectors]
 
 ## App fragments and the registry installer
 
-Each app can include its own `Config/omponentRegistry.config.json`. When an app is instaled, the [`ComponentRegistryInstaller`](../../../CommonLogic/AppInstallers/ComponentRegistryInstaller.php) will copy the content of the app registry file to the global registry. This installer does not need to be registered separately - it is included by default (like the `MetaModelInstaller)`. It will keep the global registry up-to-date every time apps are installed. Consequently, if you change something in the component registry of an app, you must install/repair the app to make your changes effective. Avoid editing the global config manually because your change will be overwritten the next time the corresponding app is installed.
+Each app can include its own `Config/ComponentRegistry.config.json`. When an app is installed, the [`ComponentRegistryInstaller`](../../CommonLogic/AppInstallers/ComponentRegistryInstaller.php) will copy the content of the app registry file to the global registry. This installer does not need to be registered separately - it is included by default (like the `MetaModelInstaller`). It will keep the global registry up-to-date every time apps are installed. Consequently, if you change something in the component registry of an app, you must install/repair the app to make your changes effective. Avoid editing the global config manually because your change will be overwritten the next time the corresponding app is installed.
 
 An app fragment is a JSON object keyed by unique, lowercase component keys:
 
@@ -118,7 +127,7 @@ An app fragment is a JSON object keyed by unique, lowercase component keys:
 
 Use the fields appropriate to the component; not every type supports every
 operation. The example above declares metadata only, not a working agent selector
-or save template.
+or model-object description.
 
 On installation or repair, the installer combines app fragments into:
 

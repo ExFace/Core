@@ -5,6 +5,7 @@ namespace exface\Core\Actions;
 use exface\Core\Actions\Traits\iProcessUxonTasksTrait;
 use exface\Core\CommonLogic\AbstractAction;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\Contexts\DebugContext;
 use exface\Core\DataTypes\UxonDataType;
 use exface\Core\Exceptions\Actions\ActionRuntimeError;
 use exface\Core\Exceptions\DataTypes\UxonValidationError;
@@ -17,7 +18,8 @@ use exface\Core\Interfaces\Tasks\TaskInterface;
 /**
  * This action validates a UXON given by a task parameter `uxon`, akin to UxonAutoSuggest, and produces
  * an array containing any issues it encountered as result. If no issues were detected, the array will be
- * empty.
+ * empty. A diagnostic with `path: null` describes a failure to run validation; `path: []`
+ * is a finding at the root of the document.
  * 
  * This action can be toggled globally by setting `"DEBUG.AUTOMATIC_UXON_VALIDATION" = false` in "System.config.json".
  */
@@ -39,7 +41,6 @@ class UxonValidate extends AbstractAction
             return ResultFactory::createJSONResult($task, []);
         }
 
-        // We wrap everything in a try-catch, to ensure a minimal impact on everyday proceedings.
         try {
             $schemaBase = new UxonObject();
 
@@ -64,17 +65,20 @@ class UxonValidate extends AbstractAction
             $dataType->setSchema($this->getParamSchemaName($task));
             $errors = $dataType->validate($uxon, $rootPrototypeClass);
             $result = ResultFactory::createJSONResult($task, $this->toEditorErrors($errors));
-        } catch (\Throwable $e)
-        {
-            throw new ActionRuntimeError(
-                $this, 
-                'Automatic UXON-Validation caused an error. Try setting "' . 
-                    self::CFG_AUTOMATIC_UXON_VALIDATION . 
-                    '" in "System.config.json" to "false". Original Error: ' . 
-                    $e->getMessage(),
+        } catch (\Throwable $e) {
+            $failure = new ActionRuntimeError(
+                $this,
+                'Automatic UXON validation failed: ' . $e->getMessage(),
                 null,
                 $e
             );
+            $workbench = $this->getWorkbench();
+            $workbench->getLogger()->logException($failure);
+            $diagnostic = ['path' => null, 'logid' => $failure->getId()];
+            if ($workbench->isStarted() && $workbench->getContext()->getScopeWindow()->hasContext(DebugContext::class)) {
+                $diagnostic['message'] = $failure->getMessage();
+            }
+            $result = ResultFactory::createJSONResult($task, [$diagnostic]);
         }
         
         return $result;

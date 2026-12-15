@@ -178,23 +178,28 @@ events automatically in the background.
 
 ### Widgets
 
-TODO
+See [instructions for widgets](instructions/widgets.instructions.md).
 
 ### Facades
 
-TODO
+- [UI facades](../Docs/developer_docs/Facades/UI_facades/index.md) render the front-end in HTML and JS. They are completely replaceable. However, not all facades support all features. Traditionally, we use the [jEasyUI facade](../../jeasyuifacade/.github/copilot-instructions.md) for the administration, while clients can pick their facade. Most clients prefer the [UI5 facade](../../ui5facade/.github/copilot-instructions.md).
+- Web API facades are used communicate with outher systems.
+- The `\exface\Core\Facades\CliFacade` is used to call actions from the local command line.
 
 ### Security
 
-TODO
+See [security docs](../Docs/Security/index.md)
 
 ## Programming concepts
 
-TODO: 
-- Factories
-- Exceptions
-- debugging
-- logbooks
+Read our [PHP](../Docs/developer_docs/code_conventions/PHP/Conventions.md) and [JavaScript](../Docs/developer_docs/code_conventions/JavaScript/Conventions.md) coding guidelines.
+
+- Always use [typed exceptions](instructions/error-handling.instructions.md). We have our own exception interfaces, that allow very verbose logging.
+  - Use logbook classes to make the logic flow visible to app designers - remember, designers don't see the code!
+- Use ONLY DataSheets to read/write data (except for data of the metamodel itself, that is read by the model loaders too).
+- ALWAYS annotate UXON-configurable prototype classes according to the [UXON instructions](instructions/uxon.instructions.md).
+- Prefer documenting logic inside the PHP classes. Only use separate markdown files in the `Docs` folder if the documentation targets multiple classes or describes a comlex concept - see [documentation instructions](instructions/documentation.instructions.md).
+- Use factories to create model components
 
 ### Performance profiling
 

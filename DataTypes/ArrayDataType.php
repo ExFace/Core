@@ -10,7 +10,7 @@ use exface\Core\Exceptions\UnexpectedValueException;
 use Flow\JSONPath\JSONPath;
 
 /**
- * 
+ * Data type for array values and collection of array utility functions.
  * 
  * @author Andrej Kabachnik
  *
@@ -18,6 +18,7 @@ use Flow\JSONPath\JSONPath;
 class ArrayDataType extends AbstractDataType
 {
     /**
+     * Casts the given value to an array.
      * 
      * @param mixed $val
      * @throws DataTypeCastingError
@@ -214,6 +215,39 @@ class ArrayDataType extends AbstractDataType
         );
     }
 
+    /**
+     * Returns the first key whose value matches, or NULL if no value matches.
+     *
+     * Matching is strict. Disabling case sensitivity only affects strings and
+     * uses Unicode-aware case conversion. Whitespace is not trimmed.
+     *
+     * @param array $array
+     * @param mixed $value
+     * @param bool $caseSensitive
+     * @return string|int|null
+     */
+    public static function findKey(array $array, mixed $value, bool $caseSensitive = true) : string|int|null
+    {
+        if (! $caseSensitive && is_string($value)) {
+            $value = mb_strtolower($value);
+        }
+        foreach ($array as $key => $candidate) {
+            if (! $caseSensitive && is_string($candidate)) {
+                $candidate = mb_strtolower($candidate);
+            }
+            if ($candidate === $value) {
+                return $key;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns true if the array contains any elements, false otherwise.
+     * 
+     * @param array $array
+     * @return bool
+     */
     public static function any(array $array)
     {
         foreach ($array as $ignored) return true;

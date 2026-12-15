@@ -115,6 +115,28 @@ class MapConfigurator extends DataConfigurator
     }
     
     /**
+     * Maps do not own filters - they only show those of their data layers.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Widgets\DataConfigurator::resolveFilterDefinitions()
+     */
+    public function resolveFilterDefinitions(UxonObject $filtersUxon) : array
+    {
+        throw new WidgetConfigurationError($this, 'Cannot add filters to a map directly - only to data layers!');
+    }
+    
+    /**
+     * Maps do not own filters - they only show those of their data layers.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Widgets\DataConfigurator::addFilterUnlessExists()
+     */
+    public function addFilterUnlessExists(UxonObject $filterUxon) : ?Filter
+    {
+        throw new WidgetConfigurationError($this, 'Cannot add filters to a map directly - only to data layers!');
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Widgets\DataConfigurator::getQuickSearchFilters()

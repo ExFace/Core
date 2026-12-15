@@ -258,11 +258,12 @@ abstract class AbstractTourStep implements TourStepInterface
     }
 
     /**
-     * It defines a function that will be executed when the user clicks on the "next" button in the popover of this step.
+     * It defines what will be executed when the user clicks on the "next" button in the popover of this step.
+     * Example: "browser_click": "left_click".
      * 
      * @uxon-property on_next_step
      * @uxon-type \exface\Core\Widgets\Parts\Tours\TourOnNextStep
-     * @uxon-template {"widget_function": "press"}
+     * @uxon-template {"browser_click": "left_click"}
      * 
      * @param UxonObject $onNextStepUxon
      * @return TourStepInterface

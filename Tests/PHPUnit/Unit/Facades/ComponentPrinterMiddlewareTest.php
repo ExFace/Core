@@ -62,7 +62,7 @@ class ComponentPrinterMiddlewareTest extends TestCase
             $facade,
             'https://example.test',
             'exface/core/Docs/Components.md',
-            new MarkdownDocsReader($workbench)
+            new MarkdownDocsReader($workbench, ['Docs/**/*.md', '.github/**/*.md'])
         );
     }
 

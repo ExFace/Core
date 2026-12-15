@@ -136,11 +136,14 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
     public function setRowValues(int $rowNr, array $values, bool $auto_add_columns = true, bool $overwrite = true) : DataSheetInterface;
 
     /**
-     * Makes this data sheet LEFT OUTER JOIN the other data sheet ON $this.$left_key_column = $data_sheet.$right_key_column
-     * All joined columns are prefixed with the $column_prefix.
+     * Joins the other sheet into this one in place, retaining every left row.
      *
-     * IDEA improve performance by checking, which data sheet has less rows and iterating through that one instead of alwasy the left one.
-     * This would be especially effective if there is nothing to join...
+     * Translates positional arguments into DataSheetJoinRules and delegates to join().
+     * With default rules, matched right cells
+     * overwrite left cells and keys compare as case-insensitive strings (null equals empty string).
+     * Without keys, rows are combined by index. Relation paths prefix right columns; aggregated
+     * left keys support aggregateLike(). Explicit rules may customize matching and precedence,
+     * including composite keys, but must retain join type left.
      *
      * See `merge()` for more details on different approaches to combining data sheets.
      *
@@ -158,6 +161,26 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
         string $relationPath = '',
         DataSheetJoinRules $joinRules = null
     ) : DataSheetInterface;
+
+    /**
+     * Joins the right sheet into this one in place and returns this sheet.
+     *
+     * The right sheet is not modified. To preserve this sheet as well, call copy()->join().
+     * Preserves this sheet's freshness stamp and data-source row counter, as joinLeft() does.
+     * Columns receiving joined values are marked fresh; untouched columns keep their freshness.
+     * The data-source counter is not the joined row count; use countRows() for the latter.
+     *
+     * Default rules preserve legacy key comparison and right-value precedence. Select
+     * DataSheetJoinRules::createForEnrichment() to require the same object, normalize keys using the
+     * left data types, compare case-sensitively, reject null matches and preserve original cells,
+     * including nulls. Multiple matches produce multiple rows. Left, right and inner retention
+     * are supported; right retention through a relation path is rejected.
+     *
+     * @param DataSheetInterface $rightSheet
+     * @param DataSheetJoinRules $rules
+     * @return DataSheetInterface
+     */
+    public function join(DataSheetInterface $rightSheet, DataSheetJoinRules $rules) : DataSheetInterface;
 
     /**
      * Replaces values of this sheet with values in same columns of the other sheet for every row.
@@ -736,6 +759,30 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
      * @return DataSheetInterface
      */
     public function setFresh(bool $value) : DataSheetInterface;
+
+    /**
+     * Returns TRUE if the sheet contains values entered by a user, that are not saved yet.
+     *
+     * The flag is set by the facade (via `user_input` in the sheet UXON) whenever the data
+     * widget has unsaved changes. Logic working with such a sheet may add missing columns,
+     * but must never replace its existing values with data from the data source - regardless
+     * of `isFresh()`. Write operations do not reset the flag - the facades do not report it
+     * in the response of actions, that modified data.
+     *
+     * **IMPORTANT:** the flag comes from the browser and can be manipulated. Never use it
+     * for permission checks!
+     *
+     * @return bool
+     */
+    public function hasUserInput() : bool;
+
+    /**
+     * Marks the sheet as containing unsaved user input (TRUE) or not (FALSE).
+     *
+     * @param bool $value
+     * @return DataSheetInterface
+     */
+    public function setUserInput(bool $value) : DataSheetInterface;
 
     /**
      * Returns true if the data sheet will load all available data when performing data_read().

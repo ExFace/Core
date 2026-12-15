@@ -119,10 +119,12 @@ class DataColumnList extends EntityList implements DataColumnListInterface
                         if ($oldRelPath = $col->getExpressionObj()->getRelationPath()) {
                             $newRelPath = $newRelPath->copy()->appendRelationsFromStringPath($oldRelPath->toString());
                         }
+                        // Validate the rebased expression against its destination, not the source sheet.
+                        $colCopy->setDataSheet($this->getDataSheet());
                         $colCopy->setExpression($col->getExpressionObj()->withRelationPath($newRelPath));
-                        // Add the column, but do not transfer values.
-                        // This won't be possible anyway, as $colCopy currently still may belong to another sheet and we changed
-                        // it's name, so even if the original $col had values, they won't be associated with the modified $colCopy!
+                        // Add only the column definition and pass FALSE for $overwrite_values: the copy now
+                        // belongs to this sheet already, so add() would not transfer values anyway, and the
+                        // renamed column could not be matched to the original values.
                         $this->add($colCopy, $col_name, false);
                     } else {
                         // If no relation path modification required, just add the column

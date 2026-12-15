@@ -66,9 +66,11 @@ class ComponentRegistryInstallerTest extends TestCase
         $fragment = [
             'agent' => [
                 'name' => 'Agent',
-                'save_component_data' => [
-                    'object_alias' => 'test.Example.AGENT',
-                    'columns' => [['attribute_alias' => 'UID'], ['attribute_alias' => 'NAME']]
+                'model' => [
+                    'objects' => [
+                        'test.Example.AGENT' => 'Agent definitions',
+                        'test.Example.AGENT_VERSION' => 'Versioned agent configurations'
+                    ]
                 ]
             ]
         ];
@@ -76,8 +78,8 @@ class ComponentRegistryInstallerTest extends TestCase
         iterator_to_array($this->installer()->install($source));
 
         self::assertSame(['core_type', 'agent'], $registry->getComponentKeys());
-        self::assertSame(['agent'], array_values($registry->getComponentKeys('save_component_data')));
-        self::assertSame($fragment['agent']['save_component_data'], $registry->getComponentSaveData('agent')->toArray());
+        self::assertSame(['agent'], array_values($registry->getComponentKeys('model')));
+        self::assertSame($fragment['agent']['model']['objects'], $registry->getComponentObjects('agent'));
         $installed = json_decode(file_get_contents($this->target()), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame($fragment['agent'], $installed['COMPONENTS']['agent']);
         self::assertSame(['core_type'], $installed['SOURCES']['exface.Core']);
