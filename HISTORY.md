@@ -23,8 +23,33 @@ Big points
 - `NotifyingBehavior` can now react to multiple events via the new `notify_on_events` property.
   Existing configurations with `notify_on_event` or `notify_on_action` work as before.
 
+New features
+
+- New `DataConfigurator::getFilterableAttributeHints()`, `DataConfigurator::getSortableAttributeHints()`
+  and `DataConfigurator::getColumnHints()` return the hints of the entries of the data configurator as
+  `attribute_alias => hint` (columns: `column widget id => hint`) - use them instead of looking up
+  columns or filters in facades. The new `DataConfigurator::getColumnsIncludingOptional()` returns the
+  columns of the data widget and the optional columns of the configurator.
+- The UI5 table settings dialog shows hints: as tooltips in the sorting and advanced search tabs and
+  in an additional description column in the columns tab.
+
+Important fixes
+
+- Fixed advanced search in data configurators assigning header-filter values to the wrong
+  attribute if multiple columns or filters had the same caption.
+- Sorting by aggregated columns (e.g. `:COUNT` or `:LIST`) in the sorting tab of the table settings
+  now sends the aggregator - it was dropped before, which could lead to the error "Multiple values found
+  for a non-aggregated attribute" for attributes over reverse relations. The sorting tab now offers
+  the same options as the advanced search: one per attribute alias including its aggregator, the
+  first column wins if multiple columns show the same alias.
+
 Changes to existing behavior
 
+- The aliases offered by `DataConfigurator::getSortableAttributes()` for aggregated columns now include
+  the aggregator (e.g. `ORDER_POS__PRODUCT:COUNT` instead of `ORDER_POS__PRODUCT`). Saved widget setups
+  with a sorter over the alias without aggregator are not converted: they keep that alias, but the sorting
+  tab has no matching option for it and shows an empty field. Sorters created by clicking a column header
+  always contained the aggregator and are not affected.
 - `[#~task:prefill#]` and `[#~task:data#]` now resolve to data sheet JSON. This also affects
   `CustomDataSourceQuery`.
 - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
@@ -55,6 +80,10 @@ Changes to existing behavior
 
 Breaking changes for developers
 
+- `DataConfigurator::getFilterableAttributes()` and `DataConfigurator::getSortableAttributes()`
+  now return `attribute_alias => caption` instead of `caption => attribute_alias`. Captions are
+  not unique, so keying by caption silently dropped attributes. Custom facades iterating over
+  these arrays must swap key and value: `foreach (... as $alias => $caption)`.
 - `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
   implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
 
