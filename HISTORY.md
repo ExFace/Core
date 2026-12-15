@@ -31,6 +31,11 @@ Changes to existing behavior
   Only if some rows without UIDs were not calculated (`only_if_data_matches_conditions`), the calculated rows are 
   written back by their position. This way, new rows without UIDs now receive calculated values too. Before,
   these rows could not be matched. Rows with UIDs are still matched by UID.
+- Dialogs and other containers no longer show "not refreshed to keep unsaved changes" after an action, that
+  handled the changes itself (e.g. `SaveData`): the changes are stored by then.
+- UI5: a dialog being closed no longer shows "not refreshed to keep unsaved changes" for the effects of the
+  action, that opened it. Before, this toast appeared together with the success message of the action
+  performed in that dialog (e.g. "1 item created").
 - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
   Only task placeholders like `[#~task:prefill#]` are supported there.
 
