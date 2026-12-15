@@ -19,6 +19,7 @@ use exface\Core\Interfaces\Debug\DataLogBookInterface;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Exceptions\DataSheets\DataSheetMergeError;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Factories\QueryBuilderFactory;
 use exface\Core\QueryBuilders\AbstractSqlBuilder;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
@@ -115,6 +116,8 @@ class DataSheet implements DataSheetInterface
     
     private $is_fresh = true;
     private $is_fresh_tag = null;
+
+    private bool $userInput = false;
     
     private ?bool $is_cacheable = null;
 
@@ -450,6 +453,10 @@ class DataSheet implements DataSheetInterface
         }
         $emptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
         $rightEmptyRow = array_fill_keys(array_values($rightColumnNames), null);
+        $protectedKeys = $rules->getOverwriteKeyColumns() ? [] : array_fill_keys(array_merge(
+            array_column($pairs, 'left'),
+            array_map(static fn (array $pair) => $rightColumnNames[$pair['right']], $pairs)
+        ), true);
         $index = [];
         foreach ($rightRows as $rowIndex => $row) {
             $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $rightColumns, $leftColumns, $rules);
@@ -473,7 +480,10 @@ class DataSheet implements DataSheetInterface
             foreach ($matches as $rightIndex) {
                 $rightRow = [];
                 foreach ($rightRows[$rightIndex] as $name => $value) {
-                    $rightRow[$rightColumnNames[$name]] = $value;
+                    $target = $rightColumnNames[$name];
+                    if (! isset($protectedKeys[$target])) {
+                        $rightRow[$target] = $value;
+                    }
                 }
                 $updated += $rightRow;
                 $joined = $rules->getOverwriteLeftValues() ? array_replace($row, $rightRow) : ($row + $leftEmptyRow + $rightRow);
@@ -498,6 +508,9 @@ class DataSheet implements DataSheetInterface
         $this->rows = $joinedRows;
         foreach (array_keys($updated) as $name) {
             $this->getColumns()->get($name)->setFresh(true);
+        }
+        if ($rightSheet->hasUserInput()) {
+            $this->setUserInput(true);
         }
         return $this;
     }
@@ -3108,6 +3121,10 @@ class DataSheet implements DataSheetInterface
             $arr['aggregators'][] = $aggr->exportUxonObject()->toArray();
         }
         
+        if ($this->hasUserInput()) {
+            $arr['user_input'] = true;
+        }
+        
         return new UxonObject($arr);
     }
 
@@ -3195,6 +3212,10 @@ class DataSheet implements DataSheetInterface
         if (null !== $val = $uxon->getProperty('auto_count')) {
             $val = BooleanDataType::cast($val);
             $this->setAutoCount($val);
+        }
+        
+        if (null !== $val = $uxon->getProperty('user_input')) {
+            $this->setUserInput(BooleanDataType::cast($val) === true);
         }
     }
 
@@ -3415,6 +3436,34 @@ class DataSheet implements DataSheetInterface
         return $this->is_fresh_tag;
     }
 
+    /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataSheets\DataSheetInterface::hasUserInput()
+     */
+    public function hasUserInput() : bool
+    {
+        return $this->userInput;
+    }
+
+    /**
+     * Set to `true` if the sheet contains values entered by a user, that are not saved yet.
+     * 
+     * Logic working with such a sheet may add missing columns, but never replaces existing values with data
+     * from the data source. Facades set this flag for the current rows of editable widgets.
+     * 
+     * @uxon-property user_input
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataSheets\DataSheetInterface::setUserInput()
+     */
+    public function setUserInput(bool $value) : DataSheetInterface
+    {
+        $this->userInput = $value;
+        return $this;
+    }
+
     public function getRowsLimit() : ?int
     {
         return $this->rows_on_page;
@@ -3513,7 +3562,16 @@ class DataSheet implements DataSheetInterface
         // to dublicate them!
         
         // Merge columns
+        // Rows are matched by UID. If both sheets have the same UIDs in the same order (e.g. because one
+        // of them was calculated from the other one), the rows are matched by their position instead. This
+        // also allows to merge rows, that do not have a UID yet - e.g. new rows about to be created. If that
+        // is not possible and several rows have no UID, the rows may be duplicated: this is logged as a warning.
         $joinKey = $this->getMetaObject()->getUidAttributeAlias();
+        if ($this->hasSameUidsInSameOrder($other_sheet)) {
+            $joinKey = null;
+        } else {
+            $this->logMergeUidsAmbiguous($other_sheet);
+        }
         if ($overwriteValues) {
             $this->joinLeft($other_sheet, $joinKey, $joinKey);
         } else {
@@ -3530,6 +3588,52 @@ class DataSheet implements DataSheetInterface
         }
 
         return $this;
+    }
+
+    /**
+     * Returns TRUE if both sheets have UID columns with exactly the same values in the same row order
+     * 
+     * Empty UIDs are compared too, so rows without UIDs are only matched with rows at the same position.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return bool
+     */
+    protected function hasSameUidsInSameOrder(DataSheetInterface $otherSheet) : bool
+    {
+        $thisUidCol = $this->getUidColumn();
+        $otherUidCol = $otherSheet->getUidColumn();
+        if (! $thisUidCol || ! $otherUidCol || $this->countRows() !== $otherSheet->countRows()) {
+            return false;
+        }
+        $otherUids = array_values($otherUidCol->getValues(false));
+        foreach (array_values($thisUidCol->getValues(false)) as $i => $uid) {
+            if ((string) $uid !== (string) $otherUids[$i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Logs a warning if rows without UIDs cannot be matched unambiguously while merging
+     * 
+     * Joining over empty UIDs matches every empty row of one sheet with every empty row of the
+     * other sheet and multiplies the rows. These new rows may then be created multiple times when saving.
+     * The merge is still performed to keep existing logic working - the log entry helps to find the cause.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return void
+     */
+    protected function logMergeUidsAmbiguous(DataSheetInterface $otherSheet) : void
+    {
+        $thisEmptyCnt = count($this->getUidColumn()?->findRowsByValue('') ?? []);
+        $otherEmptyCnt = count($otherSheet->getUidColumn()?->findRowsByValue('') ?? []);
+        if ($thisEmptyCnt > 0 && $otherEmptyCnt > 0 && ($thisEmptyCnt > 1 || $otherEmptyCnt > 1)) {
+            $this->getWorkbench()->getLogger()->logException(
+                new DataSheetMergeError($this, 'Merging data sheets with ' . $thisEmptyCnt . ' and ' . $otherEmptyCnt . ' rows without UID values: these rows cannot be matched unambiguously and may be duplicated!'),
+                LoggerInterface::WARNING
+            );
+        }
     }
 
     public function getMetaObjectRelationPath(MetaObjectInterface $related_object)

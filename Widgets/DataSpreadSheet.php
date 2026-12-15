@@ -17,6 +17,8 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\Interfaces\Widgets\iCanEditData;
 use exface\Core\Interfaces\WidgetInterface;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
+use exface\Core\Interfaces\Actions\iJoinTaskData;
+use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 
 /**
  * An Excel-like table with editable cells.
@@ -62,6 +64,8 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     private $rowNumberAttributeAlias = null;
     
     private $rowNumberColumn = null;
+
+    private ?array $rowKeyAttributeAliases = null;
 
     private $doNotValidateDynamically = false;
 
@@ -382,6 +386,135 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
         $this->rowNumberAttributeAlias = $value;
         $this->rowNumberColumn = $col;
         return $this;
+    }
+
+    /**
+     * Columns, that identify a row - needed to keep unsaved changes while refreshing.
+     * 
+     * When an editable spreadsheet with unsaved changes is refreshed, it sends its rows to the server.
+     * A `ReadData` join with `join_data_sheet: "[#~task:prefill#]"` can merge them into the new data.
+     * Afterwards, the spreadsheet uses these columns to find its changed rows in the new data. This
+     * keeps the changed cells marked, so `input_rows: "changed"` of a save button still works.
+     * 
+     * Use the same attributes as the `join_on_columns` of that join and add them as columns to the
+     * spreadsheet (they may be hidden). Use raw relation keys, not labels.
+     * 
+     * If not set, the left keys of the `join_on_columns` of that join are used if all of them are
+     * columns of the spreadsheet. Otherwise the UID column is used. Template rows without a UID cannot 
+     * be identified this way: if such a row is changed and refreshed, an error is shown.
+     * 
+     * ```json
+     * {
+     *   "widget_type": "DataSpreadSheet",
+     *   "object_alias": "my.App.PLANNED_EVENT",
+     *   "row_key_attribute_aliases": ["REPORT", "TASK"],
+     *   "lazy_loading_action": {
+     *     "alias": "exface.Core.ReadData",
+     *     "joins": [
+     *       {
+     *         "join": "left",
+     *         "join_data_sheet": "[#~task:prefill#]",
+     *         "join_on_columns": [
+     *           {"left": "REPORT", "right": "REPORT"},
+     *           {"left": "TASK", "right": "TASK"}
+     *         ],
+     *         "join_data_sheet_mapper": {
+     *           "from_object_alias": "my.App.PLANNED_EVENT",
+     *           "to_object_alias": "my.App.PLANNED_EVENT",
+     *           "inherit_columns": false,
+     *           "column_to_column_mappings": [
+     *             {"from": "COMMENT", "to": "COMMENT"}
+     *           ]
+     *         }
+     *       }
+     *     ]
+     *   },
+     *   "columns": [
+     *     {"attribute_alias": "REPORT", "hidden": true},
+     *     {"attribute_alias": "TASK", "hidden": true},
+     *     {"attribute_alias": "COMMENT"}
+     *   ]
+     * }
+     * 
+     * ```
+     * 
+     * @uxon-property row_key_attribute_aliases
+     * @uxon-type metamodel:attribute[]
+     * @uxon-template [""]
+     * 
+     * @param UxonObject|string[] $value
+     * @return DataSpreadSheet
+     */
+    public function setRowKeyAttributeAliases($value) : DataSpreadSheet
+    {
+        $this->rowKeyAttributeAliases = $value instanceof UxonObject ? $value->toArray() : $value;
+        return $this;
+    }
+
+    /**
+     * Returns the columns, that identify a row.
+     * 
+     * Uses `row_key_attribute_aliases` if set. Otherwise the left keys of the user input join of the
+     * lazy loading action (`join_data_sheet: "[#~task:prefill#]"`) if all of them are columns. Falls back 
+     * to the UID column. Returns an empty array if neither is available.
+     * 
+     * @throws WidgetConfigurationError if a configured attribute is not a column of the spreadsheet
+     * @return DataColumn[]
+     */
+    public function getRowKeyColumns() : array
+    {
+        if ($this->rowKeyAttributeAliases === null) {
+            if ($cols = $this->findUserInputJoinKeyColumns()) {
+                return $cols;
+            }
+            return $this->hasUidColumn() ? [$this->getUidColumn()] : [];
+        }
+        $cols = [];
+        foreach ($this->rowKeyAttributeAliases as $alias) {
+            if (! $col = $this->getColumnByAttributeAlias($alias)) {
+                throw new WidgetConfigurationError($this, 'Invalid row_key_attribute_aliases: "' . $alias . '" is not a column of the spreadsheet. Add it as a (hidden) column.');
+            }
+            $cols[] = $col;
+        }
+        return $cols;
+    }
+
+    /**
+     * Returns TRUE if unsaved changes survive a refresh of the data from the server
+     * 
+     * This is the case if the lazy loading action merges user input sent as `prefill` - e.g. a `ReadData`
+     * with a join with `join_data_sheet: "[#~task:prefill#]"`. Containers like dialogs may refresh
+     * in this case even if the spreadsheet has unsaved changes.
+     * 
+     * @return bool
+     */
+    public function isUserInputKeptOnRefresh() : bool
+    {
+        $action = $this->getLazyLoadingAction();
+        return $action instanceof iJoinTaskData && $action->isJoiningTaskData(AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA);
+    }
+
+    /**
+     * Returns the columns for the left keys of the user input join of the lazy loading action
+     * 
+     * Returns an empty array if there is no such join or one of its keys is not a column of the spreadsheet.
+     * 
+     * @return DataColumn[]
+     */
+    protected function findUserInputJoinKeyColumns() : array
+    {
+        $action = $this->getLazyLoadingAction();
+        if (! $action instanceof iJoinTaskData) {
+            return [];
+        }
+        $cols = [];
+        foreach ($action->getJoinKeysForTaskData(AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA) as $key) {
+            if (! $col = ($this->getColumnByAttributeAlias($key) ?? $this->getColumnByDataColumnName($key))) {
+                return [];
+            }
+            $cols[] = $col;
+        }
+        return $cols;
     }
 
     /**

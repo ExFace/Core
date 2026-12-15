@@ -3,6 +3,8 @@ namespace exface\Core\Actions;
 
 use exface\Core\CommonLogic\ActionInputValidator;
 use exface\Core\Exceptions\Actions\ActionTaskInvalidException;
+use exface\Core\Interfaces\Actions\iJoinTaskData;
+use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 use exface\Core\Interfaces\Actions\iReadData;
 use exface\Core\CommonLogic\AbstractAction;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
@@ -117,8 +119,18 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  * 
  * Such a read action with JOINs would be used in a data widget as `lazy_loading_action`. In the case of an editable
  * widget like `DataSpreadSheet`, we could also include current UI data in the JOIN. This is what the second JOIN
- * is for with `[#~task:prefill#]` for `join_data_sheet`. The data widget needs to be configured to send its current
- * data to the server as a task parameter - in this case, as prefill data. 
+ * is for with `[#~task:prefill#]` for `join_data_sheet`. An editable spreadsheet sends its current rows as
+ * prefill data marked as user input whenever it has unsaved changes. User input is never read again and its
+ * values win on a match - except for the keys. The join type decides about rows without a match:
+ * 
+ * - `left` (recommended) - keeps all rows read from the server (e.g. rows for a new location) and drops user
+ * rows without a match: the server is the source of truth.
+ * - `right` - also keeps user rows without a match (e.g. rows added by the user), but drops server rows, the 
+ * user did not see yet.
+ * - `inner` - keeps only rows present on both sides. This would remove all new server rows!
+ * 
+ * Set `inherit_columns` to `false` and list only the editable columns in the mapper. The keys are added
+ * automatically.
  * 
  * ```json
  *  {
@@ -143,12 +155,18 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  *       ]
  *     },
  *     {
- *        "join": "inner",
+ *        "join": "left",
  *        "join_on_columns": [
  *          {"left": "REPORT", "right": "REPORT"},
  *          {"left": "TASK", "right": "TASK"}
  *        ],
- *        "join_data_sheet": "[#~task:prefill#]"
+ *        "join_data_sheet": "[#~task:prefill#]",
+ *        "join_data_sheet_mapper": {
+ *          "from_object_alias": "app.Planning.EVENT",
+ *          "to_object_alias": "app.Planning.EVENT",
+ *          "inherit_columns": false,
+ *          "column_to_column_mappings": [{"from": "PROGRESS", "to": "PROGRESS"}]
+ *        }
  *      }
  *   ]
  * }
@@ -194,7 +212,7 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  * @author Andrej Kabachnik
  * 
  */
-class ReadData extends AbstractAction implements iReadData
+class ReadData extends AbstractAction implements iReadData, iJoinTaskData
 {
     private $update_filter_context = null;
     
@@ -213,7 +231,9 @@ class ReadData extends AbstractAction implements iReadData
      * sorting and paging in memory. Aggregations and footer totals are not supported. With
      * `join_on_columns`, original values win on matches, including null values; entries using the
      * legacy single-key properties let the joined values overwrite them. Right joins can add rows
-     * without a UID.
+     * without a UID. If the joined data is unsaved user input (e.g. `[#~task:prefill#]` from an
+     * editable spreadsheet), matched user values win instead, except for join keys. Use a mapper
+     * to select the editable columns.
      * 
      * @uxon-property joins
      * @uxon-type \exface\Core\CommonLogic\DataSheets\Mappings\DataJoinMapping[]
@@ -226,6 +246,56 @@ class ReadData extends AbstractAction implements iReadData
     {
         $this->joinsUxon = $joins;
         return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see iJoinTaskData::getJoinKeysForTaskData()
+     * 
+     * Searches the parsed `joins` of the action for `join_data_sheet: "[#~task:prefill#]"`. Editable widgets use the
+     * keys to find their unsaved rows in the merged data.
+     */
+    public function getJoinKeysForTaskData(string $taskParam = AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA) : array
+    {
+        $join = $this->findJoinForTaskData($taskParam);
+        return $join === null ? [] : $join->findLeftKeyExpressions();
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see iJoinTaskData::isJoiningTaskData()
+     */
+    public function isJoiningTaskData(string $taskParam = AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA) : bool
+    {
+        return $this->findJoinForTaskData($taskParam) !== null;
+    }
+
+    /**
+     * Returns the first parsed join with `join_data_sheet: "[#~task:<taskParam>#]"` or NULL if there is none
+     * 
+     * The joins are parsed (not matched as text), so the check does not depend on the formatting of the UXON.
+     * 
+     * @param string $taskParam
+     * @return DataJoinMapping|null
+     */
+    protected function findJoinForTaskData(string $taskParam) : ?DataJoinMapping
+    {
+        if ($this->joinsUxon === null || $this->joinsUxon->isEmpty() || ! $this->hasMetaObject()) {
+            return null;
+        }
+        $object = $this->getMetaObject();
+        $mapper = DataSheetMapperFactory::createFromUxon(
+            $this->getWorkbench(),
+            new UxonObject(['joins' => $this->joinsUxon]),
+            $object,
+            $object
+        );
+        foreach ($mapper->getMappings() as $join) {
+            if ($join instanceof DataJoinMapping && $join->getJoinDataSheetTaskParam() === $taskParam) {
+                return $join;
+            }
+        }
+        return null;
     }
 
     /**
@@ -291,7 +361,6 @@ class ReadData extends AbstractAction implements iReadData
         $data_sheet = $this->getInputDataSheet($task);
         $data_sheet->removeRows();
         $dataWidget = $this->getWidgetToReadFor($task);
-        $dataPrefill = $task->getPrefillData();
         
         // If reading for a specific widget, ask the widget, what columns it needs.
         // Note: there may also be cases, where data is read for another object - e.g. if the ReadData
@@ -305,20 +374,6 @@ class ReadData extends AbstractAction implements iReadData
         }
         
         $joinsUxon = $this->joinsUxon;
-        /* TODO auto-join prefill data if it is there?
-        if ($dataPrefill && ! $dataPrefill->isEmpty()) {
-            $joinsUxon ??= new UxonObject();
-            $prefillJoinUxon = new UxonObject([
-                'join' => 'left',
-                'join_on_columns' => [
-                    // TODO How doe we join?
-                    // If the row has a UID value, we can join on that
-                    // If not UID we could join over all columns, that are relation keys
-                ],
-                'join_data_sheet' => $dataPrefill->exportUxonObject()
-            ]);
-            $joinsUxon->append($prefillJoinUxon);
-        }*/
         
         // TODO rewrite this if-else-else to a sequence of steps. We should read data with all configuration
         // and do the joins after this if there are any.
@@ -326,11 +381,10 @@ class ReadData extends AbstractAction implements iReadData
         // Read from the data source
         if ($joinsUxon !== null && ! $joinsUxon->isEmpty()) {
             // Render placeholders in JOINs config
-            $joinsJson = $joinsUxon->toJson();
             $joinsRenderer = new BracketHashStringTemplateRenderer($this->getWorkbench());
-            $joinsRenderer->addPlaceholder(new TaskParamsPlaceholders($task, '~task:'));
-            $joinsJson = $joinsRenderer->render($joinsJson);
-            $joinsUxon = UxonObject::fromJson($joinsJson);
+            // Unresolved placeholders throw an exception - typos must not silently end up in the join config
+            $joinsRenderer->addPlaceholder((new TaskParamsPlaceholders($task))->setSanitizeAsUxon(true));
+            $joinsUxon = UxonObject::fromJson($joinsRenderer->render($joinsUxon->toJson()));
             // Read data
             $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task), $joinsUxon);
             $affected_rows = $data_sheet->countRows();
