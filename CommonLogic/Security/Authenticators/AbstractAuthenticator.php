@@ -30,6 +30,11 @@ use exface\Core\Widgets\Form;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\Exceptions\Security\AuthenticationRuntimeError;
+use exface\Core\Exceptions\Security\UserAuthenticatorMismatchException;
+use exface\Core\Exceptions\Security\UserAuthenticatorAmbiguousException;
+use exface\Core\Exceptions\Security\UserAuthenticatorDisabledException;
+use exface\Core\Exceptions\Security\UserAuthenticatorUsernameReusedWarning;
+use exface\Core\Interfaces\Log\LoggerInterface;
 
 /**
  * Provides common base function for authenticators.
@@ -52,6 +57,8 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
     private $userData = [];      
     
     private $userAuthData = [];
+    
+    private $loggedUsernameReusedWarnings = [];
     
     private $lifetime = null;
     
@@ -284,7 +291,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      *
      * @param string $username
      * @param string|null $authenticatorUserId
-     * @throws AuthenticationFailedError
+     * @throws UserAuthenticatorDisabledException
      * @return AbstractAuthenticator
      */
     protected function checkAuthenticatorDisabledForUsername(string $username, ?string $authenticatorUserId = null) : AbstractAuthenticator
@@ -311,7 +318,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
         }
         foreach ($dataSheet->getRows() as $row) {
             if (BooleanDataType::cast($row['DISABLED_FLAG']) === true) {
-                throw new AuthenticationFailedError($this, "Authentication failed. Authenticator '{$this->getName()}' disabled for username '$username'!", '7AL3J9X');
+                throw new UserAuthenticatorDisabledException($this, "Authentication failed. Authenticator '{$this->getName()}' disabled for username '$username'!");
             }
         }
         return $this;
@@ -599,6 +606,12 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             if ($userUid === null) {
                 $userUid = $this->findUserUidInAuthenticatorData('AUTHENTICATOR_USERNAME', $token->getUsername(), $authenticatorUserId !== null);
             }
+            // If the id is known, but not found, check if the username was already used by another
+            // external account. The warning is logged below.
+            $usernameReusedWarning = null;
+            if ($userUid === null && $authenticatorUserId !== null) {
+                $usernameReusedWarning = $this->findUsernameReusedByOtherAuthenticatorUserId($token->getUsername(), $authenticatorUserId);
+            }
             
             $userDataSheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.USER');
             $userDataSheet->getColumns()->addFromExpression('DISABLED_FLAG');
@@ -611,6 +624,8 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             $userDataSheet->dataRead();
             
             if ($userDataSheet->isEmpty()) {
+                // No user found: the login will create a new user or fail - log the warning before
+                $this->logUsernameReusedWarning($usernameReusedWarning, $cacheKey);
                 throw new UserNotFoundError("No user found matching the username '{$token->getUsername()}'!");
             }
             if (BooleanDataType::cast($userDataSheet->getRow(0)['DISABLED_FLAG']) === true) {
@@ -621,9 +636,56 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             if ($userUid === null && $authenticatorUserId !== null) {
                 $this->checkUserNotBoundToOtherAuthenticatorUserId($userDataSheet->getRow(0)['UID'], $token->getUsername(), $authenticatorUserId);
             }
+            // Only log the warning if the login continues. If the check above failed,
+            // its error already explains the problem.
+            $this->logUsernameReusedWarning($usernameReusedWarning, $cacheKey);
             $this->userData[$cacheKey] = $userDataSheet;
         }
         return $userDataSheet;
+    }
+    
+    /**
+     * Returns a warning if the external username is already used by mappings of THIS authenticator with another external user id.
+     * 
+     * These mappings belong to another external account - typically a former employee, whose username
+     * was given to a successor. They are not used for the current login. Returns NULL if there are no
+     * such mappings.
+     * 
+     * @param string $username
+     * @param string $authenticatorUserId
+     * @return UserAuthenticatorUsernameReusedWarning|NULL
+     */
+    protected function findUsernameReusedByOtherAuthenticatorUserId(string $username, string $authenticatorUserId) : ?UserAuthenticatorUsernameReusedWarning
+    {
+        $dataSheet = $this->createAuthenticatorDataSheet();
+        $usernameCol = $dataSheet->getColumns()->addFromExpression('USER__USERNAME');
+        $dataSheet->getFilters()
+            ->addConditionFromString('AUTHENTICATOR_USERNAME', $username, ComparatorDataType::EQUALS)
+            ->addConditionFromString('AUTHENTICATOR_USER_ID', EXF_LOGICAL_NULL, ComparatorDataType::EQUALS_NOT)
+            ->addConditionFromString('AUTHENTICATOR_USER_ID', $authenticatorUserId, ComparatorDataType::EQUALS_NOT);
+        $dataSheet->dataRead();
+        if ($dataSheet->isEmpty() === true) {
+            return null;
+        }
+        $otherIds = implode(', ', array_unique($dataSheet->getColumns()->get('AUTHENTICATOR_USER_ID')->getValues(false)));
+        $otherUsers = implode(', ', array_unique($usernameCol->getValues(false)));
+        return new UserAuthenticatorUsernameReusedWarning($this, 'The external username "' . $username . '" was already used by another external account (user id "' . $otherIds . '") in authenticator "' . $this->getId() . '". These mappings belong to the workbench user(s) "' . $otherUsers . '" and are not used for the login with the external user id "' . $authenticatorUserId . '". The login continues as for a new user. If this is the same person with a new account, remove the old mapping or empty its external user id.');
+    }
+    
+    /**
+     * Logs the given warning once per login (cache key) - `getUserData()` may be called multiple times per request.
+     * 
+     * @param UserAuthenticatorUsernameReusedWarning|null $warning
+     * @param string $cacheKey
+     * @return void
+     */
+    private function logUsernameReusedWarning(?UserAuthenticatorUsernameReusedWarning $warning, string $cacheKey) : void
+    {
+        if ($warning === null || ($this->loggedUsernameReusedWarnings[$cacheKey] ?? false) === true) {
+            return;
+        }
+        $this->loggedUsernameReusedWarnings[$cacheKey] = true;
+        $this->getWorkbench()->getLogger()->logException($warning, LoggerInterface::WARNING);
     }
     
     /**
@@ -641,7 +703,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      * @param string $userUid
      * @param string $username
      * @param string $authenticatorUserId
-     * @throws AuthenticationFailedError
+     * @throws UserAuthenticatorMismatchException
      * @return void
      */
     protected function checkUserNotBoundToOtherAuthenticatorUserId(string $userUid, string $username, string $authenticatorUserId) : void
@@ -656,7 +718,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             return;
         }
         $otherIds = implode(', ', array_unique($dataSheet->getColumns()->get('AUTHENTICATOR_USER_ID')->getValues(false)));
-        throw new AuthenticationFailedError($this, 'Authentication failed: the workbench user matching "' . $username . '" is already bound to another external account (user id "' . $otherIds . '") in authenticator "' . $this->getId() . '". The external user id "' . $authenticatorUserId . '" is not allowed to take him over. If this is the same person with a new account, remove the old mapping or empty its external user id.');
+        throw new UserAuthenticatorMismatchException($this, 'Authentication failed: the workbench user matching "' . $username . '" is already bound to another external account (user id "' . $otherIds . '") in authenticator "' . $this->getId() . '". The external user id "' . $authenticatorUserId . '" is not allowed to take him over. If this is the same person with a new account, remove the old mapping or empty its external user id.');
     }
     
     /**
@@ -671,7 +733,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
      * @param string $attributeAlias
      * @param string $value
      * @param bool $onlyWithoutUserId
-     * @throws AuthenticationFailedError
+     * @throws UserAuthenticatorAmbiguousException
      * @return string|NULL
      */
     protected function findUserUidInAuthenticatorData(string $attributeAlias, string $value, bool $onlyWithoutUserId = false) : ?string
@@ -693,7 +755,7 @@ abstract class AbstractAuthenticator implements AuthenticatorInterface, iCanBeCo
             case 1:
                 return $userUids[0];
             default:
-                throw new AuthenticationFailedError($this, 'Authentication failed: more than one user has the ' . $attributeAlias . ' "' . $value . '" in authenticator "' . $this->getId() . '"!');
+                throw new UserAuthenticatorAmbiguousException($this, 'Authentication failed: more than one user has the ' . $attributeAlias . ' "' . $value . '" in authenticator "' . $this->getId() . '"!');
         }
     }
     
