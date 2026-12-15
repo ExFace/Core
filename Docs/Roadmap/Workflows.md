@@ -147,6 +147,13 @@ Implement:
     - GenericEdge
     - GenericPort
 - Generic workflow SQL tables and metamodel.
+- Node library and ability to create node templates
+
+Exclude:
+
+- Nested graphs (expandable nodes). Group nodes shall be possible, but not nested graphs of other types
+- Clipboard operations
+- Runnable workflows (`GenericWorkflow` will be editable, but not runnable until P1)
 
 P0 is complete when a designer can:
 
@@ -216,9 +223,10 @@ Objectives
 
 - Demonstrate integration possibilities using StateMachineBehavior as example
 - Test and fine-tune interfaces to fit different scenarios
+
 ## Node editor
 
-A unified Node editor widget is very important! Workflows are hard to understand, to develop and to test. The new NodeEditor shall make all of this more intuitive. App designers shall be able to edit Workflows in different components in a similar way, without bothering much about the specific implementation underneath.
+A unified `NodeEditor` widget is very important! Workflows are hard to understand, to develop and to test. The new NodeEditor shall make all of this more intuitive. App designers shall be able to edit Workflows in different components in a similar way, without bothering much about the specific implementation underneath.
 
 The Designer widget shall allow to create, edit and even simulate a workflow easily - without having to jump between different dialogs. It shall save the workflow as a whole and not ervery part separately, like current editors often do. Simulation shall add confidence before saving.
 
@@ -281,10 +289,15 @@ Some of the toolbar action are also available in a right-click menu for nodes an
 - Clone (node only)
 - Delete
 - Reset manual connection points (edges only)
+
 ### Keyboard shortcuts
 
 - ctrl+c, ctrl+x, ctrl+v for nodes
 - ctrl+drag to copy a node
+
+### Clipboard operations
+
+TODO
 
 ### Sidebar
 
@@ -353,11 +366,15 @@ Disabled NodeEditor will be used to visualize Workflows without editing. It shou
 
 We need to reuse the often complex editors for parts of the workflow (mainly nodes and edges). The editors shall still be rendered using the currently active facade. However, we cannot use ShowObjectEditDialog and similar actions as-is because the save data directly. Instead we can use their dialog widget and replace the saving buttons with a JS script, that will pass the data to the big workflow model in the NodeEditor instead of saving it.
 
-To allow sich a hybrid approcha, we will use a WorkflowEditorMiddleware, that will provide the same server-side API across all facades. The middleware will translate AJAX requests required for a good designer widgets into PHP method calls for the workflow prototype classes, that will be supplied by the different workflow implementations.
+To allow such a hybrid approach, we will use a NodeEditorMiddleware, that will provide the same server-side API across all facades. The middleware will translate AJAX requests required for a good editor widgets into PHP method calls for the workflow prototype classes, that will be supplied by the different workflow implementations.
 
 ### Buttons and permissions
 
-For buttons in the designer, that require server interaction, the workflow prototype will supply button widgets to be placed in the toolbar of the designer widget: e.g. `$workflow->getButtonToEditNode()`. There should be such a method for every button, the NodeEditor needs.
+Since we are going to reuse existing editors for nodes and edges, it is important, that these are rendered by the current UI facade in the same way as if they were regular buttons. All we need to do is to make sure they do not send their data to the UI facade directly, but leave it in the NodeEditor facade element.
+
+The NodeEditor shall implement `IHaveToolbars` and `IHaveButtons` interfaces. It shall populate its toolbars automatically by getting buttons from the workflow prototype. This means, the editor will probably need to be rendered for a specific prototype. It is not quite clear though, how that will work with nested workflows. We expect most buttons to be ShowDialog actions, which are loaded lazily anyway, so chances are, that we could even press the "edit" button for nodes of other prototypes.
+
+Graph prototypes will supply button widgets for every button in the editor, that require server interaction: e.g. `$workflow->getButtonToEditNode()`. There should be such a method for every button, the NodeEditor needs.
 
 The actions will need to be modified for use in the NodeEditor. In most cases, we will replace the primary (save) button with a `CustomFacadeScript` action to pass data to the main editor model.
 
@@ -365,29 +382,57 @@ Since we will not explicitly perform the actions in the server, their policies w
 
 ### Saving the graph
 
-The editor keeps all changes in memory until the save button is pressed. When this happens, the entire workflow is sent to the API at once. The middleware needs to translate this into various data sheet create/update operations.
+The editor keeps all changes in memory and passes them to the server at once - either as a separate request to the facade (handled by NodeEditorMiddleware) or as regular widget data returned by the data getter of the facade element rendering the widget. 
 
-It is important, to know which nodes/edges actually were changed in the NodeEditor. This information should be included in the global JSON model behind the designer, so the API can know, what really changed and take care of changes only, leaving unchanged model components untouched (to avoid changing their create/modified_on timestamps). Similarly, the model must let the API know, which items were created or deleted.
+Saving the data is handled by the node graph or workflow prototype. After all, saving an action chain is very different from saving a set of node and edges in the generic workflow model. So the task of the facade is basically to pass the modified JSON to the correct prototype instance:
 
-## NodeEditorApiFacade
+- The NodeEditorMiddleware will use the `WorkflowFactory` to instantiate the workflow. If the request does not have a workflow selector, it will create an empty workflow from the prototype. Then it will call `$workflow->update($json)->save()`
+- If the data is transported via regular action data (i.e. the `NodeEditor` widget is used alongside other widgets), the NodeGraphBehavior will take care of saving it. Technically it will use the same logic as the NodeEditorMiddleware, but it will pass the outer transaction to the prototype to ensure atomic save.
 
-This is the server side API for the NodeEditor - shared between facades.
+In any case, the entire workflow must be saved in a single transaction. If part of an outer action, it must be the outer transaction respectively.
+
+The `save()` method must only save really changed nodes and edges. It is important for prototypes to track real changes! 
+
+## NodeEditorMiddleware
+
+This is the server side API for the NodeEditor - shared between all UI facades. It allows the `NodeEditor` widget to load its data lazily and save it explicitly instead of sending it via regular action request.
+
+It is not quite clear, what saving mechanism is easier to implement and maintain: saving via API middleware or via NodeGraphBehavior. We can implement both and decide later which one to prefer based on practical experience.
+
+### Payload JSON
 
 The payload JSON shall use attribute aliases as keys where possible. Non-attributes shall start with an underscore because attribute aliases cannot.
 
 ```
 {
-	UID:, 
-	PROTOTYPE_PATH: exface/core/Workflos/GenericWorkflow.php, 
-	ALIAS: MyWorkflow, 
-	APP: 0x...,
-	VERSION:, 
-	_NODES: [], 
-	_EDGES: []
+    widget: <id_of_editor_widget>,
+    page: <alias_of_page>
+    data: {
+        UID:, 
+        PROTOTYPE_PATH: exface/core/Workflos/GenericWorkflow.php, 
+        ALIAS: MyWorkflow, 
+        APP: 0x...,
+        VERSION:, 
+        CONFIG_UXON: {},
+        _NODES: [
+            {
+                UID:,
+                NAME:,
+                DESCRIPTION:,
+                ALIAS:,
+                PROTOTYPE_PATH: <type_of_node>,
+                CONFIG_UXON: {
+                    // node-specific configuration
+                },
+                DIAGRAM_UXON:
+            }
+        ], 
+        _EDGES: []
+    }
 }
 ```
 
-Routes:
+### Routes
 
 - api/nodegraph/
     - workflow/
@@ -398,7 +443,19 @@ Routes:
         - load
         - save
 
+### Security
 
+The middleware will not have its own authorization mechanism - it will only work if a non-anonymous session is active.  
+
+However, the middleware must check, if the current user has access to the page housing the editor widget and verify if the widget really exists there. Since we are not performing actions here, we cannot rely on the regular action authorization points, that takes care of these checks normally.
+
+Currently, we do not plan to restrict access to certain workflows only. However, this could be made possible using DataAuthorizationPoint in the future. For now, a user having access to a workflow editor, that is not disabled, shall be able to save workflows.
+
+## NodeGraphBehavior
+
+Identifies its object as a node graph implementation. Can be used to save data provided by the `NodeEditor` widget inside regular action data. The behavior will intercept create/update requests, extract editor data from the data sheet and save it via node graph prototype. 
+
+Using the behavior is an alternative mechanism to saving via NodeEditorMiddleware.
 
 ## Running workflows
 
@@ -468,17 +525,25 @@ All classes, that can be loaded into the NodeEditor API must implement this inte
 
 - `getWorkflow() : WorkflowInterface` - returns the configured workflow prototype
 
-#### WorkflowInterface
+#### NodeGraphInterface
 
-This is the interface for workflow prototypes.
+This is the interface for all node graph prototypes.
 
 - getName()
 - getDescription()
+- getVersion()
+- getAliasWithNamespace()
+- getAliasWithNamespaceAndVersion()
 - getButtonToEditWorkflow()
 - getButtonToEditNode()
 - getButtonToEditEdge()
-- saveWorkflowUxon()
-- loadWorkflowUxon()
+- update($uxon) - update the inner model (but not the storage) - probably, same as `importUxonObject()`
+- save(?DataTransactionInterface $transaction = null) - save the current configuration. Passing the transaction will allow to place the operation in a larger transactional context.
+- reload() - reload the current configuration from storage
+
+#### WorkflowInterface
+
+Extends `NodeGraphInterface`
 
 #### RunnableWorkflowInterface
 
@@ -499,17 +564,27 @@ We will need selectors for
 - workflow prototypes - alias, class name or file path. A MetaObject will be needed to make the selectable via InputComboTable
 - node prototypes - alias, class name or file path. A MetaObject will be needed to make the selectable via InputComboTable
 
-See selectors in GenAI app for some examples.
+Many workflow prototypes based on existing components will use selectors of these components. For example, the `ActionChainWorkflow` will need the action selector, while the `DataFlowWorkflow` will need a data flow selector.
+
+### Factories
+
+A central `WorkflowFactory` shall be able to create instances of any type of workflow. It will provide `createXXX()` methods for the generic workflow storage too.
+
+- `createNodeGraph(WorkbenchInterface $workbench, string $prototypeSelector, string $workflowSelector) : NodeGraphInterface` - generic factory method, that reads any workflow from the model. Since only prototypes know how their data is stored, the factory can only instantiate the prototype. 
+- `createWorkflow($workbench, string $workflowSelector) : WorkflowInterface` - creates an instance for a selector pointing to the generic workflow storage. The prototype is stored there, so we only need the alias or UID.
+- `createWorkflowFromPrototype($workbench, string $prototypeSelector)` - creates an empty instance of the given prototype (required to create new workflows)
+
+When a graph prototype is instantiated, it should take care of loading its data (nodes and edges) itself because the central factory does not know, where it is stored.
 
 ### Graph prototypes
 
-#### GenericGraph
+#### GenericNodeGraph
 
 A freely definable node graph, not necessarily a workflow. Will be stored in the generic workflow storage to allow quick visualizations.
 
-For example, if a client wishes to have a configurable flow of anything - we can put together a realistic visual configurator using the GenericGraph and demonstrate, how it would look.
+For example, if a client wishes to have a configurable flow of anything - we can put together a realistic visual configurator using the GenericNodeGraph and demonstrate, how it would look.
 
-This prototype does not have a built-in template library, but templates can be created from nodes in the designer directly. This will help design new workflow prototypes: not only an example workflow can be created, but also visual styles for required node types. These configurable templates are just nodes with full or partial configuration.
+This prototype does not have a built-in template library, but templates can be created from nodes in the editor directly. This will help design new workflow prototypes: not only an example workflow can be created, but also visual styles for required node types. These configurable templates are just nodes with full or partial configuration.
 
 Custom templates shall be saved in the workflow UXON:
 
@@ -531,8 +606,13 @@ Custom templates shall be saved in the workflow UXON:
 
 This prototype uses the core workflow storage, but produces runnable Workflows, that can be invoked by the `CallWorkflow` action.
 
-In contrast to the GenericGraph,
+In contrast to the GenericNodeGraph, the GenericWorkflow is specifically designed to represent executable workflows. It relies on the core workflow storage and supports the invocation of workflows through start nodes like the `CallWorkflow` action.
+
 #### StateMachineBehaviorGraph
+
+#### ActionChainWorkflow
+
+#### DataFlowWorkflow
 
 ### Package prototypes
 
@@ -733,7 +813,7 @@ The core shall provide the storage for GenericWorkflow configs. This means, desi
 
 The GenericWorkflow prototype supports any `TaskHandlingNodeInterface` nodes. So it's node library will search all node prototypes
 
-One of the first use cases for generic Workflows will be Autonomous AI flows. Technically they are just generic Workflows with `CallAgentNode`s inside, that can be triggered by schaduler or via ai chat. They will have a separate `AutonimousAiWorkflow` prototype, that extends from `GenericWorkflow`. It is not clear yet, if this prototype will have any own imementation, but we need a separate prototype for filtering.
+One of the first use cases for generic Workflows will be Autonomous AI flows. Technically they are just generic Workflows with `CallAgentNode`s inside, that can be triggered by scheduler or via AI chat. They will have a separate `AutonomousAiWorkflow` prototype, that extends from `GenericWorkflow`. It is not clear yet, if this prototype will have any own implementation, but we need a separate prototype for filtering.
 
 ### Tables
 
@@ -742,17 +822,18 @@ One of the first use cases for generic Workflows will be Autonomous AI flows. Te
     - alias - чтобы можно было указать в [[CallWorkflow]].
     - app_oid - nullable - workflow можно экспортировать как часть модели серез [[MetamodelInstaller]].
     - version - no null, default "1.0"
-- exf_workflow_node - от прототипа и конфига тут зависят порты.
+- exf_workflow_node - each node is a row here. Which nodes are possible depends on the prototype.
     - workflow_oid
     - name, description
-    - node_id (the in-workflow id, not the UID)
+    - alias (node alias is the in-workflow id, not the UID)
+    - parent_alias - nullable - indicates the parent node in case it belongs to a group node. Whether a node can be a group node (or be expanded) depends on the prototype and is not saved here explicitly.
     - prototype_path
     - config_uxon
     - diagram_uxon - JSON with diagram coordinates. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
 - exf_workflow_edge
-    - from_node_oid
+    - from_node_oid - UID of the from-node in the DB
     - from_port_alias
-    - to_node_oid
+    - to_node_oid - UID of the to-node in the DB
     - to_port_alias
     - prototype_path
     - config_uxon
@@ -761,17 +842,50 @@ One of the first use cases for generic Workflows will be Autonomous AI flows. Te
     - name, description
     - input_uxon
 
+### User interface
+
+A new page shall be created in `Administration > Metamodel > Workflows`. It will list all workflows
+
+Columns
+
+- name
+- app alias, workflow alias, version
+- prototype path
+- number of nodes
+- description - `Left(60)`
+- modified_on, modified_by
+
+Buttons:
+
+- New (regular default editor)
+- Edit (opens a dialog with only the NodeEditor saving via middleware), bound to double click
+- Open (default editor)
+- Copy
+- Delete
+
 ### Selector and factory
 
-Alias selector with optional name space and version.
+Alias selector with optional name space and version - similar to `AiAgentSelector`.
 
-Static factory with support for version-less selectors - very similar to AiFactory agent instantiation.
+The `WorkflowFactory` will take care of instantiating graphs and workflows stored in the generic model with support for version-less selectors - very similar to `AiFactory` agent instantiation.
+
+To load node and edge data, these workflows will call `ModelLoader::loadWorkflow()` (for graphs too - the name is easier to understand than loadNodeGraph).
+
+### Saving changes
+
+Track changes inside the prototype, translate changed nodes and edges into DataSheet rows and save them via DataSheet API. This will automatically check permissions, apply default values, etc.
+
+One instance of the prototype will represent one specific workflow version. New versions can only be created from scratch or by copying an existing one. 
 
 ### Installer
 
-Use the Metamodel Installer to export . Folders:
+Extend the `MetaModelInstaller` to export generic workflow data in the following structure:
 
-TODO
+- Model/Workflows/
+  - my.App.MyWorkflow/2.0/
+    - WORKFLOW.json
+    - WORKFLOW_NODE.json
+    - WORKFLOW_EDGE.json
 
 ## Simulation
 
