@@ -281,8 +281,13 @@ JS;
      * - By default, the script will not be executed if the container has changes and the action does not
      * handle those changes directly - i.e. there is no direct action effect with `handles_changes` set to `true`. 
      * In this case, a toast tells the user, that the data was not refreshed (only if the container is visible).
+     * Changes marked with `keptOnRefresh: true` by their element do not count here, because they are not lost 
+     * by a refresh - e.g. in a `DataSpreadSheet`, that sends them to a `ReadData` with a 
+     * `join_data_sheet: "[#~task:prefill#]"`.
      *- The container is not refreshed if it is explicitly excluded via `refresh_input`
      * being set to `false` on the button.
+     * - The event is ignored completely (no refresh, no toast) if `buildJsCheckIgnoreActionPerformed()`
+     * returns `true` - e.g. for a dialog, that is currently being closed.
      * 
      * Thus, the behavior is slightly different from that of data widgets. Refreshing the entire container (e.g. Dialog) 
      * blocks user interaction, so we try to do it only when really necessary. In Dialog particularly, any action 
@@ -310,6 +315,7 @@ JS;
         }
         $relatedObjAliasesJs = json_encode(array_values(array_unique($relatedObjAliases)));
         $actionperformed = AbstractJqueryElement::EVENT_NAME_ACTIONPERFORMED;
+        $keptOnRefreshProp = AbstractJqueryElement::CHANGE_PROPERTY_KEPT_ON_REFRESH;
         return <<<JS
         
 $( document ).off( "{$actionperformed}.{$this->getId()}" );
@@ -326,6 +332,10 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
     };
     
     if (oParams.refresh_not_widgets.indexOf(sWidgetId) !== -1) {
+        return;
+    }
+    
+    if ({$this->buildJsCheckIgnoreActionPerformed()}) {
         return;
     }
     
@@ -368,9 +378,15 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
         // DO NOT refresh if this widget has changes and the action does not handle changes of this object directly
         if (bCheckChanges && ! (oHit.direct === true && oHit.handles_changes === true)) {
             aChanges = {$this->buildJsChangesGetter(true)};
+            // Ignore changes, that survive a refresh - e.g. a spreadsheet sending its unsaved rows as `prefill`
+            // to a read action, that merges them into the refreshed data
+            aChanges = aChanges.filter(function(oChange) { return oChange.{$keptOnRefreshProp} !== true; });
             if (aChanges.length > 0) {
-                // Let the user know, why the data is outdated - but only if the container is actually on screen
-                if ($('#{$this->getId()}').is(':visible')) {
+                // Let the user know, why the data is outdated - but only if the container is actually on screen.
+                // Not if the action handles changes itself (e.g. SaveData): the pending changes are stored now,
+                // so the message would give a wrong reason. The effect hitting this container is a derived one
+                // and does not carry `handles_changes` - so look at all effects of the action.
+                if (! oParams.effects.some(function(oEff) { return oEff.handles_changes === true; }) && $('#{$this->getId()}').is(':visible')) {
                     {$this->buildJsShowMessageSuccess($this->escapeString($this->getWorkbench()->getCoreApp()->getTranslator()->translate('WIDGET.DIALOG.REFRESH_SKIPPED_UNSAVED_CHANGES')))}
                 }
                 return;
@@ -382,6 +398,20 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
 });
 
 JS;
+    }
+    
+    /**
+     * Returns an inline JS condition, that makes the container ignore `actionperformed` events if `true`.
+     * 
+     * Override this method in facade elements, that can be in a state, where they must neither be
+     * refreshed nor show any messages - e.g. a dialog, that is being closed. By default, no event is
+     * ignored.
+     * 
+     * @return string
+     */
+    protected function buildJsCheckIgnoreActionPerformed() : string
+    {
+        return 'false';
     }
     
     /**

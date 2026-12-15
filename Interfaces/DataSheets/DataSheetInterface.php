@@ -761,6 +761,30 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
     public function setFresh(bool $value) : DataSheetInterface;
 
     /**
+     * Returns TRUE if the sheet contains values entered by a user, that are not saved yet.
+     *
+     * The flag is set by the facade (via `user_input` in the sheet UXON) whenever the data
+     * widget has unsaved changes. Logic working with such a sheet may add missing columns,
+     * but must never replace its existing values with data from the data source - regardless
+     * of `isFresh()`. Write operations do not reset the flag - the facades do not report it
+     * in the response of actions, that modified data.
+     *
+     * **IMPORTANT:** the flag comes from the browser and can be manipulated. Never use it
+     * for permission checks!
+     *
+     * @return bool
+     */
+    public function hasUserInput() : bool;
+
+    /**
+     * Marks the sheet as containing unsaved user input (TRUE) or not (FALSE).
+     *
+     * @param bool $value
+     * @return DataSheetInterface
+     */
+    public function setUserInput(bool $value) : DataSheetInterface;
+
+    /**
      * Returns true if the data sheet will load all available data when performing data_read().
      * In general this is the case,
      * if neither filters nor UIDs in the data rows are specified. This method is mainly usefull for error detection, as
