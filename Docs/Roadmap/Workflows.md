@@ -166,6 +166,34 @@ P0 is complete when a designer can:
 6. View the graph read-only without mutation.
 7. Export/install an app-owned graph successfully.
 
+#### P0 implementation status
+
+Done (server side):
+
+- Interfaces in `Interfaces/Workflows`: `NodeGraphInterface`, `WorkflowInterface`, `GraphNodeInterface`, `GraphEdgeInterface`, `GraphPortInterface`, `NodeTemplateGroupInterface`, `NodeGraphImplementationInterface`, `WorkflowImplementationInterface`.
+- Base classes in `CommonLogic/Workflows`: `AbstractNodeGraph` (aliases, validation, templates), `AbstractGraphNode`, `AbstractGraphEdge`, `NodeTemplateGroup`.
+- Prototypes: `GenericNodeGraph`, `GenericWorkflow`, `Nodes/GenericNode`, `Nodes/GroupNode`, `Edges/GenericEdge`, `Ports/GenericPort`.
+- `WorkflowSelector`, `WorkflowFactory`, exceptions in `Exceptions/Workflows`.
+- SQL tables, metamodel (`exface.Core.WORKFLOW`, `WORKFLOW_NODE`, `WORKFLOW_EDGE` and prototype objects for the class pickers), page `Administration > Metamodel > Workflows`.
+- Export/import via `MetaModelInstaller`.
+- `NodeEditor` widget (PHP) and `NodeEditorApi` middleware registered in all facades based on `AbstractAjaxFacade`.
+
+Open: the JS NodeEditor library (based on the PoC) and its jEasyUI integration incl. toolbar, editor dialogs and node library UI.
+
+Decisions taken during implementation:
+
+- `attributes` vs. model properties of nodes and edges: when rendering a node or edge (`node/render`, `edge/render` - e.g. after an editor dialog was saved), the fields edited in the dialogs (`NAME`, `DESCRIPTION`, `ALIAS`, `PROTOTYPE_PATH`, `CONFIG_UXON`) win. When the whole graph is updated or saved, the model properties win - so direct changes in the editor (e.g. renaming a node inline) cannot be overwritten by stale `attributes`. Diagram data, group membership and edge connections are never taken from `attributes`. System attributes (`UID`, `MODIFIED_ON`) are passed through unchanged and are required to update existing records. After every server roundtrip, `attributes` are re-synced from the model.
+- Graph-level `attributes` (name, alias, app, version, configuration) always win as there is no render route for the graph itself.
+- The graph-level `CONFIG_UXON` stores the graph `diagram` together with the templates, but the `diagram` is excluded from the graph `attributes`.
+- Nodes, edges and graphs are loaded and saved via DataSheets inside the `GenericNodeGraph` - not via `ModelLoader::loadWorkflow()`.
+- Saving compares every record with the storage and writes only real changes. Records deleted by someone else meanwhile produce an explicit concurrency error. Workflow alias + version must be unique per app - this is checked by the prototype because most databases allow duplicate NULLs in unique keys. Node aliases are unique case-insensitively.
+- The `NodeEditor` only accepts graphs of its `graph_prototype` or prototypes extending it. If it has a fixed `graph`, it only loads and saves that graph. The API requires POST for `workflow/save` and `library/save`.
+- `node/render` generates a unique alias for nodes without one - e.g. for nodes dropped from the library or cloned nodes.
+- `library/save` adds a template to the graph model (without saving it). Templates of the `GenericNodeGraph` are saved with the graph.
+- `workflow/expand` returns an error until nested graphs are supported.
+- `NodeGraphBehavior` and `exf_workflow_sim_scenario` are not part of P0.
+- The installed Dagre package is `npm-asset/dagre` 0.8.5 (the PoC used `@dagrejs/dagre` 1.1.8).
+
 ### P1. Runnable generic workflows + `CallWorkflow` action.
 
 Now that we can draw diagrams, we need to start running them. However, since we will not know exactly, what nodes real workflows will need, the most important objective of P1 is to establish a framework, that allows to add nodes and edges easily.
@@ -338,7 +366,7 @@ Type specific editors can be opened for nodes and edges showing default editors 
 
 Editors will be widgets rendered by the UI facade. Their models ape provided by the graph prototype via `getButtonToEditNode()` (see "Buttons and permissions" below for details), so the NodeEditor cannot really know what exactly they are doing. It will need to send the data returned by the editor back to the server, so it can be processed ba the graph prototype, which will then return an updated model of the edited canvas element (node or edge). 
 
-For example, if the user opens the editor for a `GenericWorkflowNode` and presses save there, the NodeEditor will receive the DataSheet produced by the editor as a JSON object in JS. It will place it into the `attributes` property if its internal model of the node and send that entire model to the servers `node/render` endpoint. This will not save the node the storage, but rather sync its model properties with its `attributes`. So if the user changed the `NAME` attribute and the `icon` inside the `CONFIG_UXON` attribute, the renderer will update the nodes `name` and `icon` property accordingly and return the new node model to the editor. This way the JS NodeEditor implementation does not need to know what exactly the editor widgets do - the graph prototype remains responsible for interpreting and applying the changes.
+For example, if the user opens the editor for a `GenericNode` and presses save there, the NodeEditor will receive the DataSheet produced by the editor as a JSON object in JS. It will place it into the `attributes` property if its internal model of the node and send that entire model to the servers `node/render` endpoint. This will not save the node the storage, but rather sync its model properties with its `attributes`. So if the user changed the `NAME` attribute and the `icon` inside the `CONFIG_UXON` attribute, the renderer will update the nodes `name` and `icon` property accordingly and return the new node model to the editor. This way the JS NodeEditor implementation does not need to know what exactly the editor widgets do - the graph prototype remains responsible for interpreting and applying the changes.
 
 Rendering canvas elements by applying attributes must preserve unrelated draft changes—especially diagram positions and graph-local alias renames—and define which wins if overlapping values disagree during final save.
 
@@ -448,7 +476,7 @@ It is not quite clear, what saving mechanism is easier to implement and maintain
 
 The payload JSON has the same base structure for all prototypes. On top level it has the regular AJAX request properties used by many widgets: `widget`, `page`, `data` and possibly others. The `data` property contains the internal graph model used by the NodeEditor. That model corresponds to the UXON model of the graph prototype with a few extra properties like `class`. Using the UXON model as internal JS model simplifies the conversion between client- and server-side representations of the graphs.
 
-Most nodes and many edges will have editor widgets - dialogs rendered by the facade and opened by the edit button ro double click. The `attributes` JSON object mirrors the contents of these editor dialogs. When the facade sends the request for editor buttons action, it will include the contents of `attributes` as a data row in the request, prefilling the editor. When the editor is saved, its data will be placed in `attributes` again. Consequently, values inside of `attributes` may overlap with other model properties sometimes: e.g. the `GenericWorkflowNode` will have the `NAME` attribute in its editor widget as well as `icon` inside the `UXON_CONFIG` attribute, while both are regular properties of the node too.
+Most nodes and many edges will have editor widgets - dialogs rendered by the facade and opened by the edit button ro double click. The `attributes` JSON object mirrors the contents of these editor dialogs. When the facade sends the request for editor buttons action, it will include the contents of `attributes` as a data row in the request, prefilling the editor. When the editor is saved, its data will be placed in `attributes` again. Consequently, values inside of `attributes` may overlap with other model properties sometimes: e.g. the `GenericNode` will have the `NAME` attribute in its editor widget as well as `icon` inside the `CONFIG_UXON` attribute, while both are regular properties of the node too.
 
 `nodes`, `edges` and `ports` are complete lists. Items are UXON objects, that allow to completely restore the corresponding prototype class instance in PHP. These JSON objects can be simply applied to prototype classes from their `class` property via `importUxonObject()` except for the following properties:
 
@@ -476,7 +504,7 @@ If a node/edge exists in the storage, but is not included, it must be deleted. N
         },
         nodes: [ // Each node is the UXON for its prototype class + attributes if the nodes corresponds to a metaobject row
             {
-                class: \exface\Core\Workflows\Nodes\GenericWorkflowNode, // or path or alias here?
+                class: \exface\Core\Workflows\Nodes\GenericNode, // PHP class or vendor-relative path
                 group_parent_alias: null, // in-graph alias of the group node if this one is part of the group
                 name:,
                 description:,
@@ -488,7 +516,7 @@ If a node/edge exists in the storage, but is not included, it must be deleted. N
                     NAME:,
                     DESCRIPTION:,
                     ALIAS:,
-                    PROTOTYPE_PATH: exface/core/Workflows/Nodes/GenericWorkflowNode.php,
+                    PROTOTYPE_PATH: exface/core/Workflows/Nodes/GenericNode.php,
                     CONFIG_UXON: {
                         icon:,
                         color:,
@@ -521,7 +549,7 @@ If a node/edge exists in the storage, but is not included, it must be deleted. N
         edges: [
             // UXON to apply to the respective edge prototype
             {
-                class: \exface\Core\Workflows\Edges\GenericWorkflowEdge,
+                class: \exface\Core\Workflows\Edges\GenericEdge,
                 name:,
                 description:,
                 from_node_alias: <in-graph_alias_of_a_node>,
@@ -545,7 +573,7 @@ If a node/edge exists in the storage, but is not included, it must be deleted. N
 }
 ```
 
-The exact contents of nodes and edges depends on their prototypes. The example above shows a GenericWorkflowNode.
+The exact contents of nodes and edges depends on their prototypes. The example above shows a GenericNode.
 
 Newly created edges and nodes will not have UIDs or system attributes in their `attributes` object until they are saved. All references required for the NodeEditor to work must rely on in-graph aliases rather than UIDs. Aliases must be generated automatically if they are not provided by the user.
 
@@ -963,6 +991,8 @@ Required columns are marked with `*`.
     - config_uxon
     - diagram_uxon - JSON with diagram coordinates. Keep that separately from config_uxon as we don't want to show this to the user editing the node.
 - exf_workflow_edge
+    - *workflow_oid - added to simplify loading, exporting and deleting edges together with their workflow
+    - name, description
     - *from_node_oid - UID of the from-node in the DB
     - *from_port_alias
     - *to_node_oid - UID of the to-node in the DB
@@ -1023,9 +1053,11 @@ Extend the `MetaModelInstaller` to export generic workflow data in the following
 
 - Model/Workflows/
   - my.App.MyWorkflow/2.0/
-    - 01_WORKFLOW.json
-    - 02_WORKFLOW_NODE.json
-    - 03_WORKFLOW_EDGE.json
+    - 31_WORKFLOW.json
+    - 32_WORKFLOW_NODE.json
+    - 33_WORKFLOW_EDGE.json
+
+The `DataInstaller` installs model files in the order of their file names across all folders. The prefixes `31`-`33` make sure, workflows are installed after objects, attributes and all other core model entities.
 
 ## Simulation
 

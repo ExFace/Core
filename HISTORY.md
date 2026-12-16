@@ -21,9 +21,17 @@ Big points
     [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
   - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
     for empty sheets with user input and skip `refresh_data_after_mapping` for them.
+- NEW generic workflow storage and node graph framework (phase P0 of the
+  [workflows roadmap](Docs/Roadmap/Workflows.md)): workflows and other node graphs can be stored in the new
+  objects `exface.Core.WORKFLOW`, `WORKFLOW_NODE` and `WORKFLOW_EDGE`, are listed in
+  `Administration > Metamodel > Workflows` and are exported with the model of their app. The new prototypes
+  `GenericNodeGraph` and `GenericWorkflow` with `GenericNode`, `GroupNode` and `GenericEdge` are loaded and
+  saved via the `NodeEditor` widget and its API middleware. The interactive editor UI is not included yet.
 
 Improvements
 
+- `GenerateModelFromDataSource` does not fail anymore if a table has multiple foreign keys pointing to the
+  same table - the second relation keeps its column-based alias instead of a duplicate one.
 - `[#~task:prefill#]` and `[#~task:data#]` now resolve to data sheet JSON. This also affects
   `CustomDataSourceQuery`.
 - `DataSheet::merge()` matches rows by position if both sheets have the same UIDs in the same order - this
