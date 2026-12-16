@@ -430,18 +430,46 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
     /**
      * Reads and joins a copy of the input, then applies result sorting and paging to that copy.
      * 
+     * Unlike joining an ordinary read result, this reads all matching main rows before paging:
+     * joins can add, remove or multiply rows and change their final sort values. The page and
+     * total therefore belong to the joined result, not to the initial data-source result.
+     * Join mappings handle the joins themselves; this method coordinates the read lifecycle.
+     * 
      * Fixed action filters constrain the read on the copy but are excluded from the result.
+     * 
+     * For stable pagination, left-side join keys and the main object's UID (if available) are
+     * appended as tie-breaker sorters after the requested or automatic model sorters. Each
+     * missing criterion is added ascending; an existing sorter's priority and direction stay
+     * unchanged. For example, sorting by DATE with join keys REPORT and TASK becomes:
+     * 
+     * ```text
+     * DATE -> REPORT -> TASK -> UID
+     * 
+     * ```
+     * 
+     * Rows sharing a date are then ordered by their keys and UID, reducing movement between
+     * pages on refresh. These criteria serve sorting only, not join matching. They do not
+     * guarantee a unique order: a one-to-many join can produce rows with identical left keys
+     * and UID. Tie-breakers are appended even when automatic sorting is disabled.
      * 
      * @param DataSheetInterface $sheet
      * @param LogBookInterface $logbook
+     * @param UxonObject $joinsUxon
      * @return DataSheetInterface
      */
     protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook, UxonObject $joinsUxon) : DataSheetInterface
     {
+        // Reject results whose groups or totals would become invalid when joins change the rows.
         if ($sheet->hasAggregations() || $sheet->hasColumTotals()) {
             throw new ActionRuntimeError($this, 'ReadData joins do not support aggregations or footer totals.');
         }
+
+        // Work on a copy: adding helper columns, sorters and temporary read settings must not
+        // mutate the caller's sheet. The returned copy contains the final joined result.
         $sheet = $sheet->copy();
+
+        // Keep request filters separately so fixed action restrictions can constrain both the
+        // main read and join_on_filters without becoming filters saved in the window context.
         $requestFilters = $sheet->getFilters();
         if ($this->filtersUxon !== null) {
             $filters = ConditionGroupFactory::createAND($sheet->getMetaObject());
@@ -453,16 +481,23 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
             ));
             $sheet->setFilters($filters);
         }
+        // Remember the requested page; it will be selected only after joining and sorting.
         $limit = $sheet->getRowsLimit();
         $offset = $sheet->getRowsOffset();
-        $mapper = DataSheetMapperFactory::createFromUxon(
+
+        // Reuse the mapper's JOIN configuration and mapping implementations for the same object.
+        // Only the individual mappings are executed below, not the full mapper lifecycle.
+        $joinsMapper = DataSheetMapperFactory::createFromUxon(
             $this->getWorkbench(),
             new UxonObject(['joins' => $joinsUxon]),
             $sheet->getMetaObject(),
             $sheet->getMetaObject()
         );
         /** @var DataJoinMapping[] $joins */
-        $joins = $mapper->getMappings();
+        $joins = $joinsMapper->getMappings();
+
+        // Select missing left keys and fallback columns for join_on_filters before the main read.
+        // A restriction already available in the effective filters needs no fallback column.
         $tieBreakers = [];
         foreach ($joins as $join) {
             foreach ($join->getLeftRequiredExpressions($sheet) as $expression) {
@@ -470,16 +505,21 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
                     $sheet->getColumns()->addFromExpression($expression, null, true);
                 }
             }
+            // Reuse join keys as secondary sort criteria for the final in-memory result.
             $tieBreakers = array_merge($tieBreakers, $join->getLeftKeyExpressions());
         }
+
+        // Existing records also have a UID to distinguish rows sharing the same join keys.
         if ($sheet->getMetaObject()->hasUidAttribute()) {
             $tieBreakers[] = $sheet->getMetaObject()->getUidAttribute()->getAliasWithRelationPath();
         }
+        // Make automatic model sorters explicit so the final in-memory sort uses them too.
         if ($sheet->getSorters()->isEmpty() && $sheet->getAutoSort()) {
             foreach ($sheet->getMetaObject()->getDefaultSorters() as $sorter) {
                 $sheet->getSorters()->addFromString($sorter->getAttributeAlias(), $sorter->getDirection());
             }
         }
+        // Preserve the requested sort priority and append only missing tie-breaker criteria.
         $used = [];
         foreach ($sheet->getSorters() as $sorter) {
             $used[] = $sorter->getAttributeAlias();
@@ -490,27 +530,43 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
                 $used[] = $alias;
             }
         }
+        // In-memory sorting needs actual cell values, including hidden sorting attributes.
         foreach ($sheet->getSorters() as $sorter) {
             if (! $sheet->getColumns()->getByAttribute($sorter->getAttribute())) {
                 $sheet->getColumns()->addFromAttribute($sorter->getAttribute(), true);
             }
         }
+        // Read every matching main row. Joining a source page could lose matches and would
+        // produce incorrect page boundaries and totals, especially for right and inner joins.
         $sheet->setRowsLimit(null)->setRowsOffset(0);
         $sheet->dataRead();
-        // Execute mappings directly: mapper preparation would reread an already-read empty main sheet.
+
+        // Apply joins in configuration order, feeding each result into the next join.
+        // Bypass mapper preparation (which can reread an already-read empty sheet) and mapper
+        // post-processing (which can remove duplicate rows and thus change join multiplicity).
         foreach ($joins as $join) {
             $sheet = $join->map($sheet, $sheet, $logbook);
         }
+
+        // Right-only rows can have relation keys but no main-object UID or requested related
+        // labels. Fill missing related cells through those keys without rereading the main rows.
         $this->reloadMissingRelatedColumns($sheet, $logbook);
+
+        // Sort the complete joined result: joined rows and values did not exist at main-read time.
         $sheet->sort();
+
+        // Count before slicing so pagination describes joined rows, not main-source records.
         $total = $sheet->countRows();
         $rows = array_slice($sheet->getRows(), $offset, $limit > 0 ? $limit : null);
         $sheet->removeRows()->addRows($rows, false, false);
+
+        // Restore the requested page settings and replace source metadata with joined-result
+        // metadata. Mark the completed result fresh so it is not treated as data needing a read.
         $sheet->setRowsLimit($limit)->setRowsOffset($offset);
         $sheet->setCounterForRowsInDataSource($total);
         $sheet->setPaged($offset + count($rows) < $total);
         $sheet->setFresh(true);
-        // Fixed filters must not become request filters in the result or window context.
+        // Expose only the original request filters to the result and subsequent context update.
         $sheet->setFilters($requestFilters);
         return $sheet;
     }
@@ -518,12 +574,43 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
     /**
      * Collects missing related cells through relation keys, never through a template row's absent UID.
      * 
+     * For example, both sheets represent events joined on TASK.
+     * 
+     * Left sheet (existing events):
+     * 
+     * | UID | TASK | TASK__LABEL |
+     * |----|-----|-------------|
+     * | E1 | 101 | Inspection  |
+     * | E2 | 102 | Cleaning    |
+     * 
+     * Right sheet (planned tasks, without labels):
+     * 
+     * | TASK |
+     * |------|
+     * | 101  |
+     * | 103  |
+     * 
+     * A RIGHT JOIN on TASK produces:
+     * 
+     * | UID  | TASK | TASK__LABEL |
+     * |------|-----|--------------|
+     * | E1   | 101 | Inspection   |
+     * | null | 103 | null         |
+     * 
+     * Task 101 matches the existing event; task 102 is dropped. Task 103 is retained from the
+     * right sheet, but neither sheet supplied its label. The in-memory join cannot fetch it.
+     * This method can load "Maintenance" through TASK = 103 if that task exists in the data
+     * source, even though the new event has no UID. If the right sheet already supplied the
+     * label, no additional read is needed for that cell.
+     * 
      * @param DataSheetInterface $sheet
      * @param LogBookInterface $logbook
      * @return void
      */
     protected function reloadMissingRelatedColumns(DataSheetInterface $sheet, LogBookInterface $logbook) : void
     {
+        // TODO Why not use $collector->enrich here???
+        // What is wrong with these column anyway? Why do we need to read them???
         foreach ($sheet->getColumns() as $column) {
             if (! $column->isAttribute() || ! $column->getAttribute()->isRelated()) {
                 continue;
@@ -557,6 +644,8 @@ class ReadData extends AbstractAction implements iReadData, iJoinTaskData
             if ($indexes === []) {
                 continue;
             }
+            // TODO why a separate collector for every column (= separate read). 
+            // It is always the same object - why not a single read for all the columns?
             $collector = new DataCollector($sheet->getMetaObject());
             $collector->addExpression($column->getExpressionObj());
             $data = $collector->enrich($collection, $logbook)->getRequiredData();
