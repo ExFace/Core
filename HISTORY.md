@@ -26,7 +26,8 @@ Big points
   objects `exface.Core.WORKFLOW`, `WORKFLOW_NODE` and `WORKFLOW_EDGE`, are listed in
   `Administration > Metamodel > Workflows` and are exported with the model of their app. The new prototypes
   `GenericNodeGraph` and `GenericWorkflow` with `GenericNode`, `GroupNode` and `GenericEdge` are loaded and
-  saved via the `NodeEditor` widget and its API middleware. The interactive editor UI is not included yet.
+  saved via the `NodeEditor` widget and its API middleware. The interactive editor is a facade-independent JS
+  library based on AntV X6 and Dagre - currently integrated in the jEasyUI facade.
 
 Improvements
 

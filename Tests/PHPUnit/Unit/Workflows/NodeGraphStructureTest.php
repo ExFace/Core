@@ -158,6 +158,7 @@ class NodeGraphStructureTest extends TestCase
     
     /**
      * Exporting and re-importing a graph yields the same model - including default ports and edge styles.
+     * Read-only properties for the editor (e.g. `type_caption`) are exported, but ignored when importing.
      * 
      * @return void
      */
@@ -178,6 +179,7 @@ class NodeGraphStructureTest extends TestCase
         $nodeA = $exported['nodes'][0];
         $this->assertSame(['in', 'out'], array_column($nodeA['ports'], 'alias'), 'Generic nodes get default ports');
         $this->assertSame(['x' => 10, 'y' => 20], $nodeA['diagram']);
+        $this->assertNotEmpty($nodeA['type_caption'], 'The type caption is exported for the editor even if no type_name is set');
         $this->assertSame('dashed', $exported['edges'][0]['line']);
         
         $reimported = $this->createGraph($exported)->exportUxonObject()->toArray();

@@ -29,6 +29,11 @@ abstract class AbstractGraphNode implements GraphNodeInterface
      */
     const COMMON_PROPERTIES = ['class', 'alias', 'name', 'description', 'group_parent_alias', 'attributes', 'diagram'];
     
+    /**
+     * Read-only properties exported for the NodeEditor - they are ignored when importing UXON
+     */
+    const READ_ONLY_PROPERTIES = ['class', 'is_group', 'type_caption'];
+    
     private NodeGraphInterface $graph;
     
     private ?string $alias = null;
@@ -63,8 +68,8 @@ abstract class AbstractGraphNode implements GraphNodeInterface
      */
     public function importUxonObject(UxonObject $uxon, array $skip_property_names = array())
     {
-        // The class is handled by the factory
-        $skip_property_names[] = 'class';
+        // The class is handled by the factory, other read-only properties are only there for the editor
+        $skip_property_names = array_merge($skip_property_names, self::READ_ONLY_PROPERTIES);
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -291,6 +296,10 @@ abstract class AbstractGraphNode implements GraphNodeInterface
             $uxon->setProperty('description', $this->description);
         }
         $uxon->setProperty('group_parent_alias', $this->getGroupParentAlias());
+        if ($this->isGroup()) {
+            $uxon->setProperty('is_group', true);
+        }
+        $uxon->setProperty('type_caption', $this->getTypeName());
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);
         }

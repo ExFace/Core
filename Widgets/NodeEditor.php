@@ -1,8 +1,13 @@
 <?php
 namespace exface\Core\Widgets;
 
+use exface\Core\Actions\ShowDialog;
+use exface\Core\Actions\ShowObjectEditDialog;
 use exface\Core\CommonLogic\Selectors\WorkflowSelector;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\WidgetVisibilityDataType;
+use exface\Core\Factories\WidgetFactory;
+use exface\Core\Interfaces\Actions\iPrefillWidget;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
 use exface\Core\Factories\WorkflowFactory;
 use exface\Core\Interfaces\Widgets\iContainOtherWidgets;
@@ -28,6 +33,16 @@ use exface\Core\Workflows\GenericWorkflow;
  * 
  * Disable the editor to show the graph read-only. It will still be interactive (zoom, select, 
  * show details), but cannot change anything.
+ * 
+ * ## Editing nodes and edges
+ * 
+ * Double-click a node or a connection (or use the edit button) to open its editor dialog. The dialogs 
+ * are provided by the graph prototype - for the core workflow storage these are the default editors of
+ * `exface.Core.WORKFLOW_NODE` and `exface.Core.WORKFLOW_EDGE`. Pressing "Save" or "Apply" in these dialogs
+ * only passes the changes to the editor - nothing is saved until the graph is saved via the save button
+ * of the editor.
+ * 
+ * The editor needs a facade, that supports it. Currently this is the jEasyUI facade.
  * 
  * ## Examples
  * 
@@ -59,11 +74,125 @@ use exface\Core\Workflows\GenericWorkflow;
  */
 class NodeEditor extends Value implements iFillEntireContainer
 {
+    const EDIT_GRAPH = 'graph';
+    
+    const EDIT_NODE = 'node';
+    
+    const EDIT_EDGE = 'edge';
+    
     private ?string $graphPrototype = null;
     
     private ?string $graphSelector = null;
     
     private ?NodeGraphInterface $emptyGraph = null;
+    
+    /**
+     * @var Button[]|NULL[]|NULL
+     */
+    private ?array $editButtons = null;
+    
+    /**
+     * Returns the buttons to open editor dialogs for nodes, edges and the graph itself - indexed by `EDIT_xxx` constants
+     * 
+     * The buttons are taken from the graph prototype (e.g. `getButtonToEditNode()`) and modified for use in
+     * the editor: 
+     * 
+     * - their dialogs are prefilled only with the data from the editor - never refreshed from the data source,
+     * so the user sees unsaved changes
+     * - instead of saving data, the dialogs send it back to the editor via `SendToWidget` action
+     * 
+     * Elements without editor dialog are not included. The buttons are not visible - the editor triggers them
+     * itself. They are children of the editor, so their lazy dialogs can be found on the page.
+     * 
+     * @return Button[]
+     */
+    public function getEditButtons() : array
+    {
+        if ($this->editButtons === null) {
+            $this->editButtons = [];
+            $prototype = $this->getNodeGraphPrototype();
+            $uxons = [
+                self::EDIT_NODE => $prototype->getButtonToEditNode(),
+                self::EDIT_EDGE => $prototype->getButtonToEditEdge(),
+                self::EDIT_GRAPH => $prototype->getButtonToEditGraph()
+            ];
+            foreach ($uxons as $kind => $uxon) {
+                if ($uxon === null) {
+                    continue;
+                }
+                $button = WidgetFactory::createFromUxonInParent($this, $uxon, 'Button');
+                $button->setHidden(true);
+                // The editor provides the input data - otherwise the button would look for it in the parents
+                $button->setInputWidget($this);
+                $this->prepareEditButton($button);
+                $this->editButtons[$kind] = $button;
+            }
+        }
+        return $this->editButtons;
+    }
+    
+    /**
+     * Returns the editor button for the given type of element (`node`, `edge` or `graph`) or NULL if not editable
+     * 
+     * @param string $kind
+     * @return Button|NULL
+     */
+    public function getEditButton(string $kind) : ?Button
+    {
+        return $this->getEditButtons()[$kind] ?? null;
+    }
+    
+    /**
+     * Makes the dialog of an editor button send its data back to this widget instead of saving it
+     * 
+     * @param Button $button
+     * @throws WidgetConfigurationError
+     * @return Button
+     */
+    protected function prepareEditButton(Button $button) : Button
+    {
+        $action = $button->getAction();
+        if ($action instanceof iPrefillWidget) {
+            // Never refresh the prefill data from the data source as it would overwrite unsaved changes
+            $action->setPrefillDataRefresh(iPrefillWidget::REFRESH_NEVER);
+        }
+        $sendUxon = new UxonObject([
+            'alias' => 'exface.Core.SendToWidget',
+            'target_widget_id' => $this->getId()
+        ]);
+        switch (true) {
+            case $action instanceof ShowObjectEditDialog:
+                $action->setSaveAction($sendUxon);
+                break;
+            case $action instanceof ShowDialog:
+                $action->setDialogButtons(new UxonObject([
+                    [
+                        'caption' => $this->getWorkbench()->getCoreApp()->getTranslator()->translate('WIDGET.NODEEDITOR.APPLY'),
+                        'visibility' => WidgetVisibilityDataType::PROMOTED,
+                        'align' => EXF_ALIGN_OPPOSITE,
+                        'action' => $sendUxon->toArray()
+                    ]
+                ]));
+                break;
+            default:
+                throw new WidgetConfigurationError($this, 'Cannot use action "' . $action->getAliasWithNamespace() . '" as editor in NodeEditor "' . $this->getId() . '": only dialog actions are supported!');
+        }
+        return $button;
+    }
+    
+    /**
+     * The edit buttons are children of the editor - this way their lazy dialogs can be found on the page
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Widgets\AbstractWidget::getChildren()
+     */
+    public function getChildren() : \Iterator
+    {
+        yield from parent::getChildren();
+        foreach ($this->getEditButtons() as $button) {
+            yield $button;
+        }
+    }
     
     /**
      * Returns the selector of the graph prototype - a vendor-relative file path or a PHP class

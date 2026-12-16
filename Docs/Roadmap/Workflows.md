@@ -178,7 +178,19 @@ Done (server side):
 - Export/import via `MetaModelInstaller`.
 - `NodeEditor` widget (PHP) and `NodeEditorApi` middleware registered in all facades based on `AbstractAjaxFacade`.
 
-Open: the JS NodeEditor library (based on the PoC) and its jEasyUI integration incl. toolbar, editor dialogs and node library UI.
+Done (UI):
+
+- Facade-independent JS library `Facades/AbstractAjaxFacade/js/nodeEditor/exfNodeEditor.js` (+ `.css`) based on AntV X6 and Dagre: toolbar, node library with drag & drop, connecting ports, groups, details sidebar, undo/redo, auto layout, alignment, PNG/JSON export, minimap, maximize, read-only mode and a simple built-in JSON editor as fallback.
+- `NodeEditorTrait` for facade elements and the jEasyUI element `EuiNodeEditor` (libraries configured via `LIBS.NODEEDITOR.*`).
+
+Decisions taken for the UI:
+
+- Editor dialogs are the regular buttons of the graph prototype (`getButtonToEditNode()`, etc.). The `NodeEditor` adds them as hidden child buttons and changes their actions: the dialogs are never refreshed from the data source (they show unsaved changes) and `ShowObjectEditDialog` saves via `SendToWidget` to the editor, while `ShowDialog` gets a single "Apply" button doing the same. The data getter of the editor provides the `attributes` of the edited element as input data, the data setter passes the dialog data to `node/render` or `edge/render`.
+- The graph properties are edited in a separate dialog with only the properties of the workflow - not in its default editor, because the latter contains tables with nodes and edges, which would save directly.
+- Nodes export a read-only `type_caption` for the editor (ignored on import like `is_group`).
+- User templates are part of the graph configuration and are saved together with the graph.
+
+Open: nested graphs, clipboard operations, a warning when closing a dialog with unsaved changes in the editor, integration in other facades (e.g. UI5).
 
 Decisions taken during implementation:
 
@@ -192,7 +204,7 @@ Decisions taken during implementation:
 - `library/save` adds a template to the graph model (without saving it). Templates of the `GenericNodeGraph` are saved with the graph.
 - `workflow/expand` returns an error until nested graphs are supported.
 - `NodeGraphBehavior` and `exf_workflow_sim_scenario` are not part of P0.
-- The installed Dagre package is `npm-asset/dagre` 0.8.5 (the PoC used `@dagrejs/dagre` 1.1.8).
+- The installed Dagre package is `npm-asset/dagrejs--dagre` (`@dagrejs/dagre`, like the PoC).
 
 ### P1. Runnable generic workflows + `CallWorkflow` action.
 
