@@ -66,6 +66,10 @@ Important fixes
     selection anymore.
   - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
     Only task placeholders like `[#~task:prefill#]` are supported there.
+  - Dialogs no longer reload after saving data of a related object if the relation is inherited (e.g. the dialog
+    is based on a child object, while the relation of the saved object points to its base object). Action
+    effects now keep the relation path **and** the inheriting `effected_object` together, so these effects
+    count as secondary. Widgets on the child and on the base object still get refreshed.
 
 Breaking changes for developers
 

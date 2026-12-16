@@ -43,9 +43,12 @@ use exface\Core\Exceptions\Actions\ActionConfigurationError;
  *
  * ```
  *
- * This example lists all supported properties. Normally use either `effected_object` or
- * `relation_path_to_effected_object`: a relation path resolves the target relative to the action's
- * object and is preserved instead of the object alias when exporting.
+ * This example lists all supported properties. A relation path resolves the target relative to the
+ * action's object and is preserved when exporting. A relation path marks the effect as derived - it is
+ * only a consequence of an action on a related object. Use it alone if the effected object is the end of
+ * the path. Use it together with `effected_object` if the effected object inherits from the end of the
+ * path: e.g. the relation points to a base object, but widgets on a child object are to be notified.
+ * Without a relation path the effect counts as a direct hit on `effected_object`.
  * 
  * @author andrej.kabachnik
  *
@@ -123,6 +126,10 @@ class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
     /**
      * Full alias of the object effected by the action (with namespace)
      * 
+     * If the action's object reaches the effected object via an inherited relation, set this property
+     * together with `relation_path_to_effected_object`: the relation path ends at the parent object, while
+     * `effected_object` is the inheriting object that widgets are showing.
+     * 
      * @uxon-property effected_object
      * @uxon-type metamodel:object
      * 
@@ -158,6 +165,9 @@ class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
     /**
      * Relation path from the actions object to the effected object
      * 
+     * A relation path marks the effect as derived (secondary). If the effected object inherits from the
+     * end of the path, also set `effected_object`.
+     * 
      * @uxon-property relation_path_to_effected_object
      * @uxon-type metamodel:relation
      * 
@@ -166,9 +176,27 @@ class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
      */
     protected function setRelationPathToEffectedObject(string $value) : ActionEffectInterface
     {
-        $this->clearEffectedObject();
+        $this->resetResolvedEffectedObject();
         $this->effectedObjectRelationPath = $value;
         return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see MetaObjectEffect::validateEffectedObject()
+     *
+     * If both `effected_object` and a relation path are set, the effected object must be the end
+     * of the path or inherit from it. This runs once, when the object is resolved first.
+     */
+    protected function validateEffectedObject(MetaObjectInterface $object) : void
+    {
+        if ($this->effectedObjectRelationPath === null || ! $this->hasEffectedObjectSelector()) {
+            return;
+        }
+        $endObject = $this->getRelationPathToEffectedObject()->getEndObject();
+        if (! $object->is($endObject)) {
+            throw new ActionConfigurationError($this->getAction(), 'Invalid action effect "' . $this->getName() . '": `effected_object` "' . $object->getAliasWithNamespace() . '" must be the object at the end of `relation_path_to_effected_object` ("' . $endObject->getAliasWithNamespace() . '") or inherit from it!');
+        }
     }
     
     /**
@@ -179,6 +207,9 @@ class ActionEffect extends MetaObjectEffect implements ActionEffectInterface
     {
         if ($this->effectedObjectRelationPath !== null) {
             $uxon->setProperty('relation_path_to_effected_object', $this->effectedObjectRelationPath);
+            if ($this->hasEffectedObjectSelector()) {
+                parent::exportObjectReference($uxon);
+            }
         } else {
             parent::exportObjectReference($uxon);
         }
