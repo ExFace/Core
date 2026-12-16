@@ -77,6 +77,11 @@ Important fixes
     is based on a child object, while the relation of the saved object points to its base object). Action
     effects now keep the relation path **and** the inheriting `effected_object` together, so these effects
     count as secondary. Widgets on the child and on the base object still get refreshed.
+- Fixed the row count in the success message of `SaveData` and `ReplaceData`: rows created while saving were
+  counted twice - as created and as updated again right after. `OnUpdateDataEvent` of
+  `DataSheet::dataUpdate()` with `$create_if_uid_not_found = true` (used by `dataSave()` and
+  `dataReplaceByFilters()`) now reports only the rows of the UPDATE query. Before, it contained the number of
+  rows created beforehand too.
 
 Breaking changes for developers
 
