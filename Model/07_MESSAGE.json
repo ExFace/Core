@@ -3225,6 +3225,21 @@
             "HINT": "Specify join key columns, or use a left join without a relation path.",
             "TYPE": "ERROR",
             "DOCS": ""
+        },
+        {
+            "_EXPORT_SUMMARY": "8M4KQ2D The data cannot be saved because the table was not loaded completely. Nothing was saved or deleted.",
+            "CREATED_ON": "2026-12-16 21:42:00",
+            "MODIFIED_ON": "2026-12-16 21:42:00",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x5c0e8b3a1d7f4e29a6b4f13d92c7e085",
+            "APP": "0x31000000000000000000000000000000",
+            "CODE": "8M4KQ2D",
+            "TITLE": "The data cannot be saved because the table was not loaded completely. Nothing was saved or deleted.",
+            "DESCRIPTION": "Actions replacing data (e.g. `exface.Core.ReplaceData`) delete all rows matching the filters of the input data, that are not part of the input data. If the input data has no filters with values - e.g. because the user saved before the spreadsheet was loaded - the action refuses to run as it would delete all data of the object.",
+            "HINT": "Please reload the table and try again.",
+            "TYPE": "WARNING",
+            "DOCS": ""
         }
     ],
     "totals_rows": [],

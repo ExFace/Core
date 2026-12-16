@@ -695,4 +695,24 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
             && ! $this->hasRowNumberAttribute()
             && $this->getConfiguratorWidget()->getFilterTab()->countWidgetsVisible() === 0;
     }
+
+    /**
+     * Returns TRUE if data of the spreadsheet can safely replace all data matching its filters
+     * 
+     * Actions replacing data by filters (see `iReplaceData`) delete every row matching the filters, that
+     * is not part of the spreadsheet anymore. This is only safe if the spreadsheet always shows all of these
+     * rows: it must not be paged and the user must not be able to change filters without the data being
+     * reloaded - i.e. there must not be visible filters.
+     * 
+     * This is intentionally separate from `willLoadAllData()`: that method also requires the absence of a row
+     * number attribute, which matters for filtering and sorting the loaded data in the browser, but not for the
+     * question, whether all rows were loaded.
+     * 
+     * @return bool
+     */
+    public function isReplacingDataByFiltersSafe() : bool
+    {
+        return ! $this->isPaged()
+            && $this->getConfiguratorWidget()->getFilterTab()->countWidgetsVisible() === 0;
+    }
 }

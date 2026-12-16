@@ -94,6 +94,8 @@
     "ACTION.CALCULATEDATA.NAME": "Berechnen",
     "ACTION.CALCULATEDATA.RESULT": "%number% Einträge berechnet",
     "ACTION.REFRESHWIDGET.NAME": "Aktualisieren",
+    "ACTION.REPLACEDATA.RESULT": "%number% Objekt gespeichert oder gelöscht.|%number% Objekte gespeichert oder gelöscht.",
+    "ACTION.REPLACEDATA.NAME": "Speichern",
     "ACTION.RESETWIDGET.NAME": "Zurücksetzen",
     "ACTION.RUNSCHEDULER.NAME": "Scheduler jetzt ausführen",
     "ACTION.SAVEDATA.RESULT": "%number% Objekt gespeichert.|%number% Objekte gespeichert.",

@@ -21,6 +21,13 @@ Big points
     [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
   - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
     for empty sheets with user input and skip `refresh_data_after_mapping` for them.
+- New action `exface.Core.ReplaceData` saves all rows of a `DataSpreadSheet` and deletes rows, that the
+  user removed from it - previously only spreadsheets saved as subsheets of a parent object did that.
+  See [Table widgets](Docs/Widgets/Data_widgets/Table_widgets.md#saving-spreadsheets-with-deleted-rows).
+  The action is supported for buttons of a `DataSpreadSheet` only. The property `require_filter_attributes` is
+  mandatory. Filters listed there must use the comparator `==`. Their value is written into rows
+  without a value for that attribute (e.g. the parent object), so the spreadsheet does not need a column for it.
+  The value must be a single value valid for the data type of the attribute - otherwise nothing is saved or deleted.
 - NEW generic workflow storage and node graph framework (phase P0 of the
   [workflows roadmap](Docs/Roadmap/Workflows.md)): workflows and other node graphs can be stored in the new
   objects `exface.Core.WORKFLOW`, `WORKFLOW_NODE` and `WORKFLOW_EDGE`, are listed in
