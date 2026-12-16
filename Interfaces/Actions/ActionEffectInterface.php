@@ -31,6 +31,9 @@ interface ActionEffectInterface extends MetaObjectEffectInterface
     /**
      * Returns the relation path from the actions object to the effected object.
      * 
+     * A path means, that the effect is derived: the object was reached via a relation. The end of the
+     * path may be a parent of `getEffectedObject()` if the relation is inherited.
+     * 
      * @return MetaRelationPathInterface|NULL
      */
     public function getRelationPathToEffectedObject() : ?MetaRelationPathInterface;
