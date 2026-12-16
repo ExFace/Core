@@ -197,6 +197,7 @@ Read our [PHP](../Docs/developer_docs/code_conventions/PHP/Conventions.md) and [
 - Always use [typed exceptions](instructions/error-handling.instructions.md). We have our own exception interfaces, that allow very verbose logging.
   - Use logbook classes to make the logic flow visible to app designers - remember, designers don't see the code!
 - Use ONLY DataSheets to read/write data (except for data of the metamodel itself, that is read by the model loaders too).
+- To read or change the metamodel (objects, attributes, pages, behaviors, etc.), use the `WorkbenchMCP` tools if they are available - not ad-hoc scripts. See [working with the metamodel](instructions/metamodel.instructions.md).
 - ALWAYS annotate UXON-configurable prototype classes according to the [UXON instructions](instructions/uxon.instructions.md).
 - Prefer documenting logic inside the PHP classes. Only use separate markdown files in the `Docs` folder if the documentation targets multiple classes or describes a comlex concept - see [documentation instructions](instructions/documentation.instructions.md).
 - Use factories to create model components
