@@ -159,6 +159,74 @@ JS;
     }
     
     /**
+     * Shows a spinner overlay on the editor instead of the global busy icon of the facade.
+     * 
+     * The global busy icon of most facades is a single shared instance, which gets closed by whatever
+     * else finishes loading at the same time (e.g. the dialog containing the editor). That is why the
+     * editor has its own spinner, which is styled via the CSS classes `exf-ne-busy` and `exf-ne-busy-spinner`
+     * in `exfNodeEditor.css`. Facades can restyle it or override this method.
+     * 
+     * Calls are counted: the spinner is removed when `buildJsBusyIconHide()` was called as often as 
+     * `buildJsBusyIconShow()`.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsBusyIconShow()
+     */
+    public function buildJsBusyIconShow()
+    {
+        return <<<JS
+
+(function(domHost){
+    if (! domHost) {
+        return;
+    }
+    var iCount = (domHost.exfBusyCount || 0) + 1;
+    domHost.exfBusyCount = iCount;
+    if (iCount > 1) {
+        return;
+    }
+    var domParent = domHost.querySelector('.exf-nodeeditor') || domHost;
+    if (window.getComputedStyle(domParent).position === 'static') {
+        domParent.style.position = 'relative';
+    }
+    var domBusy = document.createElement('div');
+    domBusy.className = 'exf-ne-busy';
+    domBusy.innerHTML = '<div class="exf-ne-busy-spinner"></div>';
+    domParent.appendChild(domBusy);
+    domHost.exfBusyEl = domBusy;
+})(document.getElementById('{$this->getId()}'));
+
+JS;
+    }
+    
+    /**
+     * Removes the spinner overlay created by `buildJsBusyIconShow()`
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsBusyIconHide()
+     */
+    public function buildJsBusyIconHide()
+    {
+        return <<<JS
+
+(function(domHost){
+    if (! domHost || ! domHost.exfBusyCount) {
+        return;
+    }
+    domHost.exfBusyCount--;
+    if (domHost.exfBusyCount > 0) {
+        return;
+    }
+    if (domHost.exfBusyEl && domHost.exfBusyEl.parentNode) {
+        domHost.exfBusyEl.parentNode.removeChild(domHost.exfBusyEl);
+    }
+    domHost.exfBusyEl = null;
+})(document.getElementById('{$this->getId()}'));
+
+JS;
+    }
+    
+    /**
      * Returns the JS to run after every change in the editor. Empty by default.
      * 
      * @return string

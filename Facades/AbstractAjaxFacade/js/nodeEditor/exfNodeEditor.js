@@ -320,12 +320,45 @@
             if (this.isReadOnly()) {
                 return Promise.resolve([]);
             }
+            this._setLibraryBusy(true);
             return this._call('library/load', { data: this.getData() })
                 .then(function (oResult) {
+                    oEditor._setLibraryBusy(false);
                     oEditor._library = (oResult && oResult.groups) || [];
                     oEditor._renderLibrary();
                     return oEditor._library;
+                }, function (oError) {
+                    oEditor._setLibraryBusy(false);
+                    throw oError;
                 });
+        },
+
+        /**
+         * Shows or hides a spinner covering only the node library - the rest of the editor stays usable
+         * 
+         * Calls are counted, so the spinner is removed when every show was followed by a hide.
+         * 
+         * @param {boolean} bBusy
+         * @private
+         */
+        _setLibraryBusy: function (bBusy) {
+            var domBody = this._dom && this._dom.root ? this._dom.root.querySelector('.exf-ne-body') : null;
+            if (! domBody) {
+                return;
+            }
+            this._libraryBusy = Math.max(0, (this._libraryBusy || 0) + (bBusy ? 1 : -1));
+            var domBusy = domBody.querySelector('.exf-ne-busy-library');
+            if (this._libraryBusy > 0 && ! domBusy) {
+                domBusy = document.createElement('div');
+                domBusy.className = 'exf-ne-busy exf-ne-busy-library';
+                domBusy.innerHTML = '<div class="exf-ne-busy-spinner"></div>';
+                // Cover exactly the library column (the library is the first cell of the body grid)
+                var domLibrary = domBody.querySelector('.exf-ne-library');
+                domBusy.style.width = (domLibrary ? domLibrary.offsetWidth : 0) + 'px';
+                domBody.appendChild(domBusy);
+            } else if (this._libraryBusy === 0 && domBusy) {
+                domBody.removeChild(domBusy);
+            }
         },
 
         undo: function () {
@@ -363,7 +396,7 @@
                 return;
             }
             var oItem = this._getItem(sKind, sKey);
-            if (!oItem) {
+            if (!oItem || (sKind === 'node' && this._isNodeBusy(sKey))) {
                 return;
             }
             this._editTarget = { kind: sKind, key: sKey || null };
@@ -425,12 +458,18 @@
                     this._commit();
                     return Promise.resolve(this._graphModel);
                 case 'node':
+                    this._setNodeBusy(oTarget.key, true);
                     return this._call('node/render', { data: this.getData(), node: oChanged })
                         .then(function (oNode) {
+                            oEditor._setNodeBusy(oTarget.key, false);
                             oEditor._replaceNode(oTarget.key, oNode);
                             oEditor._editTarget = { kind: 'node', key: oNode.alias };
                             oEditor._commit([{ kind: 'node', key: oNode.alias }]);
+                            oEditor._restoreFocus();
                             return oNode;
+                        }, function (oError) {
+                            oEditor._setNodeBusy(oTarget.key, false);
+                            throw oError;
                         });
                 case 'edge':
                     delete oChanged._id;
@@ -439,6 +478,7 @@
                             oEdge._id = oTarget.key;
                             oEditor._replaceEdge(oTarget.key, oEdge);
                             oEditor._commit([{ kind: 'edge', key: oTarget.key }]);
+                            oEditor._restoreFocus();
                             return oEdge;
                         });
             }
@@ -836,6 +876,98 @@
             if (iIdx !== -1) {
                 oGraph.edges[iIdx] = oEdge;
             }
+        },
+
+        /**
+         * Marks a node as busy (e.g. while the server renders it) or releases it
+         * 
+         * A busy node shows a local spinner and cannot be edited or moved until all busy marks are released.
+         * Calls are counted per node. Busy marks are removed automatically if the node is replaced.
+         * 
+         * @param {string} sAlias
+         * @param {boolean} bBusy
+         * @private
+         */
+        _setNodeBusy: function (sAlias, bBusy) {
+            this._busyNodes = this._busyNodes || {};
+            var iCount = Math.max(0, (this._busyNodes[sAlias] || 0) + (bBusy ? 1 : -1));
+            if (iCount === 0) {
+                delete this._busyNodes[sAlias];
+            } else {
+                this._busyNodes[sAlias] = iCount;
+            }
+            this._renderNodeBusy(sAlias);
+        },
+
+        _isNodeBusy: function (sAlias) {
+            return !!(this._busyNodes && this._busyNodes[sAlias]);
+        },
+
+        /**
+         * Adds or removes the spinner overlay inside the SVG of the node depending on its busy state
+         * 
+         * @param {string} sAlias
+         * @private
+         */
+        _renderNodeBusy: function (sAlias) {
+            var oCell = this._x6 ? this._x6.getCellById(nodeCellId(sAlias)) : null;
+            var oView = oCell ? this._x6.findViewByCell(oCell) : null;
+            if (!oView) {
+                return;
+            }
+            var SVG_NS = 'http://www.w3.org/2000/svg';
+            var domOld = oView.container.querySelector('.exf-ne-node-busy');
+            if (! this._isNodeBusy(sAlias)) {
+                if (domOld) {
+                    oView.container.removeChild(domOld);
+                }
+                return;
+            }
+            if (domOld) {
+                return;
+            }
+            var oSize = oCell.getSize();
+            var domBusy = document.createElementNS(SVG_NS, 'g');
+            domBusy.setAttribute('class', 'exf-ne-node-busy');
+            var domRect = document.createElementNS(SVG_NS, 'rect');
+            domRect.setAttribute('width', oSize.width);
+            domRect.setAttribute('height', oSize.height);
+            domRect.setAttribute('rx', 10);
+            domRect.setAttribute('ry', 10);
+            var domSpinner = document.createElementNS(SVG_NS, 'circle');
+            domSpinner.setAttribute('class', 'exf-ne-node-busy-spinner');
+            domSpinner.setAttribute('cx', oSize.width / 2);
+            domSpinner.setAttribute('cy', oSize.height / 2);
+            domSpinner.setAttribute('r', 10);
+            domBusy.appendChild(domRect);
+            domBusy.appendChild(domSpinner);
+            oView.container.appendChild(domBusy);
+        },
+
+        /**
+         * Gives the keyboard focus back to the editor (e.g. after a dialog was closed)
+         * 
+         * The dialog may be closed by the facade after the data was applied, so the focus is also restored with
+         * a short delay - unless the user has already moved it to another input in the meantime.
+         * 
+         * @private
+         */
+        _restoreFocus: function () {
+            var oEditor = this;
+            var fnFocus = function () {
+                var domRoot = oEditor._dom && oEditor._dom.root;
+                var domActive = document.activeElement;
+                if (! domRoot || ! domRoot.isConnected) {
+                    return;
+                }
+                if (domActive && domActive !== document.body && domActive !== domRoot && ! domRoot.contains(domActive)
+                    && /^(input|textarea|select)$/i.test(domActive.tagName)) {
+                    return;
+                }
+                domRoot.focus({ preventScroll: true });
+            };
+            fnFocus();
+            setTimeout(fnFocus, 300);
         },
 
         /**
@@ -1548,9 +1680,13 @@
                 scaling: { min: 0.2, max: 2 },
                 panning: { enabled: true, modifiers: bRO ? null : 'alt', eventTypes: ['leftMouseDown', 'mouseWheel'] },
                 mousewheel: { enabled: true, modifiers: ['ctrl', 'meta'], minScale: 0.2, maxScale: 2 },
-                interacting: function () {
+                interacting: function (oView) {
                     if (bRO) {
                         return { nodeMovable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false, vertexMovable: false, vertexAddable: false, vertexDeletable: false, magnetConnectable: false };
+                    }
+                    var oData = oView && oView.cell && oView.cell.isNode() ? oView.cell.getData() : null;
+                    if (oData && oData.alias && oEditor._isNodeBusy(oData.alias)) {
+                        return { nodeMovable: false, magnetConnectable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
                     }
                     return { edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
                 },
@@ -2079,6 +2215,9 @@
             this._dropTarget = null;
             try {
                 var oRects = this._computeRects();
+                // Drop the old selection explicitly: the selection plugin compares cells by ID and would keep
+                // the replaced cell objects selected (without highlighting the new ones) if IDs stay the same
+                this._x6Selection.clean();
                 var aNodeCells = this._graphModel.nodes.map(function (oNode) {
                     return oEditor._buildNodeCell(oNode, oRects[oNode.alias]);
                 });
@@ -2091,6 +2230,7 @@
                         domTitle.textContent = (oNode.name || oNode.alias) + (oNode.description ? '\n' + oNode.description : '');
                         oView.container.appendChild(domTitle);
                     }
+                    oEditor._renderNodeBusy(oNode.alias);
                     // Embed group members, so they move together with their group
                     if (oCell && oNode.group_parent_alias) {
                         var oParent = oGraph.getCellById(nodeCellId(oNode.group_parent_alias));

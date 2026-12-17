@@ -22,6 +22,17 @@
 .exf-nodeeditor [hidden] { display: none !important; }
 .exf-nodeeditor.exf-ne-maximized { position: fixed; inset: 0; z-index: 9000; border: 0; }
 
+/* Busy spinner overlay - created by the facade element (see NodeEditorTrait::buildJsBusyIconShow()) */
+.exf-ne-busy { position: absolute; inset: 0; z-index: 9100; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.6); cursor: progress; }
+.exf-ne-busy-spinner { width: 40px; height: 40px; border: 4px solid #e0d4fb; border-top-color: #7c3aed; border-radius: 50%; animation: exf-ne-spin 0.8s linear infinite; }
+/* Spinner covering only the node library: anchored to the left edge of the body, width set by the JS */
+.exf-ne-busy-library { right: auto; z-index: 5; }
+.exf-ne-busy-library .exf-ne-busy-spinner { width: 24px; height: 24px; border-width: 3px; }
+/* Spinner inside a node that waits for the server - the node is inactive meanwhile */
+.exf-ne-node-busy rect { fill: rgba(255, 255, 255, 0.7); pointer-events: all; cursor: progress; }
+.exf-ne-node-busy-spinner { fill: none; stroke: #7c3aed; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 16 47; transform-box: fill-box; transform-origin: center; animation: exf-ne-spin 0.8s linear infinite; pointer-events: none; }
+@keyframes exf-ne-spin { to { transform: rotate(360deg); } }
+
 /* Toolbar */
 .exf-ne-toolbar { display: flex; flex-wrap: wrap; align-items: center; padding: 2px 4px; border-bottom: 1px solid var(--exf-ne-line); flex-shrink: 0; }
 .exf-ne-btn-group { display: inline-flex; align-items: center; gap: 1px; padding: 0 5px; border-right: 1px solid #e6e6e6; }
@@ -45,7 +56,7 @@
 .exf-ne-menu .exf-ne-danger { color: #b00020; }
 
 /* Body */
-.exf-ne-body { display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px; flex: 1; min-height: 0; }
+.exf-ne-body { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px; flex: 1; min-height: 0; }
 .exf-ne-readonly .exf-ne-body { grid-template-columns: minmax(0, 1fr) 210px; }
 .exf-ne-readonly .exf-ne-library { display: none; }
 .exf-ne-panel-title { margin: 2px 0 8px; font-size: 12px; font-weight: bold; color: #444; }
