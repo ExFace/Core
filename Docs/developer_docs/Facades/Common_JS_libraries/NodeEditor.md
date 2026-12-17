@@ -6,6 +6,12 @@ The NodeEditor is a special widget to visualize and edit [Workflows and node gra
 
 ## Files
 
+## Group sizes and edge handles
+
+- A group grows automatically to fit its members, but it **never shrinks by itself**: the size it has reached is saved in the `diagram` of the group and is its minimum size from then on. Moving a member back does not shrink the group.
+- Selecting a group shows resize handles on its borders and corners. A group cannot be made smaller than its members (and the pinned nodes of loops) require - it snaps back to that size.
+- Waypoint handles are only shown for selected edges, that are long enough (150 px) or already have waypoints. Short edges always use the automatic route.
+
 ## Copying and pasting entire graphs
 
 The toolbar has two buttons to share a whole graph as JSON:

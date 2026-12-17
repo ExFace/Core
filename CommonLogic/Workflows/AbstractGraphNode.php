@@ -33,7 +33,18 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     /**
      * Read-only properties exported for the NodeEditor - they are ignored when importing UXON
      */
-    const READ_ONLY_PROPERTIES = ['class', 'is_group', 'type_caption'];
+    const READ_ONLY_PROPERTIES = ['class', 'is_group', 'type_caption', 'pinned', 'pinned_port_alias', 'icon_only', 'group_kind', 'required_members'];
+    
+    /**
+     * Pinned nodes are placed by the editor on the inner left or right edge of their group
+     */
+    const PINNED_LEFT = 'left';
+    const PINNED_RIGHT = 'right';
+    
+    /**
+     * Group kinds, that the editor draws differently from regular groups
+     */
+    const GROUP_KIND_LOOP = 'loop';
     
     private NodeGraphInterface $graph;
     
@@ -80,7 +91,7 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     public function importUxonObject(UxonObject $uxon, array $skip_property_names = array())
     {
         // The class is handled by the factory, other read-only properties are only there for the editor
-        $skip_property_names = array_merge($skip_property_names, self::READ_ONLY_PROPERTIES);
+        $skip_property_names = array_merge($skip_property_names, static::READ_ONLY_PROPERTIES);
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -291,6 +302,66 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     }
     
     /**
+     * Returns the inner side of its group, that the node is pinned to - or NULL for regular nodes.
+     * 
+     * Pinned nodes are built-in parts of their group: the editor places them automatically on the
+     * left or right edge of the group, connects them to a port of the group and does not let users
+     * move or delete them. The loop uses them for the start of every iteration (left) and for
+     * the collectors of its results (right).
+     * 
+     * @return string|NULL
+     */
+    public function getPinnedSide() : ?string
+    {
+        return null;
+    }
+    
+    /**
+     * Returns the alias of the port of the parent group, that a pinned node is connected to
+     * 
+     * @return string|NULL
+     */
+    public function getPinnedPortAlias() : ?string
+    {
+        return null;
+    }
+    
+    /**
+     * Returns TRUE if the editor should draw the node as a bare icon - without name and type
+     * 
+     * This is meant for pinned nodes, that are fully defined by their group - e.g. the start of a loop.
+     * 
+     * @return bool
+     */
+    public function isIconOnly() : bool
+    {
+        return false;
+    }
+    
+    /**
+     * Returns the kind of a group, if the editor should draw it in a special way - e.g. `loop`
+     * 
+     * @return string|NULL
+     */
+    public function getGroupKind() : ?string
+    {
+        return null;
+    }
+    
+    /**
+     * Returns templates (UXON) of the pinned nodes, that this group needs in order to be complete
+     * 
+     * The editor creates the missing ones inside the group when the group is added or changed and
+     * removes pinned nodes, that are not required anymore.
+     * 
+     * @return UxonObject[]
+     */
+    public function getRequiredMembers() : array
+    {
+        return [];
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::exportUxonObject()
@@ -310,6 +381,35 @@ abstract class AbstractGraphNode implements GraphNodeInterface
             $uxon->setProperty('is_group', true);
         }
         $uxon->setProperty('type_caption', $this->getTypeName());
+        if (null !== $pinned = $this->getPinnedSide()) {
+            $uxon->setProperty('pinned', $pinned);
+            $uxon->setProperty('pinned_port_alias', $this->getPinnedPortAlias());
+            if ($this->isIconOnly()) {
+                $uxon->setProperty('icon_only', true);
+            }
+        }
+        if (null !== $groupKind = $this->getGroupKind()) {
+            $uxon->setProperty('group_kind', $groupKind);
+        }
+        $members = $this->getRequiredMembers();
+        if (! empty($members)) {
+            $uxon->setProperty('required_members', array_map(function (UxonObject $member) {
+                return $member->toArray();
+            }, $members));
+        }
+        // Nodes with fixed ports do not store them, but the editor needs them
+        $ports = $this->getPorts();
+        if (! empty($ports) && ! $uxon->hasProperty('ports') && ! $this->exportUxonConfig()->hasProperty('ports')) {
+            $uxon->setProperty('ports', array_map(function (GraphPortInterface $port) {
+                return $port->exportUxonObject()->toArray();
+            }, $ports));
+        }
+        // Nodes with a fixed look do not store it, but the editor needs it
+        foreach (['icon' => $this->getIcon(), 'icon_set' => $this->getIconSet(), 'color' => $this->getColor()] as $prop => $val) {
+            if ($val !== null && ! $uxon->hasProperty($prop) && ! $this->exportUxonConfig()->hasProperty($prop)) {
+                $uxon->setProperty($prop, $val);
+            }
+        }
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);
         }

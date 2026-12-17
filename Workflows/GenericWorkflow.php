@@ -4,7 +4,9 @@ namespace exface\Core\Workflows;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
+use exface\Core\Workflows\Nodes\CountNode;
 use exface\Core\Workflows\Nodes\GenericGroupNode;
+use exface\Core\Workflows\Nodes\GenericLoopNode;
 use exface\Core\Workflows\Nodes\GenericNode;
 use exface\Core\Workflows\Nodes\GroupNode;
 
@@ -95,6 +97,19 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     'name' => 'Group',
                     'icon' => 'object-group',
                     'diagram' => ['width' => 320, 'height' => 180]
+                ],
+                [
+                    'class' => '\\' . GenericLoopNode::class,
+                    'name' => 'For each',
+                    'ports' => [
+                        ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
+                        ['alias' => 'count', 'name' => 'Count', 'direction' => 'out', 'position' => 'right'],
+                        ['alias' => 'failed', 'name' => 'Failed', 'direction' => 'out', 'position' => 'bottom']
+                    ],
+                    'collectors' => [
+                        'count' => ['class' => '\\' . CountNode::class]
+                    ],
+                    'diagram' => ['width' => 560, 'height' => 240]
                 ],
                 [
                     'class' => $nodeClass,
