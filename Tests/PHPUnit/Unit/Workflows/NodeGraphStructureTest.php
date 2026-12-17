@@ -74,6 +74,45 @@ class NodeGraphStructureTest extends TestCase
     }
     
     /**
+     * A generic group is a placeholder group: its type, icon and ports are fully configurable and it can contain nodes.
+     * 
+     * @return void
+     */
+    public function testGenericGroupNodeIsConfigurablePlaceholderGroup() : void
+    {
+        $graph = $this->createGraph([
+            'nodes' => [
+                ['class' => '\\exface\\Core\\Workflows\\Nodes\\GenericGroupNode', 'alias' => 'default_group'],
+                [
+                    'class' => '\\exface\\Core\\Workflows\\Nodes\\GenericGroupNode',
+                    'alias' => 'loop',
+                    'type_name' => 'For each data row',
+                    'icon' => 'repeat',
+                    'color' => '#ff9800',
+                    'ports' => [
+                        ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
+                        ['alias' => 'out', 'direction' => 'out', 'position' => 'right']
+                    ]
+                ],
+                ['alias' => 'a', 'group_parent_alias' => 'loop']
+            ]
+        ]);
+        $this->assertSame($graph, $graph->validate());
+        
+        $default = $graph->getNode('default_group');
+        $this->assertTrue($default->isGroup());
+        $this->assertSame('Generic group', $default->getTypeName());
+        $this->assertSame([], $default->getPorts());
+        
+        $loop = $graph->getNode('loop');
+        $this->assertTrue($loop->isGroup());
+        $this->assertSame('For each data row', $loop->getTypeName());
+        $this->assertSame('repeat', $loop->getIcon());
+        $this->assertCount(2, $loop->getPorts());
+        $this->assertTrue($loop->exportUxonObject()->getProperty('is_group'));
+    }
+    
+    /**
      * Two nodes must not share an alias.
      * 
      * @return void

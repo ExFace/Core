@@ -4,15 +4,17 @@ namespace exface\Core\Workflows;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
+use exface\Core\Workflows\Nodes\GenericGroupNode;
 use exface\Core\Workflows\Nodes\GenericNode;
+use exface\Core\Workflows\Nodes\GroupNode;
 
 /**
  * A workflow stored in the generic workflow storage of the core - editable in the NodeEditor.
  * 
  * In contrast to the `GenericNodeGraph`, this prototype is specifically designed for workflows: edges
  * are directed and work packages will travel along them from node to node. The node library offers
- * generic placeholders for typical workflow steps (start, step, decision, end) in addition to the
- * generic node and group.
+ * a "Workflow" group with placeholders for typical steps (start, step, group, decision, end) and a
+ * "Generic" group with the fully configurable generic node and generic group.
  * 
  * NOTE: generic workflows can be drawn and saved, but they cannot be run yet. Generic nodes will
  * remain usable as placeholders once runnable nodes are available.
@@ -49,6 +51,8 @@ use exface\Core\Workflows\Nodes\GenericNode;
  */
 class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
 {
+    const COLOR_GENERIC = '#9e9e9e';
+    
     /**
      * 
      * {@inheritDoc}
@@ -56,10 +60,9 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
      */
     protected function getNodeTemplateGroupsBuiltIn() : array
     {
-        $groups = parent::getNodeTemplateGroupsBuiltIn();
         $nodeClass = '\\' . GenericNode::class;
-        $groups[] = new NodeTemplateGroup(new UxonObject([
-            'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_WORKFLOW_PLACEHOLDERS'),
+        $workflowGroup = new NodeTemplateGroup(new UxonObject([
+            'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_WORKFLOW'),
             'nodes' => [
                 [
                     'class' => $nodeClass,
@@ -76,6 +79,12 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     'name' => $this->translate('WORKFLOWS.LIBRARY.STEP'),
                     'type_name' => $this->translate('WORKFLOWS.LIBRARY.STEP'),
                     'icon' => 'cog'
+                ],
+                [
+                    'class' => '\\' . GroupNode::class,
+                    'name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_NODE'),
+                    'icon' => 'object-group',
+                    'diagram' => ['width' => 320, 'height' => 180]
                 ],
                 [
                     'class' => $nodeClass,
@@ -101,6 +110,24 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                 ]
             ]
         ]));
-        return $groups;
+        $genericGroup = new NodeTemplateGroup(new UxonObject([
+            'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_GENERIC'),
+            'nodes' => [
+                [
+                    'class' => $nodeClass,
+                    'name' => $this->translate('WORKFLOWS.LIBRARY.GENERIC_NODE'),
+                    'icon' => 'square-o',
+                    'color' => self::COLOR_GENERIC
+                ],
+                [
+                    'class' => '\\' . GenericGroupNode::class,
+                    'name' => $this->translate('WORKFLOWS.LIBRARY.GENERIC_GROUP_NODE'),
+                    'icon' => 'object-group',
+                    'color' => self::COLOR_GENERIC,
+                    'diagram' => ['width' => 320, 'height' => 180]
+                ]
+            ]
+        ]));
+        return [$workflowGroup, $genericGroup];
     }
 }

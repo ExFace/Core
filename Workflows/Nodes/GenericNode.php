@@ -62,7 +62,17 @@ class GenericNode extends AbstractGraphNode
      */
     public function getTypeName() : string
     {
-        return $this->typeName ?? 'Generic node';
+        return $this->typeName ?? $this->getTypeNameDefault();
+    }
+    
+    /**
+     * Returns the type name used if none is configured explicitly
+     * 
+     * @return string
+     */
+    protected function getTypeNameDefault() : string
+    {
+        return 'Generic node';
     }
     
     /**
@@ -165,10 +175,7 @@ class GenericNode extends AbstractGraphNode
     public function getPorts() : array
     {
         if ($this->ports === null) {
-            $portsUxon = $this->portsUxon ?? new UxonObject([
-                ['alias' => 'in', 'direction' => GraphPortInterface::DIRECTION_IN, 'position' => GraphPortInterface::POSITION_LEFT],
-                ['alias' => 'out', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_RIGHT]
-            ]);
+            $portsUxon = $this->portsUxon ?? $this->getPortsDefaultUxon();
             $ports = [];
             foreach ($portsUxon->getPropertiesAll() as $portUxon) {
                 $port = new GenericPort($this, $portUxon);
@@ -183,6 +190,19 @@ class GenericNode extends AbstractGraphNode
             $this->ports = $ports;
         }
         return array_values($this->ports);
+    }
+    
+    /**
+     * Returns the UXON of the ports used if none are configured explicitly
+     * 
+     * @return UxonObject
+     */
+    protected function getPortsDefaultUxon() : UxonObject
+    {
+        return new UxonObject([
+            ['alias' => 'in', 'direction' => GraphPortInterface::DIRECTION_IN, 'position' => GraphPortInterface::POSITION_LEFT],
+            ['alias' => 'out', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_RIGHT]
+        ]);
     }
     
     /**
@@ -206,7 +226,7 @@ class GenericNode extends AbstractGraphNode
     }
     
     /**
-     * Generic nodes are no groups - use the GroupNode to group nodes visually
+     * Generic nodes are no groups - use the GroupNode or GenericGroupNode for groups
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::isGroup()

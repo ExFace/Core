@@ -143,6 +143,7 @@ Implement:
 - Nodes
     - `GenericNode` - fully configurable, but only for visualization.
     - `GroupNode` - just a container for any other nodes. Visual proupung only.
+    - `GenericGroupNode` - fully configurable group placeholder (like `GenericNode`) for future group nodes.
 - Edges and ports
     - GenericEdge
     - GenericPort
@@ -172,7 +173,7 @@ Done (server side):
 
 - Interfaces in `Interfaces/Workflows`: `NodeGraphInterface`, `WorkflowInterface`, `GraphNodeInterface`, `GraphEdgeInterface`, `GraphPortInterface`, `NodeTemplateGroupInterface`, `NodeGraphImplementationInterface`, `WorkflowImplementationInterface`.
 - Base classes in `CommonLogic/Workflows`: `AbstractNodeGraph` (aliases, validation, templates), `AbstractGraphNode`, `AbstractGraphEdge`, `NodeTemplateGroup`.
-- Prototypes: `GenericNodeGraph`, `GenericWorkflow`, `Nodes/GenericNode`, `Nodes/GroupNode`, `Edges/GenericEdge`, `Ports/GenericPort`.
+- Prototypes: `GenericNodeGraph`, `GenericWorkflow`, `Nodes/GenericNode`, `Nodes/GroupNode`, `Nodes/GenericGroupNode`, `Edges/GenericEdge`, `Ports/GenericPort`.
 - `WorkflowSelector`, `WorkflowFactory`, exceptions in `Exceptions/Workflows`.
 - SQL tables, metamodel (`exface.Core.WORKFLOW`, `WORKFLOW_NODE`, `WORKFLOW_EDGE` and prototype objects for the class pickers), page `Administration > Metamodel > Workflows`.
 - Export/import via `MetaModelInstaller`.
@@ -866,7 +867,11 @@ When we model a new node graph using these nodes, it shall look like the real on
 
 #### GroupNode
 
-Generic group node. Can contain any other nodes. Everything configurable: name, icon, color.
+Group node. Can contain any other nodes. Everything configurable: name, icon, color. Visual grouping only - usable in regular workflows.
+
+#### GenericGroupNode
+
+Placeholder for future group nodes like `ForEachDataRow`. Like the `GenericNode` it is fully configurable - including the node type name, icon, color and ports (none by default) - but does not perform any logic and is meant for sketching workflows only. When a real group node is implemented, it shall look like the configured generic group.
 
 #### CallActionNode
 
