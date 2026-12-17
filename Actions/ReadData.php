@@ -24,6 +24,7 @@ use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Factories\DataSheetMapperFactory;
 use exface\Core\Factories\RelationPathFactory;
 use exface\Core\Interfaces\Debug\LogBookInterface;
+use exface\Core\DataTypes\BooleanDataType;
 
 /**
  * Reads data required for its widget or explicitly requestend in the config of the action.
@@ -178,11 +179,31 @@ use exface\Core\Interfaces\Debug\LogBookInterface;
  * 
  * ```
  * 
+ * ## Filter context
+ * 
+ * By default, every read without aggregation saves its filters in the filter context of the current window.
+ * This context is used by subsequent actions on the same object - e.g. `UpdateData`, `ShowMassEditDialog`
+ * or prefills. Use the UXON property `update_filter_context` to change this for an action in general.
+ * 
+ * Facades can also skip the context for a single request by passing the task parameter `skip_filter_context=1`.
+ * This is meant for auxiliary background reads, whose filters do not reflect what the user is looking at - e.g.
+ * checking, which of the selected rows of a table can still be found. Saving filters like `UID IN (...)` in
+ * the context would affect all subsequent operations of the user on that object.
+ * 
  * @author Andrej Kabachnik
  * 
  */
 class ReadData extends AbstractAction implements iReadData
 {
+    /**
+     * Task parameter to prevent saving the filters of this read in the window filter context.
+     * 
+     * Use it for auxiliary reads, whose filters do not belong into the context - see isFilterContextSkipped().
+     * 
+     * @var string
+     */
+    const TASK_PARAM_SKIP_FILTER_CONTEXT = 'skip_filter_context';
+    
     private $update_filter_context = null;
     
     private $widgetToReadFor = null;
@@ -321,7 +342,7 @@ class ReadData extends AbstractAction implements iReadData
         // It is important to do it after the data had been read, because otherwise the newly set
         // context filters would affect the result of the read operation (context filters are automatically
         // applied to the query, each time, data is fetched)
-        if ($this->getUpdateFilterContext($data_sheet)) {
+        if ($this->getUpdateFilterContext($data_sheet) && ! $this->isFilterContextSkipped($task)) {
             $this->updateFilterContext($data_sheet);
         }
         
@@ -579,6 +600,31 @@ class ReadData extends AbstractAction implements iReadData
             } 
         }
         return $this;
+    }
+
+    /**
+     * Returns TRUE if the task explicitly asks not to save its filters in the window filter context.
+     * 
+     * Facades set the task parameter `skip_filter_context` (see TASK_PARAM_SKIP_FILTER_CONTEXT) for
+     * auxiliary reads, whose filters do not reflect what the user is looking at - e.g. a background
+     * check, which of the selected rows can still be found in a table (not deleted and still matching
+     * the fixed filters). Saving such filters (like `UID IN (...)`) in the context would affect all
+     * subsequent reads, updates and prefills of the object.
+     * 
+     * @param TaskInterface $task
+     * @return bool
+     */
+    protected function isFilterContextSkipped(TaskInterface $task) : bool
+    {
+        if (! $task->hasParameter(self::TASK_PARAM_SKIP_FILTER_CONTEXT)) {
+            return false;
+        }
+        $value = $task->getParameter(self::TASK_PARAM_SKIP_FILTER_CONTEXT);
+        // The parameter comes from the request, so it may be anything. Only scalar values can be a valid flag.
+        if (! is_scalar($value)) {
+            return false;
+        }
+        return BooleanDataType::cast($value) === true;
     }
 
     /**
