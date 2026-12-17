@@ -89,7 +89,6 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
  * - error(jqXHR, textStatus, errorThrown)
  * - bLoaded: bool // true after all constructors ran
  * - bDataLoaded: bool // true if the current data was set from server data or a data getter (rows array), false after reset/empty
- * - bUserInputMerged: bool // true if the last loaded data contained merged unsaved user input (see buildJsUserInputPrefillAdder())
  * - _autoColumnWidth: bool 
  * 
  * ### ColumnModel
@@ -1205,9 +1204,6 @@ JS;
         _rowNumberColName: $rowNumberColNameJs,
         _initData: [],
         bDataLoaded: false,
-        bUserInputMerged: false,
-        _rowKeyColNames: {$this->buildJsRowKeyColumnNamesJson()},
-        _userInputBaseline: null,
         _rowKeyColNames: {$this->buildJsRowMatchingColumnNamesJson()},
         _dataWithUserInput: null,
         _sentRowKeys: null,
