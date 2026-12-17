@@ -302,7 +302,7 @@ class UxonSchema implements UxonSchemaInterface
     /**
      * {@inheritDoc}
      * 
-     * Properties hidden by the schema via `getHiddenProperties()` are not included.
+     * Properties hidden by the schema via `getPropertiesHidden()` are not included.
      * 
      * @see UxonSchemaInterface::getPrototypeDetails()
      */

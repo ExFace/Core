@@ -28,9 +28,9 @@ class NodeGraphSchema extends UxonSchema
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Uxon\UxonSchema::getHiddenProperties()
+     * @see \exface\Core\Uxon\UxonSchema::getPropertiesHidden()
      */
-    protected function getHiddenProperties(string $prototypeClass) : array
+    protected function getPropertiesHidden(string $prototypeClass) : array
     {
         switch (true) {
             case is_a($prototypeClass, AbstractGraphNode::class, true):

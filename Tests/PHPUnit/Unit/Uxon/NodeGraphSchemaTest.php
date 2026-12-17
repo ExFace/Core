@@ -72,7 +72,7 @@ class NodeGraphSchemaTest extends TestCase
         return new class(new Workbench()) extends NodeGraphSchema {
             public function hidden(string $prototypeClass) : array
             {
-                return $this->getHiddenProperties($prototypeClass);
+                return $this->getPropertiesHidden($prototypeClass);
             }
         };
     }

@@ -121,12 +121,107 @@
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    /**
+     * Returns true if the icon is an SVG: either explicitly via icon_set `svg` / `svg_colored` or because
+     * the icon value is SVG markup.
+     */
+    function isSvgIcon(sIcon, sIconSet) {
+        if (!sIcon) {
+            return false;
+        }
+        return sIconSet === 'svg' || sIconSet === 'svg_colored' || /^\s*<svg[\s>]/i.test(sIcon);
+    }
+
+    /**
+     * Returns CSS properties (camel-cased) to render SVG markup as an icon.
+     *
+     * The SVG is used as a CSS mask for the current text color by default (like the facades do for `svg`
+     * icon sets) or as a background image with its own colors for `svg_colored`. Neither executes scripts
+     * in the SVG, so no further sanitizing is needed.
+     */
+    function svgIconStyle(sSvg, sIconSet) {
+        var sMarkup = String(sSvg).trim();
+        if (!/<svg[^>]+xmlns\s*=/i.test(sMarkup)) {
+            sMarkup = sMarkup.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+        }
+        var sUrl = 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sMarkup) + '")';
+        if (sIconSet === 'svg_colored') {
+            return { backgroundImage: sUrl };
+        }
+        return { maskImage: sUrl, WebkitMaskImage: sUrl };
+    }
+
+    /**
+     * Returns the HTML of an icon: an <i> with the CSS classes of the icon set or an SVG icon
+     */
+    function iconHtml(sIcon, sIconSet, fnIconClass) {
+        if (!isSvgIcon(sIcon, sIconSet)) {
+            return '<i class="' + escapeHtml(fnIconClass(sIcon, sIconSet)) + '"></i>';
+        }
+        var oStyle = svgIconStyle(sIcon, sIconSet);
+        var sStyle = Object.keys(oStyle).map(function (sProp) {
+            return sProp.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + ':' + oStyle[sProp];
+        }).join(';');
+        return '<i class="exf-ne-svg-icon' + (sIconSet === 'svg_colored' ? ' exf-ne-svg-colored' : '') + '" style="' + escapeHtml(sStyle) + '"></i>';
+    }
+
     function shortClassName(sClass) {
         if (!sClass) {
             return '';
         }
         var aParts = String(sClass).replace(/\.php$/i, '').split(/[\\\/]/);
         return aParts[aParts.length - 1];
+    }
+
+    var oWrapContext = null;
+
+    /**
+     * Wraps text at word boundaries into at most iMaxLines lines no wider than fMaxWidth (px) in the given
+     * CSS font. Words longer than a line are broken by characters. If the text does not fit, the last line
+     * ends with an ellipsis. Returns the lines joined by "\n" (the format SVG text attributes understand).
+     */
+    function wrapText(sText, fMaxWidth, iMaxLines, sFont) {
+        if (!oWrapContext) {
+            oWrapContext = document.createElement('canvas').getContext('2d');
+        }
+        oWrapContext.font = sFont;
+        var fnFits = function (sLine) { return oWrapContext.measureText(sLine).width <= fMaxWidth; };
+        var aLines = [];
+        String(sText === null || sText === undefined ? '' : sText).split(/\r?\n/).forEach(function (sParagraph) {
+            var sLine = '';
+            sParagraph.split(/\s+/).filter(Boolean).forEach(function (sWord) {
+                var sCandidate = sLine ? sLine + ' ' + sWord : sWord;
+                if (fnFits(sCandidate)) {
+                    sLine = sCandidate;
+                    return;
+                }
+                if (sLine) {
+                    aLines.push(sLine);
+                }
+                // Break words, that do not fit on a line of their own, by characters
+                while (!fnFits(sWord) && sWord.length > 1) {
+                    var iLen = sWord.length - 1;
+                    while (iLen > 1 && !fnFits(sWord.substr(0, iLen))) {
+                        iLen--;
+                    }
+                    aLines.push(sWord.substr(0, iLen));
+                    sWord = sWord.substr(iLen);
+                }
+                sLine = sWord;
+            });
+            if (sLine) {
+                aLines.push(sLine);
+            }
+        });
+        if (aLines.length > iMaxLines) {
+            var sLast = aLines[iMaxLines - 1] + '\u2026';
+            while (sLast.length > 1 && !fnFits(sLast)) {
+                sLast = sLast.substr(0, sLast.length - 2) + '\u2026';
+            }
+            aLines = aLines.slice(0, iMaxLines - 1);
+            aLines.push(sLast);
+        }
+        return aLines.join('\n');
     }
 
     function portId(sDirection, sAlias) {
@@ -1584,7 +1679,7 @@
                     domItem.type = 'button';
                     domItem.className = 'exf-ne-library-item';
                     domItem.draggable = true;
-                    domItem.innerHTML = '<span class="exf-ne-library-icon" style="color:' + escapeHtml(sColor) + '"><i class="' + escapeHtml(oEditor._opts.iconClass(oTemplate.icon || 'square-o', oTemplate.icon_set)) + '"></i></span>'
+                    domItem.innerHTML = '<span class="exf-ne-library-icon" style="color:' + escapeHtml(sColor) + '">' + iconHtml(oTemplate.icon || 'square-o', oTemplate.icon_set, oEditor._opts.iconClass) + '</span>'
                         + '<span class="exf-ne-library-text"><span>' + escapeHtml(oTemplate.name || shortClassName(oTemplate['class'])) + '</span>'
                         + (oTemplate.description ? '<small>' + escapeHtml(oTemplate.description) + '</small>' : '') + '</span>';
                     domItem.title = oTemplate.description || oTemplate.name || '';
@@ -2258,10 +2353,13 @@
             var sColor = oNode.color || (bGroup ? COLOR_GROUP : COLOR_DEFAULT);
             var iDepth = this._getDepth(oNode);
             var sType = oNode.type_caption || oNode.type_name || shortClassName(oNode['class']);
-            var sIconCls = this._opts.iconClass(oNode.icon || (bGroup ? 'object-group' : 'square-o'), oNode.icon_set);
+            var sNodeIcon = oNode.icon || (bGroup ? 'object-group' : 'square-o');
+            var oIconAttrs = isSvgIcon(sNodeIcon, oNode.icon_set)
+                ? { 'class': 'exf-ne-svg-icon' + (oNode.icon_set === 'svg_colored' ? ' exf-ne-svg-colored' : ''), style: svgIconStyle(sNodeIcon, oNode.icon_set) }
+                : { 'class': this._opts.iconClass(sNodeIcon, oNode.icon_set) };
             var aPorts = oNode.ports || [];
             var bShowDescription = !bGroup && !!oNode.description;
-            // Show port names if there are multiple ports on a side or the port has an explicit name
+            var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';            // Show port names if there are multiple ports on a side or the port has an explicit name
             var oSideCounts = {};
             aPorts.forEach(function (oPort) {
                 var sSide = oPort.position || (oPort.direction === 'out' ? 'right' : 'left');
@@ -2292,24 +2390,22 @@
                     badge: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26, rx: 7, fill: sColor, fillOpacity: 0.1, stroke: 'none' },
                     iconBox: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26 },
                     iconWrap: { style: { width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: sColor, fontSize: '13px' } },
-                    icon: { 'class': sIconCls },
+                    icon: oIconAttrs,
                     title: {
                         refX: 0, refY: 0,
-                        x: 46, y: bGroup ? 14 : 15, text: oNode.name || oNode.alias,
-                        textWrap: { width: oRect.width - 58, height: bGroup ? 18 : 30, ellipsis: true },
+                        x: 46, y: bGroup ? 14 : 15, text: wrapText(oNode.name || oNode.alias, oRect.width - 58, bGroup ? 1 : 2, '600 12px ' + sFontFamily),
                         textAnchor: 'start', textVerticalAnchor: 'top', lineHeight: 15,
                         fontSize: 12, fontWeight: 600, fill: '#1e293b'
                     },
                     caption: {
                         refX: 0, refY: 0,
                         x: bGroup ? oRect.width - 14 : 46, y: bGroup ? 21 : (bShowDescription ? 44 : 50),
-                        text: String(sType || '').toUpperCase(), textAnchor: bGroup ? 'end' : 'start', textVerticalAnchor: 'middle',
-                        fontSize: 8, letterSpacing: 1, fill: '#94a3b8'
+                        text: String(sType || ''), textAnchor: bGroup ? 'end' : 'start', textVerticalAnchor: 'middle',
+                        fontSize: 9, letterSpacing: 0.3, fill: '#94a3b8'
                     },
                     description: {
                         refX: 0, refY: 0,
-                        x: 14, y: 56, text: bShowDescription ? oNode.description : '',
-                        textWrap: { width: oRect.width - 28, height: 28, ellipsis: true },
+                        x: 14, y: 56, text: bShowDescription ? wrapText(oNode.description, oRect.width - 28, 2, '10px ' + sFontFamily) : '',
                         textAnchor: 'start', textVerticalAnchor: 'top', lineHeight: 13,
                         fontSize: 10, fill: '#64748b'
                     }

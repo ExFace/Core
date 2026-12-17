@@ -130,6 +130,9 @@ class GenericNode extends AbstractGraphNode
     /**
      * Icon set of the `icon` if it is not from the default icon set
      * 
+     * Use `svg` if the `icon` is SVG markup, that should take the color of the node, or `svg_colored` to
+     * keep the colors of the SVG. SVG markup in `icon` is also detected without an icon set (monochrome).
+     * 
      * @uxon-property icon_set
      * @uxon-type string
      * 

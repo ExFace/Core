@@ -70,6 +70,9 @@
 .exf-ne-library-item { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 5px; padding: 7px 6px; border: 1px solid var(--exf-ne-line); background: #fff; text-align: left; color: #444; cursor: grab; }
 .exf-ne-library-item:hover { border-color: var(--exf-ne-accent); background: #faf8fe; }
 .exf-ne-library-icon { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 4px; background: #f1f5f9; font-size: 13px; }
+/* SVG icons: the SVG is used as a mask for the text color or as a background image if it has its own colors */
+.exf-ne-svg-icon { display: inline-block; width: 1.3em; height: 1.3em; background-color: currentColor; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }
+.exf-ne-svg-icon.exf-ne-svg-colored { background-color: transparent; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .exf-ne-library-text { display: grid; gap: 2px; min-width: 0; }
 .exf-ne-library-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exf-ne-library-text small { font-size: 10px; color: var(--exf-ne-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
