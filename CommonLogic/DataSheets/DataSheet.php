@@ -3920,12 +3920,17 @@ class DataSheet implements DataSheetInterface
      * {@inheritDoc}
      * @see DataSheetInterface::extractSystemColumns()
      */
-    public function extractSystemColumns() : DataSheetInterface
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface
     {
         $copy = $this->copy();
         foreach ($copy->getColumns() as $col) {
-            if (! $col->isAttribute() || ! $col->getAttribute()->isSystem()) {
-                $copy->getColumns()->remove($col);
+            switch (true) {
+                case ! $col->isAttribute():
+                case ! $col->getAttribute()->isSystem():
+                case $keepAggregated === false && $col->hasAggregator():
+                case $keepRelated === false && $col->getAttribute()->isRelated():
+                    $copy->getColumns()->remove($col);
+                    break;
             }
         }
         return $copy;

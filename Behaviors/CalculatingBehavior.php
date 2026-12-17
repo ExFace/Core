@@ -279,6 +279,8 @@ class CalculatingBehavior extends AbstractBehavior implements DataModifyingBehav
         // works row by row), so they can be matched with these rows by position. Give them the system columns
         // (UIDs, etc.) of these rows. This makes them mergeable by UID or - if some rows do not have UIDs yet - 
         // by position.
+        // NOTE: extractSystemColumns() now only keeps columns of the main object removing system column of related
+        // objects. It is not quite clear, if this is good or bad for this merge operation.
         $calculatedSheet->merge($filteredSheet->extractSystemColumns(), false, true);
         if ($this->willNeedToUpdateData($event)) {
             $logbook->addLine('Performing an update using the calculation data');

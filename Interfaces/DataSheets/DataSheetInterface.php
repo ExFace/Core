@@ -987,19 +987,26 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
      * @return int[]
      */
     public function findRows(ConditionalExpressionInterface $conditionOrGroup, bool $readMissingData = false, ?DataLogBookInterface $logbook = null) : array;
-    
+
     /**
-     * Returns a copy of this data sheet, that only contains system columns
+     * Returns a copy of this data sheet, that only contains system columns.
      * 
+     * The optional arguments allow to further control what column stay:
+     * 
+     * - `$keepAggregated` will keep MODIFIED_ON:MAX by default, but will remove it if set to FALSE.
+     * - `$keepRelated` will remove system columns of related attributes by default - unless set to TRUE.
+     *
+     * @param bool $keepAggregated
+     * @param bool $keepRelated
      * @return DataSheetInterface
      */
-    public function extractSystemColumns() : DataSheetInterface;
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface;
     
     /**
      * Sorts the current rows using the sorters defined in the sheet or a given sorter list.
      * 
      * By default, all values of the sorted columns are normalized before sorting. This is
-     * important for ceratain data types like dates or numbers. This behavior can be explicitly
+     * important for certain data types like dates or numbers. This behavior can be explicitly
      * disabled by passing `$normalizeValues = false` to the method.
      * 
      * @param DataSorterListInterface|null $sorters
