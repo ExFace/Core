@@ -504,8 +504,9 @@
             var bFindFreeSpot = !oPoint;
             oPoint = oPoint || this._getViewportCenter();
             oNode.diagram = isPlainObject(oNode.diagram) ? oNode.diagram : {};
-            var iWidth = oNode.diagram.width || (oNode.is_group ? GROUP_MIN_WIDTH : NODE_WIDTH);
-            var iHeight = oNode.diagram.height || (oNode.is_group ? GROUP_MIN_HEIGHT : NODE_HEIGHT);
+            var oSize = this._getTemplateSize(oNode);
+            var iWidth = oSize.width;
+            var iHeight = oSize.height;
             if (bFindFreeSpot) {
                 oPoint = this._findFreeSpot(oPoint, iWidth, iHeight);
             }
@@ -1107,9 +1108,17 @@
                 if (oEditor._draggedTemplate) {
                     oEvent.preventDefault();
                     oEvent.dataTransfer.dropEffect = 'copy';
+                    oEditor._showDropPreview(oEditor._draggedTemplate, oEvent.clientX, oEvent.clientY);
+                }
+            });
+            this._dom.canvas.addEventListener('dragleave', function (oEvent) {
+                // dragleave also fires when moving over child elements - hide only if the pointer left the canvas
+                if (!oEvent.relatedTarget || !oEditor._dom.canvas.contains(oEvent.relatedTarget)) {
+                    oEditor._hideDropPreview();
                 }
             });
             this._dom.canvas.addEventListener('drop', function (oEvent) {
+                oEditor._hideDropPreview();
                 if (!oEditor._draggedTemplate) {
                     return;
                 }
@@ -1118,6 +1127,55 @@
                 oEditor._draggedTemplate = null;
                 oEditor.addNode(oTemplate, oEditor._x6.clientToLocal(oEvent.clientX, oEvent.clientY)).catch(function () {});
             });
+        },
+
+        /**
+         * Returns the size a node created from the template will have on the canvas
+         * 
+         * @param {object} oTemplate
+         * @return {{width: number, height: number}}
+         */
+        _getTemplateSize: function (oTemplate) {
+            var oDiagram = isPlainObject(oTemplate.diagram) ? oTemplate.diagram : {};
+            return {
+                width: oDiagram.width || NODE_WIDTH,
+                height: oDiagram.height || NODE_HEIGHT
+            };
+        },
+
+        /**
+         * Shows a frame at the position and in the size, where a dragged template would be placed when dropped
+         * 
+         * @param {object} oTemplate
+         * @param {number} iClientX
+         * @param {number} iClientY
+         */
+        _showDropPreview: function (oTemplate, iClientX, iClientY) {
+            var oSize = this._getTemplateSize(oTemplate);
+            var oPoint = this._x6.clientToLocal(iClientX, iClientY);
+            // Same position as in addNode() - snapped to the grid
+            var oTopLeft = this._x6.localToClient(snap(oPoint.x - oSize.width / 2), snap(oPoint.y - oSize.height / 2));
+            var oCanvasRect = this._dom.canvas.getBoundingClientRect();
+            var fZoom = this._x6.zoom();
+            var domPreview = this._dom.dropPreview;
+            if (!domPreview) {
+                domPreview = document.createElement('div');
+                domPreview.className = 'exf-ne-drop-preview';
+                this._dom.canvas.appendChild(domPreview);
+                this._dom.dropPreview = domPreview;
+            }
+            domPreview.style.color = oTemplate.color || COLOR_DEFAULT;
+            domPreview.style.left = (oTopLeft.x - oCanvasRect.left) + 'px';
+            domPreview.style.top = (oTopLeft.y - oCanvasRect.top) + 'px';
+            domPreview.style.width = (oSize.width * fZoom) + 'px';
+            domPreview.style.height = (oSize.height * fZoom) + 'px';
+            domPreview.hidden = false;
+        },
+
+        _hideDropPreview: function () {
+            if (this._dom && this._dom.dropPreview) {
+                this._dom.dropPreview.hidden = true;
+            }
         },
 
         _on: function (domTarget, sEvent, fnHandler, oOptions) {
@@ -1451,6 +1509,7 @@
                         oEvent.dataTransfer.setData('text/plain', oTemplate.name || 'node');
                     });
                     domItem.addEventListener('dragend', function () {
+                        oEditor._hideDropPreview();
                         setTimeout(function () { oEditor._draggedTemplate = null; }, 0);
                     });
                     domItem.addEventListener('click', function () {

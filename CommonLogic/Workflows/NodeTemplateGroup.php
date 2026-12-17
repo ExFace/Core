@@ -11,7 +11,9 @@ use exface\Core\Interfaces\Workflows\NodeTemplateGroupInterface;
  * Each template is a full or partial node configuration including the `class` of the node prototype.
  * When a template is dropped onto the canvas, a new node is created from this configuration. The
  * template should set node properties in a way, that the node is recognizable even without any further
- * configuration.
+ * configuration. Use `diagram` with `width` and `height` (in pixels) to define the initial size of the node: 
+ * the editor draws a frame of that size while the template is dragged over the canvas and creates the node 
+ * with it when dropped. Templates without a size get the default node size.
  * 
  * ## Example
  * 
@@ -28,6 +30,11 @@ use exface\Core\Interfaces\Workflows\NodeTemplateGroupInterface;
  *                 {"alias": "approved", "direction": "out"},
  *                 {"alias": "rejected", "direction": "out", "position": "bottom"}
  *             ]
+ *         },
+ *         {
+ *             "class": "\\exface\\Core\\Workflows\\Nodes\\GroupNode",
+ *             "name": "Review phase",
+ *             "diagram": {"width": 400, "height": 240}
  *         }
  *     ]
  * }

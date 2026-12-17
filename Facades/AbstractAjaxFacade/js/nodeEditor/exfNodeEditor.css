@@ -82,6 +82,8 @@
 .exf-nodeeditor .x6-widget-minimap-viewport { border: 1px solid var(--exf-ne-accent); }
 .exf-nodeeditor .x6-widget-minimap-viewport-zoom { border: 1px solid var(--exf-ne-accent); background: #fff; }
 .exf-ne-empty { position: absolute; top: 35%; left: 10%; right: 10%; text-align: center; color: var(--exf-ne-muted); pointer-events: none; }
+.exf-ne-drop-preview { position: absolute; box-sizing: border-box; border: 2px dashed currentColor; border-radius: 6px; background: color-mix(in srgb, currentColor 15%, transparent); pointer-events: none; z-index: 5; }
+.exf-ne-drop-preview[hidden] { display: none; }
 .exf-ne-empty strong, .exf-ne-empty span { display: block; margin: 10px; }
 .exf-nodeeditor .x6-node { cursor: grab; }
 .exf-ne-readonly .x6-node { cursor: pointer; }
