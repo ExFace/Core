@@ -26,6 +26,7 @@ use Psr\Http\Server\RequestHandlerInterface;
  * - `page` - selector of the page containing the editor widget (required)
  * - `widget` - id of the NodeEditor widget (required)
  * - `data` - the UXON model of the graph as used by the editor (required for most routes)
+ * - `import` - UXON model of another graph to import (only for `workflow/import`)
  * - `selector` - selector of the graph to load (only for `workflow/load`)
  * - `node`, `edge` - UXON model of a node or edge to render
  * - `group_name` - name of the template group (only for `library/save`)
@@ -36,6 +37,9 @@ use Psr\Http\Server\RequestHandlerInterface;
  * Without a selector an empty graph of the widget's prototype is returned.
  * - `workflow/save` - saves the graph in `data` and returns the canonical graph with new UIDs and
  * system attributes.
+ * - `workflow/import` - replaces the contents of the graph in `data` by the exported graph in `import` (e.g.
+ * copied from another workflow or installation) and returns the result without saving it. The identity of
+ * the graph is kept, nodes and edges become new records on the next save.
  * - `node/render` - applies the `attributes` of the `node` (e.g. from an editor dialog) to its properties
  * without saving anything. Generates a unique alias for new nodes.
  * - `edge/render` - same for `edge`
@@ -59,6 +63,7 @@ class NodeEditorApi implements MiddlewareInterface
     
     const ROUTE_WORKFLOW_LOAD = 'workflow/load';
     const ROUTE_WORKFLOW_SAVE = 'workflow/save';
+    const ROUTE_WORKFLOW_IMPORT = 'workflow/import';
     const ROUTE_WORKFLOW_EXPAND = 'workflow/expand';
     const ROUTE_NODE_RENDER = 'node/render';
     const ROUTE_EDGE_RENDER = 'edge/render';
@@ -113,6 +118,11 @@ class NodeEditorApi implements MiddlewareInterface
                 $this->checkWritable($widget);
                 $graph = $this->getGraphFromParams($widget, $params, true);
                 $result = $graph->save()->exportUxonObject();
+                break;
+            case self::ROUTE_WORKFLOW_IMPORT:
+                $this->checkWritable($widget);
+                $graph = $this->getGraphFromParams($widget, $params);
+                $result = $graph->replaceContents($this->getUxonParam($params, 'import'))->exportUxonObject();
                 break;
             case self::ROUTE_NODE_RENDER:
                 $graph = $this->getGraphFromParams($widget, $params);

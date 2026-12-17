@@ -6,6 +6,15 @@ The NodeEditor is a special widget to visualize and edit [Workflows and node gra
 
 ## Files
 
+## Copying and pasting entire graphs
+
+The toolbar has two buttons to share a whole graph as JSON:
+
+- **Copy** puts the JSON of the graph - including unsaved changes - on the clipboard. It also works in read-only editors.
+- **Paste** opens a dialog for the copied JSON and replaces all nodes, connections and the configuration (e.g. node templates) of the open graph. Nothing is saved yet - the result can be undone and becomes permanent with the regular save button.
+
+The identity of the open graph (record, alias, version, name) is kept. The server (`workflow/import` route of the `NodeEditorApi`, `NodeGraphInterface::replaceContents()`) drops the storage attributes (UIDs, timestamps) of the pasted nodes and edges, so they are created as new records on save and the old ones are deleted. The pasted graph must be of the same prototype as the open one (or of a parent prototype).
+
 ## Facade integration
 
 ### Busy indicators (spinners)

@@ -158,6 +158,76 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
     /**
      * 
      * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::replaceContents()
+     */
+    public function replaceContents(UxonObject $uxon) : NodeGraphInterface
+    {
+        return $this->update($this->buildUxonForReplaceContents($uxon));
+    }
+    
+    /**
+     * Turns the exported model of another graph into a model, that can replace the contents of this graph
+     * 
+     * - the identity of this graph is kept: `attributes` and - if already set - name and description
+     * - the `attributes` of the imported nodes and edges belong to the storage records of the other
+     * graph, so they are dropped. Nodes and edges are created as new records on the next save.
+     * - the graph prototype of the imported model must be this prototype or one of its parents
+     * 
+     * Override this method to handle storage-specific attributes of the graph.
+     * 
+     * @param UxonObject $imported
+     * @throws NodeGraphValidationError
+     * @return UxonObject
+     */
+    protected function buildUxonForReplaceContents(UxonObject $imported) : UxonObject
+    {
+        $model = $imported->toArray();
+        if (! is_array($model['nodes'] ?? null) || (isset($model['edges']) && ! is_array($model['edges']))) {
+            throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.IMPORT_INVALID'));
+        }
+        
+        $class = $model['class'] ?? null;
+        if (is_string($class) && $class !== '') {
+            $importedClass = WorkflowFactory::findPrototypeClass($this->getWorkbench(), $class, NodeGraphInterface::class);
+            if (! is_a($this, $importedClass)) {
+                throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.IMPORT_PROTOTYPE', [
+                    '%imported%' => $importedClass,
+                    '%current%' => '\\' . get_class($this)
+                ]));
+            }
+        }
+        unset($model['selector']);
+        
+        foreach (['nodes', 'edges'] as $key) {
+            $items = [];
+            foreach (($model[$key] ?? []) as $item) {
+                if (! is_array($item)) {
+                    throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.IMPORT_INVALID'));
+                }
+                unset($item['attributes']);
+                $items[] = $item;
+            }
+            $model[$key] = $items;
+        }
+        
+        if ($this->getName() !== '') {
+            $model['name'] = $this->getName();
+        }
+        if ($this->getDescription() !== null) {
+            $model['description'] = $this->getDescription();
+        }
+        
+        unset($model['attributes']);
+        $attributes = $this->getAttributes();
+        if (! $attributes->isEmpty()) {
+            $model['attributes'] = $attributes->toArray();
+        }
+        return new UxonObject($model);
+    }
+
+    /**
+     * 
+     * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::getName()
      */
     public function getName() : string

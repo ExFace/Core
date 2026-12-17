@@ -165,6 +165,20 @@ interface NodeGraphInterface extends WorkbenchDependantInterface, iCanBeConverte
     public function update(UxonObject $uxon) : NodeGraphInterface;
     
     /**
+     * Replaces the contents (nodes, edges, diagram and configuration) with those of another graph - without saving anything.
+     * 
+     * The UXON is the exported model of another graph - e.g. copied from a different installation. The
+     * identity of this graph (storage record, alias, version, name) is kept, so saving it afterwards
+     * replaces all nodes and edges of the stored graph by the imported ones. The storage-bound
+     * `attributes` of the imported nodes and edges are dropped - they are always created as new records.
+     * 
+     * @param UxonObject $uxon
+     * @throws \exface\Core\Exceptions\Workflows\NodeGraphValidationError
+     * @return NodeGraphInterface
+     */
+    public function replaceContents(UxonObject $uxon) : NodeGraphInterface;
+    
+    /**
      * Applies the `attributes` (e.g. data from an editor dialog) of the given node model to its properties
      * 
      * This does not change the graph or the storage - it merely returns the node, that would result from

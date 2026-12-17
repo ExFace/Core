@@ -67,6 +67,11 @@
         ALIGN: 'Align', ALIGN_LEFT: 'Align left', ALIGN_CENTER: 'Align centers', ALIGN_RIGHT: 'Align right',
         ALIGN_TOP: 'Align top', ALIGN_MIDDLE: 'Align middles', ALIGN_BOTTOM: 'Align bottom',
         EXPORT: 'Export', EXPORT_PNG: 'Download as PNG', EXPORT_JSON: 'Download as JSON',
+        COPY_GRAPH: 'Copy entire workflow as JSON', COPIED: 'Workflow copied to the clipboard',
+        COPY_FAILED: 'Cannot access the clipboard. Please use "Download as JSON" instead.',
+        PASTE_GRAPH: 'Paste workflow from JSON (replaces everything)',
+        PASTE_LABEL: 'Paste the copied workflow JSON here. All nodes and connections of this graph will be replaced as soon as you save.',
+        PASTE_INVALID: 'This is not the JSON of a workflow!',
         ZOOM_IN: 'Zoom in', ZOOM_OUT: 'Zoom out', FIT: 'Fit to screen', MAXIMIZE: 'Maximize', RESTORE: 'Restore size',
         LIBRARY: 'Nodes', LIBRARY_HINT: 'Drag a node onto the canvas or click it to add it.', LIBRARY_EMPTY: 'No node templates available',
         DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GROUP: 'Group',
@@ -729,6 +734,79 @@
         },
 
         /**
+         * Copies the entire graph (including unsaved changes) as JSON to the clipboard
+         * 
+         * The JSON can be pasted into another graph - also in a different installation - via `pasteGraph()`.
+         * 
+         * @return {Promise}
+         */
+        copyToClipboard: function () {
+            var oEditor = this;
+            return this._copyText(JSON.stringify(this.getData(), null, 4))
+                .then(function () {
+                    oEditor._copied = true;
+                    oEditor._updateToolbar();
+                    clearTimeout(oEditor._copiedTimer);
+                    oEditor._copiedTimer = setTimeout(function () {
+                        oEditor._copied = false;
+                        oEditor._updateToolbar();
+                    }, 2000);
+                })
+                .catch(function (oError) {
+                    oEditor._handleError(new Error(oEditor._t.COPY_FAILED));
+                    throw oError;
+                });
+        },
+
+        /**
+         * Asks for the JSON of a copied graph and replaces the entire contents of this graph by it
+         * 
+         * The result is not saved: it can be undone like any other change until the user saves it.
+         * 
+         * @return {Promise}
+         */
+        pasteGraph: function () {
+            var oEditor = this;
+            var oT = this._t;
+            if (this.isReadOnly()) {
+                return Promise.resolve(null);
+            }
+            return this._modal(oT.PASTE_GRAPH, [{ name: 'json', label: oT.PASTE_LABEL, value: '', multiline: true, rows: 14, code: true, validate: function (sVal) {
+                try {
+                    return oEditor._isGraphJson(JSON.parse(sVal)) ? null : oT.PASTE_INVALID;
+                } catch (e) {
+                    return oT.INVALID_JSON + ': ' + e.message;
+                }
+            } }]).then(function (oValues) {
+                return oValues ? oEditor.importGraph(JSON.parse(oValues.json)) : null;
+            });
+        },
+
+        /**
+         * Replaces nodes, edges and configuration of the graph by those of another graph (e.g. a copied one)
+         * 
+         * The identity of the current graph (its record, alias and name) stays the same. The server turns
+         * all nodes and edges into new records, so they are only created when the graph is saved.
+         * 
+         * @param {object} oImported
+         * @return {Promise}
+         */
+        importGraph: function (oImported) {
+            var oEditor = this;
+            if (this.isReadOnly()) {
+                return Promise.resolve(null);
+            }
+            return this._call('workflow/import', { data: this.getData(), import: oImported }, true)
+                .then(function (oGraph) {
+                    oEditor._graphModel = oEditor._normalizeGraph(oGraph);
+                    oEditor._editTarget = null;
+                    oEditor._commit([]);
+                    oEditor._fit();
+                    return oEditor.loadLibrary();
+                });
+        },
+
+        /**
          * Adapts the canvas to the size of the host element
          */
         resize: function () {
@@ -1243,6 +1321,8 @@
                     { title: oT.ALIGN_MIDDLE, run: function () { oEditor.align('middle'); } },
                     { title: oT.ALIGN_BOTTOM, run: function () { oEditor.align('bottom'); } }
                 ] },
+                copyGraph: { icon: function () { return oEditor._copied ? 'check' : 'files-o'; }, title: function () { return oEditor._copied ? oT.COPIED : oT.COPY_GRAPH; }, run: function () { oEditor.copyToClipboard().catch(fnIgnore); } },
+                pasteGraph: { icon: 'clipboard', title: oT.PASTE_GRAPH, hidden: bRO, run: function () { oEditor.pasteGraph().catch(fnIgnore); } },
                 'export': { icon: 'download', title: oT.EXPORT, menu: [
                     { title: oT.EXPORT_PNG, run: function () { oEditor.exportPng(); } },
                     { title: oT.EXPORT_JSON, run: function () { oEditor.exportJson(); } }
@@ -1264,6 +1344,7 @@
                 ['undo', 'redo', 'save', 'reset'],
                 ['editGraph', 'edit', 'clone', 'delete', 'template'],
                 ['layout', 'resetRoutes', 'align'],
+                ['copyGraph', 'pasteGraph'],
                 { align: 'right', items: ['export', 'zoomOut', 'zoomLabel', 'zoomIn', 'fit', 'maximize'] }
             ];
         },
@@ -2346,6 +2427,40 @@
         },
 
         // ==================== Export ====================
+
+        /**
+         * Returns TRUE if the value looks like the exported model of a graph: an object with a list of nodes
+         */
+        _isGraphJson: function (oValue) {
+            return isPlainObject(oValue) && Array.isArray(oValue.nodes) && (oValue.edges === undefined || Array.isArray(oValue.edges));
+        },
+
+        /**
+         * Copies text to the clipboard - also in pages without secure context (plain HTTP), where the async API is missing
+         * 
+         * @param {string} sText
+         * @return {Promise}
+         */
+        _copyText: function (sText) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(sText);
+            }
+            return new Promise(function (fnResolve, fnReject) {
+                var domText = document.createElement('textarea');
+                var bCopied = false;
+                domText.value = sText;
+                domText.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+                document.body.appendChild(domText);
+                domText.select();
+                try {
+                    bCopied = document.execCommand('copy');
+                } catch (e) {
+                    bCopied = false;
+                }
+                domText.remove();
+                return bCopied ? fnResolve() : fnReject(new Error('Clipboard not available'));
+            });
+        },
 
         _download: function (oBlob, sFileName) {
             var sUrl = URL.createObjectURL(oBlob);

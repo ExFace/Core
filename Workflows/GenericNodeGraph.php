@@ -199,6 +199,31 @@ class GenericNodeGraph extends AbstractNodeGraph
     }
     
     /**
+     * Makes the imported properties win over the editor-owned columns of the current graph
+     * 
+     * The attributes of the current graph would overwrite the imported configuration (templates, etc.),
+     * so only its storage-bound attributes (UID, alias, version, system attributes) are kept. The editor-owned
+     * columns are rebuilt from the properties when the graph is exported.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\CommonLogic\Workflows\AbstractNodeGraph::buildUxonForReplaceContents()
+     */
+    protected function buildUxonForReplaceContents(UxonObject $imported) : UxonObject
+    {
+        $model = parent::buildUxonForReplaceContents($imported)->toArray();
+        if (is_array($model['attributes'] ?? null)) {
+            foreach (['NAME', 'DESCRIPTION', 'CONFIG_UXON'] as $col) {
+                unset($model['attributes'][$col]);
+            }
+            if (empty($model['attributes'])) {
+                unset($model['attributes']);
+            }
+        }
+        return new UxonObject($model);
+    }
+
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::reload()

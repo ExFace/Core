@@ -10,6 +10,7 @@
       - [Spreadsheet editor \(\`JExcelTrait\`\) — developer guide](Common_JS_libraries/jSpreadsheet/Spreadsheet_editor_architecture.md)
     - [Markian adapter lifecycle](Common_JS_libraries/Markian_adapter_lifecycle.md)
     - [Mermaid\-syntax diagrams with Pele](Common_JS_libraries/Mermaid.md)
+    - [NodeEditor widget](Common_JS_libraries/NodeEditor.md)
     - [Perspective for PivotTable](Common_JS_libraries/Perspective_for_PivotTable.md)
     - [Slick Gallery](Common_JS_libraries/SlickGallery.md)
   - [UI facades](UI_facades/index.md)

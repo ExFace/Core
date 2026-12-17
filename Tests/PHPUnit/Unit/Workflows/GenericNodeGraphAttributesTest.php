@@ -162,6 +162,55 @@ class GenericNodeGraphAttributesTest extends TestCase
     }
     
     /**
+     * Importing a graph keeps the identity of the target graph, but takes over the imported contents and
+     * drops the storage attributes of the imported nodes and edges - they must become new records.
+     * 
+     * @return void
+     */
+    public function testReplaceContentsKeepsIdentityAndDropsNodeAttributes() : void
+    {
+        $graph = $this->createGraph();
+        $graph->setName('Target');
+        $graph->setAttributes(new UxonObject([
+            'UID' => '0xTARGET',
+            'ALIAS' => 'target',
+            'NAME' => 'Target',
+            'CONFIG_UXON' => '{"templates_for_nodes":[{"group_name":"Old","nodes":[]}]}'
+        ]));
+        $result = $graph->buildReplacement(new UxonObject([
+            'class' => '\\' . GenericNodeGraph::class,
+            'selector' => 'other:1.0',
+            'name' => 'Source',
+            'templates_for_nodes' => [['group_name' => 'New', 'nodes' => []]],
+            'attributes' => ['UID' => '0xSOURCE', 'ALIAS' => 'source'],
+            'nodes' => [['alias' => 'a', 'name' => 'A', 'attributes' => ['UID' => '0xNODE', 'MODIFIED_ON' => '2020-01-01']]],
+            'edges' => [['from_node_alias' => 'a', 'to_node_alias' => 'a', 'attributes' => ['UID' => '0xEDGE']]]
+        ]))->toArray();
+        $this->assertSame('Target', $result['name']);
+        $this->assertArrayNotHasKey('selector', $result);
+        $this->assertSame('0xTARGET', $result['attributes']['UID']);
+        $this->assertSame('target', $result['attributes']['ALIAS']);
+        $this->assertArrayNotHasKey('NAME', $result['attributes'], 'Editor columns must not overwrite the imported properties');
+        $this->assertArrayNotHasKey('CONFIG_UXON', $result['attributes'], 'Editor columns must not overwrite the imported properties');
+        $this->assertSame('New', $result['templates_for_nodes'][0]['group_name']);
+        $this->assertSame('a', $result['nodes'][0]['alias']);
+        $this->assertArrayNotHasKey('attributes', $result['nodes'][0]);
+        $this->assertArrayNotHasKey('attributes', $result['edges'][0]);
+    }
+    
+    /**
+     * A graph without name takes the name of the imported graph.
+     * 
+     * @return void
+     */
+    public function testReplaceContentsTakesNameForUnnamedGraph() : void
+    {
+        $result = $this->createGraph()->buildReplacement(new UxonObject(['name' => 'Source', 'nodes' => []]))->toArray();
+        $this->assertSame('Source', $result['name']);
+        $this->assertArrayNotHasKey('attributes', $result);
+    }
+    
+    /**
      * Prototype paths are vendor-relative with a lowercase composer package name.
      * 
      * @return void
@@ -186,6 +235,7 @@ class GenericNodeGraphAttributesTest extends TestCase
             public function applyNode(UxonObject $uxon) : UxonObject { return $this->applyNodeAttributes($uxon); }
             public function applyEdge(UxonObject $uxon) : UxonObject { return $this->applyEdgeAttributes($uxon); }
             public function applyGraph(UxonObject $uxon) : UxonObject { return $this->applyGraphAttributes($uxon); }
+            public function buildReplacement(UxonObject $uxon) : UxonObject { return $this->buildUxonForReplaceContents($uxon); }
         };
     }
 }
