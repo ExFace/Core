@@ -10,8 +10,8 @@
     "replaces_page_selector": null,
     "created_by_user_selector": "0x00000000000000000000000000000000",
     "created_on": "2026-12-16 09:46:31",
-    "modified_by_user_selector": "0x00000000000000000000000000000000",
-    "modified_on": "2026-12-16 09:46:31",
+    "modified_by_user_selector": "0x31000000000000000000000000000000",
+    "modified_on": "2026-12-17 16:18:20",
     "contents": {
         "widget_type": "DataTable",
         "object_alias": "exface.Core.WORKFLOW",
@@ -71,28 +71,8 @@
                 "action_alias": "exface.Core.ShowObjectCreateDialog"
             },
             {
-                "caption": "Edit",
-                "icon": "sitemap",
                 "bind_to_double_click": true,
-                "action": {
-                    "alias": "exface.Core.ShowDialog",
-                    "input_rows_min": 1,
-                    "input_rows_max": 1,
-                    "dialog": {
-                        "caption": "Workflow editor",
-                        "maximized": true,
-                        "widgets": [
-                            {
-                                "widget_type": "NodeEditor",
-                                "attribute_alias": "UID",
-                                "graph_prototype": "exface/core/Workflows/GenericNodeGraph.php",
-                                "hide_caption": true,
-                                "width": "100%",
-                                "height": "100%"
-                            }
-                        ]
-                    }
-                }
+                "action_alias": "exface.Core.WorkflowNodeEditorDialog"
             },
             {
                 "action_alias": "exface.Core.ShowObjectEditDialog",

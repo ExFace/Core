@@ -1127,30 +1127,12 @@ class GenericNodeGraph extends AbstractNodeGraph
     public function getButtonToEditGraph() : ?UxonObject
     {
         // Do not use the default editor of the workflow object here: it contains tables with nodes and edges, 
-        // that would save changes directly. Only edit the properties of the graph itself.
+        // that would save changes directly. The object action only edits the properties of the graph itself.
         return new UxonObject([
             'caption' => $this->getWorkbench()->getCoreApp()->getTranslator()->translate('WIDGET.NODEEDITOR.EDIT_GRAPH'),
             'icon' => 'cog',
             'action' => [
-                'alias' => 'exface.Core.ShowDialog',
-                'object_alias' => self::OBJECT_ALIAS_GRAPH,
-                'dialog' => [
-                    'widgets' => [
-                        ['attribute_alias' => 'NAME'],
-                        ['attribute_alias' => 'ALIAS'],
-                        ['attribute_alias' => 'APP'],
-                        ['attribute_alias' => 'VERSION'],
-                        ['attribute_alias' => 'DESCRIPTION', 'height' => 3, 'width' => 'max'],
-                        [
-                            'attribute_alias' => 'CONFIG_UXON',
-                            'widget_type' => 'InputUxon',
-                            'hide_caption' => true,
-                            'width' => 'max',
-                            'height' => 'max',
-                            'root_prototype' => WorkflowFactory::getPrototypePath(get_class($this))
-                        ]
-                    ]
-                ]
+                'alias' => 'exface.Core.WorkflowPropertyEditorDialog'
             ]
         ]);
     }
