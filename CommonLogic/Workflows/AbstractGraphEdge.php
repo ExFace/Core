@@ -5,6 +5,7 @@ use exface\Core\CommonLogic\Traits\ICanBeConvertedToUxonTrait;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
+use exface\Core\Uxon\NodeGraphSchema;
 
 /**
  * Base class for edge prototypes with the properties common to all edges
@@ -56,6 +57,16 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
         if ($uxon !== null) {
             $this->importUxonObject($uxon);
         }
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::getUxonSchemaClass()
+     */
+    public static function getUxonSchemaClass() : ?string
+    {
+        return NodeGraphSchema::class;
     }
     
     /**

@@ -7,6 +7,7 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
+use exface\Core\Uxon\NodeGraphSchema;
 
 /**
  * Base class for node prototypes with the properties common to all nodes
@@ -59,6 +60,16 @@ abstract class AbstractGraphNode implements GraphNodeInterface
         if ($uxon !== null) {
             $this->importUxonObject($uxon);
         }
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::getUxonSchemaClass()
+     */
+    public static function getUxonSchemaClass() : ?string
+    {
+        return NodeGraphSchema::class;
     }
     
     /**
