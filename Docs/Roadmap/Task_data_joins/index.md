@@ -1,4 +1,9 @@
-# Roadmap: ReadData can join with task data
+# [deprecated] Roadmap: ReadData can join with task data
+
+> [!WARNING]
+> **Deprecated:** this approach was revoked. Merging unsaved user input into refreshed data is done in the
+> front-end by the `DataSpreadSheet` instead - see [Lazy refresh with user data](../Lazy_refresh_with_user_data/index.md)
+> for the reasons. The page is kept as a record of the attempt.
 
 This page describes the problem, the goal and the open questions. The technical solution is described in the
 [implementation plan](Implementation_plan.md).

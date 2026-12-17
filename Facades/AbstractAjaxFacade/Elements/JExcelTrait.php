@@ -43,7 +43,6 @@ use exface\Core\Widgets\DataButton;
 use exface\Core\Widgets\DataTable;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataTypes\SortingDirectionsDataType;
-use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 
 /**
  * Common methods for facade elements based on the jExcel library.
@@ -67,6 +66,10 @@ use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
  * - restoreInitValue(iCol, iRow) : void
  * - hasChanged(iCol, iRow, mValue) : bool
  * - hasChanges() : bool
+ * - rememberUserInput() : void - remembers the changed cells per row key to merge them into the next loaded data (only with `lazy_loading_merges_user_data`)
+ * - mergeUserInput(aRows, oDataWithUserInput) : Object - returns the remembered cells to set in refreshed rows and the number of changed rows, that are gone
+ * - rememberSentRows(aRows, bPartial) : void - remembers the row keys of rows an action got if it got only some (`input_rows: selected`)
+ * - markSentRowsHandled() : bool - leaves the remembered rows out when the unsaved changes are merged into refreshed data; FALSE if nothing was remembered
  * - validateValue(iCol, iRow, mValue) : mixed
  * - validateCell(cell, iCol, iRow, mValue, bParseValue) : mixed
  * - validateAll() : void
@@ -86,7 +89,6 @@ use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
  * - error(jqXHR, textStatus, errorThrown)
  * - bLoaded: bool // true after all constructors ran
  * - bDataLoaded: bool // true if the current data was set from server data or a data getter (rows array), false after reset/empty
- * - bUserInputMerged: bool // true if the last loaded data contained merged unsaved user input (see buildJsUserInputPrefillAdder())
  * - _autoColumnWidth: bool 
  * 
  * ### ColumnModel
@@ -382,6 +384,13 @@ JS;
         $autoColumnWidth = $this->escapeBool($widget->getAutoColumnWidth());
         $stripeTable = $this->escapeBool($widget->getStriped());
         $disabledJs = $widget->isDisabled() ? 'true' : 'false';
+        // The ID is part of a jQuery event namespace (see the ajaxError listener in the JS below), which makes the
+        // listener unique per spreadsheet: `.off()` removes only the listener of this widget, so it is not
+        // registered twice if the widget is initialized again and does not affect other spreadsheets.
+        // jQuery splits namespaces at dots (`ajaxError.a.b` means the two namespaces `a` and `b`), but widget IDs
+        // may contain dots and other special characters. Replacing every non-word character by `_` keeps the
+        // whole ID in one namespace.
+        $ajaxErrorNamespace = preg_replace('/\W/', '_', $this->getId());
 
         $translator = $widget->getWorkbench()->getCoreApp()->getTranslator();
         
@@ -1195,9 +1204,10 @@ JS;
         _rowNumberColName: $rowNumberColNameJs,
         _initData: [],
         bDataLoaded: false,
-        bUserInputMerged: false,
-        _rowKeyColNames: {$this->buildJsRowKeyColumnNamesJson()},
-        _userInputBaseline: null,
+        _rowKeyColNames: {$this->buildJsRowMatchingColumnNamesJson()},
+        _dataWithUserInput: null,
+        _sentRowKeys: null,
+        _handledRowKeys: null,
         _disabled: $disabledJs,
         _autoColumnWidth: {$autoColumnWidth},
         _dropdownColWidthLocks: {},
@@ -1397,10 +1407,6 @@ JS;
             return mInitVal.toString() != mValue.toString();
         },
         hasChanges: function() {
-            // Merged user input became the "initial" data, but it is still unsaved
-            if (this.bUserInputMerged) {
-                return true;
-            }
             var aData = this.getJExcel().getData() || [];
             var bChanged = false;
             var oWidget = this;
@@ -1435,14 +1441,21 @@ JS;
             }
             return JSON.stringify(aVals);
         },
-        // Remembers the initial values of all changed cells per row key before the rows are sent as user input.
-        // After the server merged the user input, the data setter restores them, so the cells stay changed.
+        // Keeps the unsaved user input in the widget: only the rows the user changed and in each of them only the
+        // changed cells as raw cell values - identified by the row key. Rows an action handled (see markSentRowsHandled())
+        // are left out. The data setter merges the remembered input into the data returned by the server.
+        // Always drops previously remembered input first: if an earlier request failed, its data would be stale.
         rememberUserInput: function() {
             var oWidget = this;
+            this._dataWithUserInput = null;
+            if (! this.hasChanges()) {
+                return;
+            }
             var aData = this.getJExcel().getData() || [];
-            var oBaseline = {rows: {}, unidentified: 0};
+            var oDataWithUserInput = {rows: {}, unidentified: 0};
             for (var iRow = 0; iRow < aData.length - {$this->getMinSpareRows()}; iRow++) {
-                var oChanged = null;
+                var oChanges = {};
+                var bChanged = false;
                 var oRow = {};
                 aData[iRow].forEach(function(mVal, iCol) {
                     var sColName = oWidget.getColumnName(iCol);
@@ -1452,45 +1465,74 @@ JS;
                     }
                     oRow[sColName] = oCol.parser ? oCol.parser(mVal) : mVal;
                     if (oWidget.hasChanged(iCol, iRow, mVal)) {
-                        oChanged = oChanged || {};
-                        oChanged[sColName] = oWidget.getInitValue(iCol, iRow);
+                        oChanges[sColName] = mVal;
+                        bChanged = true;
                     }
                 });
-                if (oChanged === null) {
+                if (! bChanged) {
                     continue;
                 }
                 var sKey = this.getRowKey(oRow);
                 if (sKey === null) {
-                    oBaseline.unidentified++;
-                } else {
-                    oBaseline.rows[sKey] = oChanged;
+                    oDataWithUserInput.unidentified++;
+                } else if (this._handledRowKeys === null || this._handledRowKeys[sKey] !== true) {
+                    oDataWithUserInput.rows[sKey] = {changes: oChanges};
                 }
             }
-            this._userInputBaseline = oBaseline;
+            this._dataWithUserInput = oDataWithUserInput;
         },
-        // Returns the initial data for rows with merged user input and the changed cells as [iRow, sColName]
-        restoreUserInput: function(aRows, oBaseline) {
+        // Remembers the row keys of the rows an action gets as input if it gets only some of them (input_rows: selected).
+        // Every call replaces the previous ones - an action getting all or the changed rows leaves nothing to remember.
+        // Without row matching columns there are no row keys, so everything counts as processed (see markSentRowsHandled()).
+        rememberSentRows: function(aRows, bPartial) {
             var oWidget = this;
-            var aInit = [];
+            this._handledRowKeys = null;
+            if (bPartial !== true || this._rowKeyColNames.length === 0) {
+                this._sentRowKeys = null;
+                return;
+            }
+            this._sentRowKeys = {};
+            aRows.forEach(function(oRow) {
+                var sKey = oWidget.getRowKey(oRow);
+                if (sKey !== null) {
+                    oWidget._sentRowKeys[sKey] = true;
+                }
+            });
+        },
+        // Marks the remembered rows as handled by the action: their changes are not kept when the data is refreshed
+        // (see rememberUserInput()) - the refreshed data replaces them. The changes of all other rows stay.
+        // Returns FALSE if no rows were remembered - the caller must then reset all changes.
+        markSentRowsHandled: function() {
+            this._handledRowKeys = this._sentRowKeys;
+            this._sentRowKeys = null;
+            return this._handledRowKeys !== null;
+        },
+        // Merges the remembered user input into the rows returned by the server. The server data stays the 
+        // initial data and wins for rows and cells, that were not changed by the user. Changed cells always take the
+        // value of the user - even if the server value changed meanwhile. Rows, that are only in the user input
+        // (e.g. their parent was removed), are dropped on purpose: the refreshed data decides, which rows exist.
+        // Returns the cells to set as [iRow, sColName, mValue] and the number of changed rows, that are not 
+        // in the server data anymore. See Docs/Roadmap/Lazy_refresh_with_user_data/index.md
+        mergeUserInput: function(aRows, oDataWithUserInput) {
+            var oWidget = this;
             var aChangedCells = [];
             var oFound = {};
             aRows.forEach(function(oRow, iRow) {
-                var oInit = Object.assign({}, oRow);
                 var sKey = oWidget.getRowKey(oRow);
-                var oChanged = sKey === null ? undefined : oBaseline.rows[sKey];
-                if (oChanged !== undefined) {
-                    oFound[sKey] = true;
-                    for (var sColName in oChanged) {
-                        oInit[sColName] = oChanged[sColName];
-                        aChangedCells.push([iRow, sColName]);
-                    }
+                var oUserRow = sKey === null ? undefined : oDataWithUserInput.rows[sKey];
+                if (oUserRow === undefined) {
+                    return;
                 }
-                aInit.push(oInit);
+                oFound[sKey] = true;
+                for (var sColName in oUserRow.changes) {
+                    aChangedCells.push([iRow, sColName, oUserRow.changes[sColName]]);
+                }
             });
             return {
-                initData: aInit,
                 changedCells: aChangedCells,
-                lost: Object.keys(oBaseline.rows).filter(function(sKey){ return oFound[sKey] !== true; }).length
+                lost: Object.keys(oDataWithUserInput.rows).filter(function(sKey){
+                    return oFound[sKey] !== true;
+                }).length
             };
         },
         validateValue: function(iCol, iRow, mValue) {
@@ -2087,6 +2129,16 @@ JS;
     
     // set loaded flag to allow onclick lazy loading for dropdowns
     {$this->buildJsJqueryElement()}[0].exfWidget.bLoaded = true;
+
+    // A failed request means, the action did not process the rows remembered by rememberSentRows(). Forget them,
+    // so a later action effect does not treat them as handled. Without remembered rows, all changes are reset
+    // as for any other action - a safe fallback.
+    $(document).off('ajaxError.exfSentRows{$ajaxErrorNamespace}').on('ajaxError.exfSentRows{$ajaxErrorNamespace}', function() {
+        var oEl = {$this->buildJsJqueryElement()}[0];
+        if (oEl && oEl.exfWidget) {
+            oEl.exfWidget._sentRowKeys = null;
+        }
+    });
 
 JS;
     }
@@ -3249,6 +3301,8 @@ JS;
 
 JS;         
         }
+        
+        $partialRowsJs = $dataGetterFn === 'getDataSelected' ? 'true' : 'false';
             
         return <<<JS
         (function(){ 
@@ -3267,6 +3321,9 @@ JS;
 
             var aRows;            
             aRows = jqEl[0].exfWidget.{$dataGetterFn}();
+            
+            // Remember which rows the action is going to commit so they can be marked as handled later
+            jqEl[0].exfWidget.rememberSentRows(aRows, {$partialRowsJs});
             
             // Remove any keys, that are not in the columns of the widget
             aRows = aRows.map(function(oRow) {
@@ -3351,32 +3408,31 @@ JS;
     // when re-setting data (e.g. zwischenspeichern), the element doesnt get destroyed, 
     // so we need to set the loading flag again
     jqCtrl[0].exfWidget.bLoaded = false;
-    var bUserInput = (oData !== undefined && oData !== null && oData.user_input === true);
-    var oBaseline = jqCtrl[0].exfWidget._userInputBaseline;
-    var oRestored = null;
-    jqCtrl[0].exfWidget._userInputBaseline = null;
-    jqCtrl[0].exfWidget.bUserInputMerged = false;
+    var oDataWithUserInput = jqCtrl[0].exfWidget._dataWithUserInput;
+    var oMerged = null;
+    jqCtrl[0].exfWidget._dataWithUserInput = null;
+    if (oDataWithUserInput) {
+        // The refreshed data replaces the rows handled by the action - see markSentRowsHandled()
+        jqCtrl[0].exfWidget._handledRowKeys = null;
+    }
 
     if (oData !== undefined && Array.isArray(oData.rows)) {
-        aData = {$this->buildJsConvertDataToArray('oData.rows')}
+        aData = {$this->buildJsConvertDataToArray('oData.rows')};
+        // The server data is the initial data - cells with user input differ from it and thus count as changed
         jqCtrl[0].exfWidget._initData = oData.rows;
         jqCtrl[0].exfWidget.bDataLoaded = true;
-        // If the server merged our unsaved changes, find the changed rows again and restore the initial
-        // values of their changed cells. This keeps the cells marked as changed - e.g. for `input_rows: changed`.
-        if (bUserInput && oBaseline) {
-            if (oBaseline.unidentified > 0) {
+        if (oDataWithUserInput) {
+            // Merge the remembered user input into the server data here in the browser. The cells with user input
+            // are set after rendering (see below), so they are marked as changed and validated like manual input.
+            if (oDataWithUserInput.unidentified > 0) {
                 // Details for app designers - the user only gets a hint to check the entries
-                console.warn('DataSpreadSheet: ' + oBaseline.unidentified + ' changed rows have no values in the row key columns ' + JSON.stringify(jqCtrl[0].exfWidget._rowKeyColNames) + ' (UID if not configured). Their cells are no longer marked as changed after merging user input. Configure row_key_attribute_aliases of the spreadsheet with the left keys of the join_on_columns of the user input join.');
-                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROW_KEY_MISSING', 'oBaseline.unidentified'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
+                console.warn('DataSpreadSheet: ' + oDataWithUserInput.unidentified + ' changed rows have no values in the row matching columns ' + JSON.stringify(jqCtrl[0].exfWidget._rowKeyColNames) + '. Their changes cannot be restored after refreshing. Check lazy_row_matching_attribute_aliases of the spreadsheet.');
+                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROW_MATCHING_MISSING', 'oDataWithUserInput.unidentified'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
             }
-            oRestored = jqCtrl[0].exfWidget.restoreUserInput(oData.rows, oBaseline);
-            jqCtrl[0].exfWidget._initData = oRestored.initData;
-            if (oRestored.lost > 0) {
-                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROWS_LOST', 'oRestored.lost'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
+            oMerged = jqCtrl[0].exfWidget.mergeUserInput(oData.rows, oDataWithUserInput);
+            if (oMerged.lost > 0) {
+                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROWS_LOST', 'oMerged.lost'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
             }
-        } else if (bUserInput) {
-            // Merged values became the "initial" data, but must still count as unsaved changes.
-            jqCtrl[0].exfWidget.bUserInputMerged = true;
         }
     } else {
         jqCtrl[0].exfWidget._initData = [];
@@ -3414,17 +3470,16 @@ JS;
     setTimeout(function() {
         var oWidget = jqCtrl[0].exfWidget;
         oWidget.bLoaded = true;
-        oWidget.refreshConditionalProperties();
-        // Mark the cells with restored user input as changed
-        if (oRestored !== null) {
-            oRestored.changedCells.forEach(function(aCell) {
+        // Set the cells with user input like a manual edit: this marks them as changed and validates them
+        if (oMerged !== null) {
+            oMerged.changedCells.forEach(function(aCell) {
                 var iCol = oWidget.getColumnIndex(aCell[1]);
-                var oCell = iCol === undefined ? null : oWidget.getJExcel().getCell(jspreadsheet.getColumnName(iCol) + (aCell[0] + 1));
-                if (oCell) {
-                    $(oCell).toggleClass('exf-spreadsheet-change', oWidget.hasChanged(iCol, aCell[0]));
+                if (iCol !== undefined) {
+                    oWidget.getJExcel().setValueFromCoords(iCol, aCell[0], aCell[2], true);
                 }
             });
         }
+        oWidget.refreshConditionalProperties();
     },0);
 
     /*
@@ -3442,6 +3497,30 @@ JS;
 JS;
     }
        
+    /**
+     * Returns JS code, that handles the unsaved changes after an action saved them - to be run before refreshing the data
+     * 
+     * If the action got only some of the rows (`input_rows: selected`) and the widget has row matching columns
+     * (see `lazy_row_matching_attribute_aliases`), only these rows are marked as handled: their changes are not
+     * merged into the refreshed data, while the changes of all other rows stay untouched and are merged as usual.
+     * Otherwise, the current data becomes the initial data of the spreadsheet, so all changes are reset.
+     * 
+     * @return string
+     */
+    public function buildJsCommitChangesHandledByAction() : string
+    {
+        return <<<JS
+
+(function(oWidget) {
+    if (oWidget && oWidget.markSentRowsHandled() === true) {
+        return;
+    }
+    {$this->buildJsDataSetter($this->buildJsDataGetter())}
+})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget);
+
+JS;
+    }
+    
     /**
      * 
      * @param string $arrayOfArraysJs
@@ -3491,79 +3570,49 @@ JS;
      */
     public function buildJsDataResetter() : string
     {
-        return "(function(jqEl){ if (jqEl.length > 0) { jqEl[0].exfWidget.bUserInputMerged = false; jqEl[0].exfWidget.bDataLoaded = false; jqEl[0].exfWidget._initData = []; jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
+        return "(function(jqEl){ if (jqEl.length > 0) { jqEl[0].exfWidget._initData = []; jqEl[0].exfWidget._dataWithUserInput = null; jqEl[0].exfWidget.bDataLoaded = false; jqEl[0].exfWidget._sentRowKeys = null; jqEl[0].exfWidget._handledRowKeys = null; jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
     }
 
     /**
-     * Returns JS code, that adds the current rows as `prefill` to the given request parameters object
+     * Returns JS code, that remembers the current rows including unsaved changes to merge them into the next loaded data
      * 
-     * Does nothing if there are no unsaved changes. Facades call this right before a data request is sent.
+     * The code does nothing if the widget has `lazy_loading_merges_user_data` disabled. Otherwise it replaces
+     * any previously remembered rows - by the current rows if there are unsaved changes or by nothing if not.
+     * Facades call this right before a lazy loading data request is sent. The data setter merges the 
+     * remembered rows into the response (see `rememberUserInput()` and `mergeUserInput()` in the widget JS), so 
+     * call it only for requests, that are really sent.
      * 
-     * **IMPORTANT:** if rows are added, this also remembers the changed cells (see `rememberUserInput()` in the 
-     * widget JS). The data setter uses them to restore the changed state when the response reports `user_input`, 
-     * so call it only for requests, that are really sent. Use `buildJsUserInputPrefillGetter()` if you only
-     * need the rows without this side effect.
-     * 
-     * @param string $oParamsJs
      * @return string
      */
-    public function buildJsUserInputPrefillAdder(string $oParamsJs) : string
+    public function buildJsUserInputRemember() : string
     {
-        $paramNameJs = AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA;
+        if (! $this->getWidget()->getLazyLoadingMergesUserData()) {
+            return '';
+        }
         return <<<JS
 
-(function(oWidget, sPrefill) {
-    if (sPrefill !== undefined) {
+(function(oWidget) {
+    if (oWidget) {
         oWidget.rememberUserInput();
-        {$oParamsJs}.{$paramNameJs} = sPrefill;
     }
-})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget, {$this->buildJsUserInputPrefillGetter()});
+})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget);
 JS;
     }
 
     /**
-     * Returns a JS expression resolving to the current rows as data sheet JSON marked as user input or `undefined`
+     * Returns a JSON array with the data column names, that match rows of the refreshed data with unsaved rows
      * 
-     * Send the result as `prefill` with every data request: an action like `ReadData` can merge it into the
-     * data from the data source via `join_data_sheet: "[#~task:prefill#]"`. Actions, that do not use it, simply
-     * ignore it. If there are no unsaved changes, the expression resolves to `undefined`.
-     * 
-     * The expression has no side effects. Use `buildJsUserInputPrefillAdder()` to add the rows to a request, 
-     * because that also remembers the changed cells.
+     * Empty if `lazy_loading_merges_user_data` is disabled - see `DataSpreadSheet::getLazyRowMatchingColumns()`.
      * 
      * @return string
      */
-    public function buildJsUserInputPrefillGetter() : string
-    {
-        $objectAliasJs = $this->escapeString($this->getWidget()->getMetaObject()->getAliasWithNamespace());
-        return <<<JS
-(function(oWidget){
-    var aRows;
-    if (! oWidget || ! oWidget.hasChanges()) {
-        return undefined;
-    }
-    aRows = oWidget.getData();
-    if (aRows.length === 0) {
-        return undefined;
-    }
-    return JSON.stringify({object_alias: {$objectAliasJs}, rows: aRows, user_input: true});
-})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget)
-JS;
-    }
-
-    /**
-     * Returns a JSON array with the data column names, that identify a row of the spreadsheet
-     * 
-     * These columns are used to find rows with unsaved changes again after the server merged them
-     * into refreshed data - see `DataSpreadSheet::getRowKeyColumns()`.
-     * 
-     * @return string
-     */
-    protected function buildJsRowKeyColumnNamesJson() : string
+    protected function buildJsRowMatchingColumnNamesJson() : string
     {
         $names = [];
-        foreach ($this->getWidget()->getRowKeyColumns() as $col) {
-            $names[] = $col->getDataColumnName();
+        if ($this->getWidget()->getLazyLoadingMergesUserData()) {
+            foreach ($this->getWidget()->getLazyRowMatchingColumns() as $col) {
+                $names[] = $col->getDataColumnName();
+            }
         }
         return json_encode($names);
     }

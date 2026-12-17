@@ -12,7 +12,7 @@
 5. [The workbench in detail](workbench.md)
 6. [Using metamodel components in the code via selectors](Using_metamodel_components_in_the_code_via_selectors.md)
 7. [Configuring component discovery and save templates](Component_registry.md)
-8. [Data sheets](DataSheets.md) - reading and writing data, unsaved user input
+8. [Data sheets](DataSheets.md) - reading and writing data, merging sheets
 9. [Logging](Logging/index.md)
 10. [Moving model components between apps](Moving_objects_to_another_app.md)
 11. [Facades for UIs and API](Facades/index.md)

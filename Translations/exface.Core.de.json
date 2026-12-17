@@ -478,7 +478,7 @@
     "WIDGET.DATA.DISCARD_INPUT": "Eingaben verwerfen",
     "WIDGET.DATA.DISCARD_INPUT.TEXT": "Achtung: durch Nachladen der Daten gehen alle ungespeicherten Änderungen in der Tabelle verloren!",
     "WIDGET.DATASPREADSHEET.USER_INPUT_TITLE": "Bitte prüfen Sie Ihre Eingaben",
-    "WIDGET.DATASPREADSHEET.USER_INPUT_ROW_KEY_MISSING": "Tabelle „%table%“: Mit den neuen Informationen aus dem System konnten Ihre Eingaben in %count% Zeilen nicht übernommen werden. Bitte prüfen Sie Ihre Eingaben, bevor Sie fortfahren.",
+    "WIDGET.DATASPREADSHEET.USER_INPUT_ROW_MATCHING_MISSING": "Tabelle „%table%“: Mit den neuen Informationen aus dem System konnten Ihre Eingaben in %count% Zeilen nicht übernommen werden. Bitte prüfen Sie Ihre Eingaben, bevor Sie fortfahren.",
     "WIDGET.DATASPREADSHEET.USER_INPUT_ROWS_LOST": "Tabelle „%table%“: Mit den neuen Informationen aus dem System gingen Ihre Eingaben in %count% Zeilen verloren, da sie nicht mehr zu den Voraussetzungen dieser Tabelle passen. Bitte prüfen Sie Ihre Eingaben, bevor Sie fortfahren.",
     "WIDGET.DATACONFIGURATOR.FILTER_TAB_CAPTION": "Filter",
     "WIDGET.DATACONFIGURATOR.SORTER_TAB_CAPTION": "Sortierung",

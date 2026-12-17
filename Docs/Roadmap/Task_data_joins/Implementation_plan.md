@@ -1,4 +1,7 @@
-# Implementation plan: task data joins in ReadData
+# [deprecated] Implementation plan: task data joins in ReadData
+
+> [!WARNING]
+> **Deprecated:** this plan was dropped. See [Lazy refresh with user data](../Lazy_refresh_with_user_data/index.md).
 
 ## Core idea
 

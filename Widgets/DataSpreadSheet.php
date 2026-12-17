@@ -17,8 +17,7 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\Interfaces\Widgets\iCanEditData;
 use exface\Core\Interfaces\WidgetInterface;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
-use exface\Core\Interfaces\Actions\iJoinTaskData;
-use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
+use exface\Core\Interfaces\Log\LoggerInterface;
 
 /**
  * An Excel-like table with editable cells.
@@ -65,7 +64,11 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     
     private $rowNumberColumn = null;
 
-    private ?array $rowKeyAttributeAliases = null;
+    private bool $lazyLoadingMergesUserData = false;
+
+    private ?array $lazyRowMatchingAttributeAliases = null;
+
+    private bool $lazyMergeConfigChecked = false;
 
     private $doNotValidateDynamically = false;
 
@@ -157,6 +160,21 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
         parent::init();
         $this->setPaginate(false);
         $this->setEditable(true);
+    }
+
+    /**
+     * {@inheritDoc}
+     * 
+     * Validates the lazy merge configuration once all properties are imported, so errors surface when the
+     * page loads and not only when a facade renders the widget.
+     * 
+     * @see \exface\Core\Widgets\AbstractWidget::importUxonObject()
+     */
+    public function importUxonObject(UxonObject $uxon)
+    {
+        $result = parent::importUxonObject($uxon);
+        $this->checkLazyMergeConfig();
+        return $result;
     }
     
     /**
@@ -389,46 +407,23 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     }
 
     /**
-     * Columns, that identify a row - needed to keep unsaved changes while refreshing.
+     * Set to `true` to keep unsaved user input while the data is refreshed from the server.
      * 
-     * When an editable spreadsheet with unsaved changes is refreshed, it sends its rows to the server.
-     * A `ReadData` join with `join_data_sheet: "[#~task:prefill#]"` can merge them into the new data.
-     * Afterwards, the spreadsheet uses these columns to find its changed rows in the new data. This
-     * keeps the changed cells marked, so `input_rows: "changed"` of a save button still works.
+     * An editable spreadsheet with unsaved changes would normally lose them when its data is reloaded
+     * (e.g. after an action in a dialog). With this option, the spreadsheet remembers its rows before the
+     * reload and merges the changed cells back into the fresh data in the browser. The server does not
+     * know anything about the unsaved changes: the refreshed data is the initial data and cells with user
+     * input count as changed - so `input_rows: "changed"` of a save button still works.
      * 
-     * Use the same attributes as the `join_on_columns` of that join and add them as columns to the
-     * spreadsheet (they may be hidden). Use raw relation keys, not labels.
-     * 
-     * If not set, the left keys of the `join_on_columns` of that join are used if all of them are
-     * columns of the spreadsheet. Otherwise the UID column is used. Template rows without a UID cannot 
-     * be identified this way: if such a row is changed and refreshed, an error is shown.
+     * Rows are matched by `lazy_row_matching_attribute_aliases`, which are required if this option is `true`.
+     * Rows, that are not part of the refreshed data anymore, are dropped and the user is informed.
      * 
      * ```json
      * {
      *   "widget_type": "DataSpreadSheet",
      *   "object_alias": "my.App.PLANNED_EVENT",
-     *   "row_key_attribute_aliases": ["REPORT", "TASK"],
-     *   "lazy_loading_action": {
-     *     "alias": "exface.Core.ReadData",
-     *     "joins": [
-     *       {
-     *         "join": "left",
-     *         "join_data_sheet": "[#~task:prefill#]",
-     *         "join_on_columns": [
-     *           {"left": "REPORT", "right": "REPORT"},
-     *           {"left": "TASK", "right": "TASK"}
-     *         ],
-     *         "join_data_sheet_mapper": {
-     *           "from_object_alias": "my.App.PLANNED_EVENT",
-     *           "to_object_alias": "my.App.PLANNED_EVENT",
-     *           "inherit_columns": false,
-     *           "column_to_column_mappings": [
-     *             {"from": "COMMENT", "to": "COMMENT"}
-     *           ]
-     *         }
-     *       }
-     *     ]
-     *   },
+     *   "lazy_loading_merges_user_data": true,
+     *   "lazy_row_matching_attribute_aliases": ["REPORT", "TASK"],
      *   "columns": [
      *     {"attribute_alias": "REPORT", "hidden": true},
      *     {"attribute_alias": "TASK", "hidden": true},
@@ -438,41 +433,70 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
      * 
      * ```
      * 
-     * @uxon-property row_key_attribute_aliases
+     * @uxon-property lazy_loading_merges_user_data
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * @param bool $value
+     * @return DataSpreadSheet
+     */
+    public function setLazyLoadingMergesUserData(bool $value) : DataSpreadSheet
+    {
+        $this->lazyLoadingMergesUserData = $value;
+        $this->lazyMergeConfigChecked = false;
+        return $this;
+    }
+
+    /**
+     * Returns TRUE if unsaved user input is merged into lazy loaded data in the front-end
+     * 
+     * Facades remember the rows with unsaved changes before a refresh only if this is `true`. Containers like 
+     * dialogs may refresh even if the spreadsheet has unsaved changes in this case.
+     * 
+     * @return bool
+     */
+    public function getLazyLoadingMergesUserData() : bool
+    {
+        $this->checkLazyMergeConfig();
+        return $this->lazyLoadingMergesUserData;
+    }
+
+    /**
+     * Columns, that match rows of the refreshed data with the unsaved rows of the spreadsheet.
+     * 
+     * Required if `lazy_loading_merges_user_data` is `true`. Use attributes, that identify a row 
+     * uniquely - e.g. the keys of a composite key. They must be columns of the spreadsheet, but they may be 
+     * hidden. Use raw relation keys, not labels. A changed row without values in all of these columns cannot
+     * be matched - the user gets an error message in this case.
+     * 
+     * @uxon-property lazy_row_matching_attribute_aliases
      * @uxon-type metamodel:attribute[]
      * @uxon-template [""]
      * 
      * @param UxonObject|string[] $value
      * @return DataSpreadSheet
      */
-    public function setRowKeyAttributeAliases($value) : DataSpreadSheet
+    public function setLazyRowMatchingAttributeAliases($value) : DataSpreadSheet
     {
-        $this->rowKeyAttributeAliases = $value instanceof UxonObject ? $value->toArray() : $value;
+        $this->lazyRowMatchingAttributeAliases = $value instanceof UxonObject ? $value->toArray() : $value;
+        $this->lazyMergeConfigChecked = false;
         return $this;
     }
 
     /**
-     * Returns the columns, that identify a row.
+     * Returns the columns, that match rows while merging user input into lazy loaded data.
      * 
-     * Uses `row_key_attribute_aliases` if set. Otherwise the left keys of the user input join of the
-     * lazy loading action (`join_data_sheet: "[#~task:prefill#]"`) if all of them are columns. Falls back 
-     * to the UID column. Returns an empty array if neither is available.
-     * 
-     * @throws WidgetConfigurationError if a configured attribute is not a column of the spreadsheet
+     * @throws WidgetConfigurationError if `lazy_loading_merges_user_data` is `true`, but no valid 
+     * `lazy_row_matching_attribute_aliases` are configured
      * @return DataColumn[]
      */
-    public function getRowKeyColumns() : array
+    public function getLazyRowMatchingColumns() : array
     {
-        if ($this->rowKeyAttributeAliases === null) {
-            if ($cols = $this->findUserInputJoinKeyColumns()) {
-                return $cols;
-            }
-            return $this->hasUidColumn() ? [$this->getUidColumn()] : [];
-        }
+        $this->checkLazyMergeConfig();
         $cols = [];
-        foreach ($this->rowKeyAttributeAliases as $alias) {
+        foreach ($this->lazyRowMatchingAttributeAliases ?? [] as $alias) {
             if (! $col = $this->getColumnByAttributeAlias($alias)) {
-                throw new WidgetConfigurationError($this, 'Invalid row_key_attribute_aliases: "' . $alias . '" is not a column of the spreadsheet. Add it as a (hidden) column.');
+                throw new WidgetConfigurationError($this, 'Invalid lazy_row_matching_attribute_aliases: "' . $alias . '" is not a column of the spreadsheet. Add it as a (hidden) column.');
             }
             $cols[] = $col;
         }
@@ -480,41 +504,37 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     }
 
     /**
-     * Returns TRUE if unsaved changes survive a refresh of the data from the server
+     * Validates the combination of `lazy_loading_merges_user_data` and `lazy_row_matching_attribute_aliases`
      * 
-     * This is the case if the lazy loading action merges user input sent as `prefill` - e.g. a `ReadData`
-     * with a join with `join_data_sheet: "[#~task:prefill#]"`. Containers like dialogs may refresh
-     * in this case even if the spreadsheet has unsaved changes.
+     * Missing aliases are an error. Other inconsistent combinations have no effect, so they are only logged. 
+     * The check runs right after the widget was imported from UXON and once more after every change of 
+     * these properties - the getters call it too, so widgets configured in PHP are checked as well.
      * 
-     * @return bool
+     * @throws WidgetConfigurationError
+     * @return void
      */
-    public function isUserInputKeptOnRefresh() : bool
+    protected function checkLazyMergeConfig() : void
     {
-        $action = $this->getLazyLoadingAction();
-        return $action instanceof iJoinTaskData && $action->isJoiningTaskData(AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA);
-    }
-
-    /**
-     * Returns the columns for the left keys of the user input join of the lazy loading action
-     * 
-     * Returns an empty array if there is no such join or one of its keys is not a column of the spreadsheet.
-     * 
-     * @return DataColumn[]
-     */
-    protected function findUserInputJoinKeyColumns() : array
-    {
-        $action = $this->getLazyLoadingAction();
-        if (! $action instanceof iJoinTaskData) {
-            return [];
+        if ($this->lazyMergeConfigChecked) {
+            return;
         }
-        $cols = [];
-        foreach ($action->getJoinKeysForTaskData(AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA) as $key) {
-            if (! $col = ($this->getColumnByAttributeAlias($key) ?? $this->getColumnByDataColumnName($key))) {
-                return [];
-            }
-            $cols[] = $col;
+        $hasAliases = ! empty($this->lazyRowMatchingAttributeAliases);
+        if ($this->lazyLoadingMergesUserData && ! $hasAliases) {
+            throw new WidgetConfigurationError($this, 'The property lazy_row_matching_attribute_aliases is required if lazy_loading_merges_user_data is true!');
         }
-        return $cols;
+        $this->lazyMergeConfigChecked = true;
+        if (! $this->lazyLoadingMergesUserData && $hasAliases) {
+            $this->getWorkbench()->getLogger()->logException(
+                new WidgetConfigurationError($this, 'The property lazy_row_matching_attribute_aliases has no effect because lazy_loading_merges_user_data is not true.'),
+                LoggerInterface::NOTICE
+            );
+        }
+        if ($this->lazyLoadingMergesUserData && ! $this->getLazyLoading()) {
+            $this->getWorkbench()->getLogger()->logException(
+                new WidgetConfigurationError($this, 'The property lazy_loading_merges_user_data has no effect because lazy_loading is false.'),
+                LoggerInterface::NOTICE
+            );
+        }
     }
 
     /**
