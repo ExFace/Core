@@ -11,16 +11,6 @@ Big points
   This allows, for example, to show a row for every planned event even if it does not exist yet. The same
   improvements are available in the `joins` of every data mapper. See
   [ReadData joins](Docs/Creating_UIs/ReadData_joins.md).
-- DataSheets now explicitly know, if they contain unsaved input. 
-  - `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
-    implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
-  - Editable spreadsheets can keep unsaved changes while being refreshed: they send their rows as
-    user input and `ReadData` can merge them via `join_data_sheet: "[#~task:prefill#]"`. Changed cells
-    stay marked, so `input_rows: "changed"` keeps working. The spreadsheet finds its changed rows by the keys
-    of that join or by the new `row_key_attribute_aliases` of the `DataSpreadSheet`. See
-    [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
-  - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
-    for empty sheets with user input and skip `refresh_data_after_mapping` for them.
 - New action `exface.Core.ReplaceData` saves all rows of a `DataSpreadSheet` and deletes rows, that the
   user removed from it - previously only spreadsheets saved as subsheets of a parent object did that.
   See [Table widgets](Docs/Widgets/Data_widgets/Table_widgets.md#saving-spreadsheets-with-deleted-rows).
@@ -35,6 +25,11 @@ Big points
   `GenericNodeGraph` and `GenericWorkflow` with `GenericNode`, `GroupNode` and `GenericEdge` are loaded and
   saved via the `NodeEditor` widget and its API middleware. The interactive editor is a facade-independent JS
   library based on AntV X6 and Dagre - currently integrated in the jEasyUI facade.
+- `DataSpreadSheet` can keep unsaved changes while being refreshed: set `lazy_loading_merges_user_data` to `true` and
+  list the attributes identifying a row in `lazy_row_matching_attribute_aliases`. The spreadsheet remembers
+  its rows before the refresh and merges the changed cells into the new data in the front-end (UI5 and
+  jEasyUI). Changed cells stay marked, so `input_rows: "changed"` keeps working. See the
+  [roadmap](Docs/Roadmap/Lazy_refresh_with_user_data/index.md).
 
 Improvements
 
@@ -52,8 +47,10 @@ Improvements
   written back by their position. This way, new rows without UIDs now receive calculated values too. Before,
   these rows could not be matched. Rows with UIDs are still matched by UID.
 - Dialogs with a `DataSpreadSheet` with unsaved changes are now refreshed by action effects (e.g. after adding
-  a related object), if the spreadsheet loads its data via `ReadData` joining `[#~task:prefill#]`. The
+  a related object), if the spreadsheet has `lazy_loading_merges_user_data` enabled. The
   unsaved changes are merged back, so they do not block the refresh anymore.
+- A `DataSpreadSheet` with `lazy_loading_merges_user_data` keeps the unsaved changes of all other rows if an action 
+  with `input_rows: "selected"` (e.g. deleting selected rows) is performed. Only the selected rows are treated as handled.
 - Improved column and filter naming in UI5 data configurators to avoid visually duplicate entries.
 
 Important fixes
@@ -89,8 +86,6 @@ Breaking changes for developers
   now return `attribute_alias => caption` instead of `caption => attribute_alias`. Captions are
   not unique, so keying by caption silently dropped attributes. Custom facades iterating over
   these arrays must swap key and value: `foreach (... as $alias => $caption)`.
-- `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
-  implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
 
 
 ## 1.43 - in development

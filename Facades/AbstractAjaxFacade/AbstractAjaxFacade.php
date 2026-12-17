@@ -89,9 +89,6 @@ use Psr\Http\Message\UriInterface;
  */
 abstract class AbstractAjaxFacade extends AbstractHttpTaskFacade implements HtmlPageFacadeInterface
 {
-    const REQUEST_PARAM_INPUT_DATA = 'data';
-    const REQUEST_PARAM_PREFILL_DATA = 'prefill';
-    
     private $elements = [];
     
     /**
@@ -453,11 +450,11 @@ HTML;
             ]
         );
         
-        $middleware[] = new DataUrlParamReader($this, static::REQUEST_PARAM_INPUT_DATA, 'setInputData');
+        $middleware[] = new DataUrlParamReader($this, 'data', 'setInputData');
         $middleware[] = new QuickSearchUrlParamReader($this, 'q', 'getInputData', 'setInputData');
         $middleware[] = new PrefixedFilterUrlParamsReader($this, $this->getUrlFilterPrefix(), 'getInputData', 'setInputData');
         
-        $middleware[] = new DataUrlParamReader($this, static::REQUEST_PARAM_PREFILL_DATA, 'setPrefillData');
+        $middleware[] = new DataUrlParamReader($this, 'prefill', 'setPrefillData');
         
         return $middleware;
     }
@@ -488,11 +485,6 @@ HTML;
             case $result instanceof ResultDataInterface:
                 $json = $this->buildResponseData($result->getData(), ($result->getTask()->isTriggeredByWidget() ? $result->getTask()->getWidgetTriggeredBy() : null));
                 $json["success"] = $result->getMessage();
-                // Tell the widget, that its unsaved changes were merged into the data, so they still count as
-                // unsaved. Not after write operations: the data is stored now, so it is not user input anymore.
-                if ($result->getData()->hasUserInput() && ! $result->isDataModified()) {
-                    $json["user_input"] = true;
-                }
                 break;
                 
             case $result instanceof ResultWidgetInterface:

@@ -282,8 +282,7 @@ JS;
      * handle those changes directly - i.e. there is no direct action effect with `handles_changes` set to `true`. 
      * In this case, a toast tells the user, that the data was not refreshed (only if the container is visible).
      * Changes marked with `keptOnRefresh: true` by their element do not count here, because they are not lost 
-     * by a refresh - e.g. in a `DataSpreadSheet`, that sends them to a `ReadData` with a 
-     * `join_data_sheet: "[#~task:prefill#]"`.
+     * by a refresh - e.g. in a `DataSpreadSheet` with `lazy_loading_merges_user_data`.
      *- The container is not refreshed if it is explicitly excluded via `refresh_input`
      * being set to `false` on the button.
      * - The event is ignored completely (no refresh, no toast) if `buildJsCheckIgnoreActionPerformed()`

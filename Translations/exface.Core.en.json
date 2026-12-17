@@ -492,7 +492,7 @@
     "WIDGET.DATA.DISCARD_INPUT": "Discard Inputs",
     "WIDGET.DATA.DISCARD_INPUT.TEXT": "Attention: loading additional data will lead to all unsaved data in the table getting lost!",
     "WIDGET.DATASPREADSHEET.USER_INPUT_TITLE": "Please check your entries",
-    "WIDGET.DATASPREADSHEET.USER_INPUT_ROW_KEY_MISSING": "Table \"%table%\": with the new information from the system, your entries in %count% rows could not be kept. Please check your entries before you continue.",
+    "WIDGET.DATASPREADSHEET.USER_INPUT_ROW_MATCHING_MISSING": "Table \"%table%\": with the new information from the system, your entries in %count% rows could not be kept. Please check your entries before you continue.",
     "WIDGET.DATASPREADSHEET.USER_INPUT_ROWS_LOST": "Table \"%table%\": the table was updated with new information from the system. Your entries in %count% rows were lost, because they no longer match the requirements of this table. Please check your entries before you continue.",
     "WIDGET.DATACONFIGURATOR.FILTER_TAB_CAPTION": "Filters",
     "WIDGET.DATACONFIGURATOR.SORTER_TAB_CAPTION": "Sorting",

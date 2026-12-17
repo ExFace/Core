@@ -1578,6 +1578,7 @@ abstract class AbstractAction implements ActionInterface
     {
         $button = $this->isDefinedInWidget() ? $this->getWidgetDefinedIn() : null;
         $name = $button ? $button->getCaption() : $this->getName();
+        // TODO this flag does not depend on which rows the action receives and can send the wrong signal about whether changes are actually handled.
         $handlesChanges = $this instanceof iModifyData;
         $effects = [];
         $effects[] = ActionEffectFactory::createForEffectedObject($this, $this->getMetaObject(), $name, $handlesChanges);

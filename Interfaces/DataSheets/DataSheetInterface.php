@@ -170,11 +170,11 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
      * Columns receiving joined values are marked fresh; untouched columns keep their freshness.
      * The data-source counter is not the joined row count; use countRows() for the latter.
      *
-     * Default rules preserve legacy key comparison and right-value precedence. Select
-     * DataSheetJoinRules::createForEnrichment() to require the same object, normalize keys using the
-     * left data types, compare case-sensitively, reject null matches and preserve original cells,
-     * including nulls. Multiple matches produce multiple rows. Left, right and inner retention
-     * are supported; right retention through a relation path is rejected.
+     * Default rules preserve legacy key comparison and right-value precedence. Rules can require the same
+     * object, normalize keys using the left data types, compare case-sensitively, reject null matches and
+     * preserve original cells, including nulls - see `DataJoinMapping::map()` for the rules of `join_on_columns`.
+     * Multiple matches produce multiple rows. Left, right and inner retention are supported; right retention
+     * through a relation path is rejected.
      *
      * @param DataSheetInterface $rightSheet
      * @param DataSheetJoinRules $rules
@@ -759,30 +759,6 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
      * @return DataSheetInterface
      */
     public function setFresh(bool $value) : DataSheetInterface;
-
-    /**
-     * Returns TRUE if the sheet contains values entered by a user, that are not saved yet.
-     *
-     * The flag is set by the facade (via `user_input` in the sheet UXON) whenever the data
-     * widget has unsaved changes. Logic working with such a sheet may add missing columns,
-     * but must never replace its existing values with data from the data source - regardless
-     * of `isFresh()`. Write operations do not reset the flag - the facades do not report it
-     * in the response of actions, that modified data.
-     *
-     * **IMPORTANT:** the flag comes from the browser and can be manipulated. Never use it
-     * for permission checks!
-     *
-     * @return bool
-     */
-    public function hasUserInput() : bool;
-
-    /**
-     * Marks the sheet as containing unsaved user input (TRUE) or not (FALSE).
-     *
-     * @param bool $value
-     * @return DataSheetInterface
-     */
-    public function setUserInput(bool $value) : DataSheetInterface;
 
     /**
      * Returns true if the data sheet will load all available data when performing data_read().

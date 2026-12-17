@@ -1,43 +1,44 @@
 <?php
 namespace exface\Core\Tests\PHPUnit\Unit\Templates;
 
+use exface\Core\CommonLogic\Tasks\CliTask;
+use exface\Core\CommonLogic\Tasks\GenericTask;
+use exface\Core\CommonLogic\Workbench;
 use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Covers the detection of a single task placeholder in a string.
- * 
- * @author Miriam Seitz
+ * Tests resolving of `~task:` placeholders for different task types
  */
 class TaskParamsPlaceholdersTest extends TestCase
 {
     /**
-     * @return array
+     * Unknown parameters of CLI tasks resolve to null instead of triggering PHP warnings.
      */
-    public static function providerTaskParamInPlaceholder() : array
+    public function testUnknownCliParameterResolvesToNull() : void
     {
-        return [
-            'prefill' => ['[#~task:prefill#]', 'prefill'],
-            'whitespace around' => [" [#~task:data#]\n", 'data'],
-            'other prefix' => ['[#~config:foo#]', null],
-            'whitespace inside brackets is not resolved by renderers' => ['[# ~task:prefill #]', null],
-            'text around' => ['text [#~task:data#]', null],
-            'multiple' => ['[#~task:a#][#~task:b#]', null],
-            'no placeholder' => ['{"object_alias":"x"}', null],
-            'empty' => ['', null],
-            'null' => [null, null],
-        ];
+        $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'task-params-placeholders-test']);
+        $task = new CliTask($workbench, 'test', [], ['known' => 'yes']);
+        $resolver = new TaskParamsPlaceholders($task);
+
+        $vals = $resolver->resolve(['~task:known', '~task:unknown']);
+
+        $this->assertSame('yes', $vals['~task:known']);
+        $this->assertNull($vals['~task:unknown']);
     }
 
     /**
-     * @dataProvider providerTaskParamInPlaceholder
-     * 
-     * @param string|null $value
-     * @param string|null $expected
-     * @return void
+     * Array parameters are converted to JSON strings only when sanitizing as UXON.
      */
-    public function testFindTaskParamInPlaceholder(?string $value, ?string $expected) : void
+    public function testArrayParameterIsEncodedWhenSanitizingAsUxon() : void
     {
-        $this->assertSame($expected, TaskParamsPlaceholders::findTaskParamInPlaceholder($value));
+        $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'task-params-placeholders-test']);
+        $task = new GenericTask($workbench);
+        $task->setParameter('list', ['a' => 1]);
+        $resolver = (new TaskParamsPlaceholders($task))->setSanitizeAsUxon(true);
+
+        $vals = $resolver->resolve(['~task:list']);
+
+        $this->assertSame('{"a":1}', $vals['~task:list']);
     }
 }
