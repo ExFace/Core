@@ -37,7 +37,7 @@ abstract class AbstractJqueryElement implements WorkbenchDependantInterface, Aja
     /**
      * Property of a change entry returned by `buildJsChangesGetter()`, that tells a refresh will not lose this change
      * 
-     * Elements set it to `true`, if they send their unsaved changes to the server on refresh and get them back merged.
+     * Elements set it to `true`, if they merge their unsaved changes back into the refreshed data themselves.
      * Containers ignore such changes when deciding, whether to refresh.
      */
     const CHANGE_PROPERTY_KEPT_ON_REFRESH = 'keptOnRefresh';

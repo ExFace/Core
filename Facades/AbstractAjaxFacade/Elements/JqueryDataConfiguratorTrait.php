@@ -246,6 +246,11 @@ JS;
         }
         $effectedAliasesJs = json_encode(array_values(array_unique($effectedAliases)));
         $actionperformed = AbstractJqueryElement::EVENT_NAME_ACTIONPERFORMED;
+        // Elements, that handle only the rows processed by an action, provide their own JS. Like other optional
+        // capabilities of facade elements (e.g. addOnErrorScript()), this is detected via method_exists().
+        $commitChangesJs = method_exists($dataEl, 'buildJsCommitChangesHandledByAction') 
+            ? $dataEl->buildJsCommitChangesHandledByAction() 
+            : $dataEl->buildJsDataSetter($dataEl->buildJsDataGetter());
 
         return <<<JS
 
@@ -292,9 +297,12 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
     }
     // refresh immediately if directly affected or delayed if it is an indirect effect
     if (oDirectEffect !== undefined) {
-        // If a directly affecting action saves our changes, reset them before refreshing
+        // If a directly affecting action saves our changes, reset them before refreshing. If the data element
+        // can tell, that the action handled only some rows (e.g. spreadsheets with input_rows: selected), the
+        // changes of all other rows are kept.
+        // See Docs/Roadmap/Lazy_refresh_with_user_data/index.md
         if (oDirectEffect.handles_changes === true) {
-            {$dataEl->buildJsDataSetter($dataEl->buildJsDataGetter())}
+            {$commitChangesJs}
         }
         fnRefresh();
     } else if (oIndirectEffect !== undefined) {

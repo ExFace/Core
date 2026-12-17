@@ -85,15 +85,6 @@ DataSheet columns can be readable and writable. For writing to the data source, 
 
 Note, that update and delete operations require all rows to have a UID value - otherwise, there is no way to find the corresponding data in the data source. 
 
-## Unsaved user input
-
-A sheet can be marked as containing unsaved user input: `user_input: true` in its UXON, `hasUserInput()` / `setUserInput()` in code. Facades send this flag with the current rows of an editable widget (e.g. a `DataSpreadSheet` with unsaved changes) as `prefill` data. It is carried over by `copy()`, `extract()`, `join()` and data mappers. Write operations do not reset it. Instead, `AbstractAjaxFacade` reports `user_input` in a data response only if the result sheet has user input and the action did not modify data (`ResultInterface::isDataModified()`). Actions modifying data must call `setDataModified(true)`.
-
-- Logic working with a sheet with user input may add missing columns, but must never replace its existing values with data from the data source - regardless of `isFresh()`. 
-- Data mappers do not read anything for an empty user input sheet and skip `refresh_data_after_mapping`.
-- Joins with user input let the user values win on a match (`DataSheetJoinRules::createForMerge()`). See [ReadData joins](../../Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
-- The flag comes from the browser and can be manipulated. Never use it for permission checks! It marks the whole sheet - not single columns.
-
 ## Transaction handling
 
 By default, every single data operation will be executed in a separate transaction if the data source supports transactions. To control transactions explicitly, create a `DataTransaction` object by calling `$this->getWorkbench()->data()->startTransaction()` and pass it as an argument to every operation with your DataSheets. 

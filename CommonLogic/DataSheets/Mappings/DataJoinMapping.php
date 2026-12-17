@@ -10,13 +10,11 @@ use exface\Core\Interfaces\DataSheets\DataColumnInterface;
 use exface\Core\Interfaces\DataSheets\DataColumnMappingInterface;
 use exface\Core\Interfaces\Debug\LogBookInterface;
 use exface\Core\Exceptions\DataSheets\DataMappingConfigurationError;
-use exface\Core\Exceptions\UxonSyntaxError;
 use exface\Core\CommonLogic\DataSheets\DataSheetJoinRules;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\Factories\DataSheetMapperFactory;
 use exface\Core\Factories\ConditionGroupFactory;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
-use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
 
 /**
  * Joins additional data to the current mapped destination using left, right or inner joins.
@@ -29,11 +27,6 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  * Put mappings creating destination keys before joins. With `join_on_columns`, original destination values win on matches,
  * including nulls. Multiple matches produce multiple rows; the enclosing mapper's existing
  * `remove_duplicate_rows` behavior is unchanged.
- * 
- * If the join data contains unsaved user input (e.g. `[#~task:prefill#]` with the current rows of an editable widget),
- * it is never read again and its values win on matches instead - except for the `join_on_columns` keys. A
- * `join_data_sheet_mapper` with the same from- and to-object only needs to list the columns to take over: the
- * keys are added automatically.
  * 
  * Example with composite keys, a filtered source and a mapper (mocked objects of an example app):
  * 
@@ -131,10 +124,6 @@ class DataJoinMapping extends AbstractDataSheetMapping
     private $joinType = self::JOIN_TYPE_LEFT;
     
     private $joinSheet = null;
-
-    private bool $joinSheetPlaceholderEmpty = false;
-
-    private ?string $joinSheetTaskParam = null;
     
     private $inputSheetKey = null;
     
@@ -149,25 +138,32 @@ class DataJoinMapping extends AbstractDataSheetMapping
      */
     public function map(DataSheetInterface $fromSheet, DataSheetInterface $toSheet, LogBookInterface $logbook = null)
     {
-        if ($this->joinSheetPlaceholderEmpty) {
-            $logbook?->addLine('Skipping JOIN: `join_data_sheet` is empty - e.g. a `[#~task:prefill#]` placeholder without data on the first load.');
-            return $toSheet;
-        }
-        if ($this->joinSheetTaskParam !== null) {
-            throw new DataMappingConfigurationError($this, 'The placeholder `[#' . TaskParamsPlaceholders::DEFAULT_PREFIX . $this->joinSheetTaskParam . '#]` in join_data_sheet was not replaced by task data. It can only be used in actions, that render task placeholders in their joins - e.g. ReadData.');
-        }
         if ($this->joinOnColumns !== []) {
             if ($this->inputSheetKey !== null || $this->joinSheetKey !== null) {
                 throw new DataMappingConfigurationError($this, 'Use either join_on_columns or the legacy single-key JOIN properties, not both.');
             }
             $joinSheet = $this->readJoinDataSheet($toSheet, $logbook);
-            $rules = $this->createJoinRules($joinSheet);
+            // Default rules of `join_on_columns` - one rule per line, see DataSheetJoinRules for details
+            $rules = (new DataSheetJoinRules())
+                // Both sheets must be of the same object and keys are required
+                ->setRequireSameObject(true)
+                ->setRequireKeyPair(true)
+                // Rows without a match get null in the columns of the other side
+                ->setFillMissingCells(true)
+                // Original values win on a match - even if they are null
+                ->setOverwriteLeftValues(false)
+                // Keys are parsed by the data type of the left key and compared case-sensitively
+                ->setNormalizeKeys(true)
+                ->setCaseSensitive(true)
+                // Null keys never match each other
+                ->setMatchNullKeys(false)
+                ->setJoinType($this->getJoinType());
             foreach ($this->joinOnColumns as $pair) {
                 $left = $toSheet->getColumns()->getByExpression($pair['left']);
                 $right = $joinSheet->getColumns()->getByExpression($pair['right']);
                 if (! $left || ! $right) {
                     $logbook?->addLine('JOIN cannot run: destination key `' . $pair['left'] . '` or mapped-source key `' . $pair['right'] . '` is missing. Mappings execute in registration order.');
-                    throw new DataMappingConfigurationError($this, 'Missing JOIN key "' . $pair['left'] . '" or "' . $pair['right'] . '". Place mappings producing destination keys before joins and map the source key explicitly in the join_data_sheet_mapper.');
+                    throw new DataMappingConfigurationError($this, 'Missing JOIN key "' . $pair['left'] . '" or "' . $pair['right'] . '". Place mappings producing destination keys before joins.');
                 }
                 $rules->addKeyPair($left->getName(), $right->getName());
             }
@@ -182,8 +178,7 @@ class DataJoinMapping extends AbstractDataSheetMapping
         if ($joinSheet === null) {
             throw new DataMappingConfigurationError($this, 'A join_data_sheet is required for a legacy JOIN.');
         }
-        // Never re-read user input - it would replace the user's values with those from the data source
-        if (! $joinSheet->isFresh() && ! $joinSheet->hasUserInput()) {
+        if (! $joinSheet->isFresh()) {
             $joinSheet->dataRead();
         }
         // Legacy right joins also retain their source object's identity and overwrite direction.
@@ -236,51 +231,17 @@ class DataJoinMapping extends AbstractDataSheetMapping
     }
     
     /**
-     * The data sheet to join - can be based on any (even unrelated) object.
-     *
-     * Instead of a data sheet you can also use a placeholder for data sent with the current request.
-     * In particular, `[#~task:prefill#]` in a `ReadData` action contains the current rows of an
-     * editable widget (e.g. a `DataSpreadSheet`), if the user changed something there. These rows
-     * are marked as user input: they are never read again and their values win over the data from
-     * the data source on a match - except for the `join_on_columns` keys. Use the
-     * `join_data_sheet_mapper` to choose, which columns may be taken from the user input.
-     * 
-     * If the placeholder has no data (e.g. on the first load), the join is skipped.
+     * The data sheet to join - can be based on any (even unrelated) object
      * 
      * @uxon-property join_data_sheet
-     * @uxon-type \exface\Core\CommonLogic\DataSheets\DataSheet|string
+     * @uxon-type \exface\Core\CommonLogic\DataSheets\DataSheet
      * @uxon-template {"object_alias":"","columns":[{"attribute_alias":""}],"filters":{"operator":"AND","conditions":[{"expression":"","comparator":"==","value":""}]}}
      * 
-     * @param UxonObject|string $value
+     * @param UxonObject $value
      * @return DataJoinMapping
      */
-    protected function setJoinDataSheet(UxonObject|string $value) : DataJoinMapping
+    protected function setJoinDataSheet(UxonObject $value) : DataJoinMapping
     {
-        $this->joinSheetPlaceholderEmpty = false;
-        $this->joinSheetTaskParam = null;
-        if (is_string($value)) {
-            // A task placeholder, that was not rendered yet: remember it, so the action can tell, which
-            // task data this join is waiting for (see getJoinDataSheetTaskParam())
-            if (null !== $taskParam = TaskParamsPlaceholders::findTaskParamInPlaceholder($value)) {
-                $this->joinSheet = null;
-                $this->joinSheetTaskParam = $taskParam;
-                return $this;
-            }
-            // An empty string is a rendered placeholder without data
-            if (trim($value) === '') {
-                $this->joinSheet = null;
-                $this->joinSheetPlaceholderEmpty = true;
-                return $this;
-            }
-            try {
-                $value = UxonObject::fromJson($value);
-            } catch (UxonSyntaxError $e) {
-                throw new DataMappingConfigurationError($this, 'Expected a data sheet as JSON in join_data_sheet.', null, $e);
-            }
-            if (! $value->hasProperty('object_alias')) {
-                throw new DataMappingConfigurationError($this, 'The data sheet JSON in join_data_sheet requires an object_alias.');
-            }
-        }
         $this->joinSheet = DataSheetFactory::createFromUxon($this->getWorkbench(), $value);
         return $this;
     }
@@ -501,34 +462,6 @@ class DataJoinMapping extends AbstractDataSheetMapping
     }
 
     /**
-     * Returns the name of the task parameter, if `join_data_sheet` is a `[#~task:...#]` placeholder
-     * 
-     * E.g. `prefill` for `"join_data_sheet": "[#~task:prefill#]"`. Returns NULL if the join sheet is
-     * something else - or if the placeholder was already rendered into data.
-     * 
-     * @return string|null
-     */
-    public function getJoinDataSheetTaskParam() : ?string
-    {
-        return $this->joinSheetTaskParam;
-    }
-
-    /**
-     * Returns the left key expressions of `join_on_columns` or the legacy input key - or an empty array if there are none
-     * 
-     * Unlike `getLeftKeyExpressions()` this does not throw for joins without keys.
-     * 
-     * @return string[]
-     */
-    public function findLeftKeyExpressions() : array
-    {
-        if ($this->joinOnColumns === [] && $this->inputSheetKey === null) {
-            return [];
-        }
-        return $this->getLeftKeyExpressions();
-    }
-
-    /**
      * Returns only requirements belonging to the current left sheet, not a mapper's source object.
      * 
      * @param DataSheetInterface $leftSheet
@@ -556,8 +489,7 @@ class DataJoinMapping extends AbstractDataSheetMapping
      */
     private function readJoinDataSheet(DataSheetInterface $leftSheet, ?LogBookInterface $logbook) : DataSheetInterface
     {
-        $mapperUxon = $this->joinMapperUxon?->copy();
-        $mapper = $mapperUxon === null ? null : DataSheetMapperFactory::createFromUxon($this->getWorkbench(), $mapperUxon);
+        $mapper = $this->joinMapperUxon === null ? null : DataSheetMapperFactory::createFromUxon($this->getWorkbench(), $this->joinMapperUxon->copy());
         if ($this->joinSheet === null && $mapper === null) {
             throw new DataMappingConfigurationError($this, 'Configure join_data_sheet or join_data_sheet_mapper.');
         }
@@ -567,17 +499,6 @@ class DataJoinMapping extends AbstractDataSheetMapping
         if ($mapper !== null && (! $source->getMetaObject()->isExactly($mapper->getFromMetaObject())
             || ! $leftSheet->getMetaObject()->isExactly($mapper->getToMetaObject()))) {
             throw new DataMappingConfigurationError($this, 'JOIN mapper objects do not match the join source and destination.');
-        }
-        $userInput = $source->hasUserInput();
-        if ($userInput) {
-            $logbook?->addLine('JOIN source contains unsaved user input: it is not read again and its values win on a match (except for keys).');
-        }
-        // A same-object mapper only needs to list the columns to take over - the keys are added here
-        if ($mapper !== null && $source->getMetaObject()->isExactly($leftSheet->getMetaObject())) {
-            $keyedMapperUxon = $this->addKeyMappings($mapperUxon, $source);
-            if ($keyedMapperUxon !== $mapperUxon) {
-                $mapper = DataSheetMapperFactory::createFromUxon($this->getWorkbench(), $keyedMapperUxon);
-            }
         }
         // Transferred restrictions must narrow the source, including sources with OR filters.
         if ($this->joinOnFilters !== [] && strtoupper($source->getFilters()->getOperator()) !== EXF_LOGICAL_AND) {
@@ -611,11 +532,10 @@ class DataJoinMapping extends AbstractDataSheetMapping
             }
         }
         // Mapper preparation loads missing columns; it does not filter rows already supplied.
-        // User input is never read, so its rows must be filtered in memory too.
-        if (! $emptySource && ($mapper !== null || $userInput) && $this->joinOnFilters !== [] && ! $source->isEmpty()) {
+        if (! $emptySource && $mapper !== null && $this->joinOnFilters !== [] && ! $source->isEmpty()) {
             $source = $source->extract(
                 $source->getFilters(),
-                ! $userInput && $this->joinMapperUxon?->getProperty('read_missing_from_data') !== false
+                $this->joinMapperUxon->getProperty('read_missing_from_data') !== false
             );
             $emptySource = $source->isEmpty();
             $logbook?->addLine('Applied JOIN source restrictions to supplied rows; ' . $source->countRows() . ' rows remain.');
@@ -630,7 +550,7 @@ class DataJoinMapping extends AbstractDataSheetMapping
                 $result->removeRows();
             }
         } else {
-            if (! $userInput && (! $source->isFresh() || $this->joinOnFilters !== [])) {
+            if (! $source->isFresh() || $this->joinOnFilters !== []) {
                 $source->dataRead();
             }
             $result = $source;
@@ -642,76 +562,6 @@ class DataJoinMapping extends AbstractDataSheetMapping
                 }
             }
         }
-        return $result;
-    }
-
-    /**
-     * Picks the merge rules depending on the (mapped) join sheet.
-     * 
-     * User input is newer than the data in the data source, so it wins on a match. Any other data only
-     * enriches the left sheet.
-     * 
-     * @param DataSheetInterface $joinSheet
-     * @return DataSheetJoinRules
-     */
-    private function createJoinRules(DataSheetInterface $joinSheet) : DataSheetJoinRules
-    {
-        $rules = $joinSheet->hasUserInput()
-            ? DataSheetJoinRules::createForMerge()
-            : DataSheetJoinRules::createForEnrichment();
-        return $rules->setJoinType($this->getJoinType());
-    }
-
-    /**
-     * Returns a copy of the mapper UXON with a column mapping for every right key, that is not mapped yet.
-     * 
-     * `join_on_columns` defines identity, the mapper defines the payload. This way, a mapper only needs to
-     * list the columns, that may be taken over from the join sheet. This is only used for mappers with the
-     * same from- and to-object, so the key expressions are valid on both sides. Keys produced by any
-     * column or filter mapping and keys missing in the rows of the join sheet are not added. Returns the
-     * given UXON if nothing needs to be added.
-     * 
-     * @param UxonObject $mapperUxon
-     * @param DataSheetInterface $source
-     * @throws DataMappingConfigurationError if user input rows do not contain a key, that is not mapped
-     * @return UxonObject
-     */
-    private function addKeyMappings(UxonObject $mapperUxon, DataSheetInterface $source) : UxonObject
-    {
-        if ($source->isEmpty()) {
-            return $mapperUxon;
-        }
-        $mapped = [];
-        foreach (['column_to_column_mappings', 'filter_to_column_mappings'] as $property) {
-            foreach ($mapperUxon->getProperty($property) ?? [] as $mapping) {
-                if ($mapping instanceof UxonObject && null !== $to = $mapping->getProperty('to')) {
-                    $mapped[] = mb_strtolower($to);
-                }
-            }
-        }
-        $missing = [];
-        foreach (array_unique(array_column($this->joinOnColumns, 'right')) as $key) {
-            if (in_array(mb_strtolower($key), $mapped, true)) {
-                continue;
-            }
-            if (! $source->getColumns()->getByExpression($key)) {
-                // User input rows without a key cannot be matched - tell the designer to include the key in the widget
-                if ($source->hasUserInput()) {
-                    throw new DataMappingConfigurationError($this, 'Missing JOIN key "' . $key . '" in the user input rows. Include the key in the widget (it may be hidden) or map it explicitly in the join_data_sheet_mapper.');
-                }
-                continue;
-            }
-            $missing[] = $key;
-        }
-        if ($missing === []) {
-            return $mapperUxon;
-        }
-        $result = $mapperUxon->copy();
-        $mappings = $result->getProperty('column_to_column_mappings') ?? new UxonObject();
-        foreach ($missing as $key) {
-            $mappings->append(new UxonObject(['from' => $key, 'to' => $key]));
-        }
-        $result->setProperty('column_to_column_mappings', $mappings);
         return $result;
     }
 

@@ -11,7 +11,6 @@ use exface\Core\Exceptions\InvalidArgumentException;
  * 
  * Configures key comparison, row retention, cell precedence and structural requirements.
  * Join keys can identify existing columns by name or expression; column names take precedence.
- * Use createForEnrichment() for same-object template joins that preserve original values.
  * Both DataSheet join entry points honor these rules and modify the left sheet in place.
  */
 class DataSheetJoinRules
@@ -23,7 +22,6 @@ class DataSheetJoinRules
     private array $keyPairs = [];
     private string $joinType = self::JOIN_LEFT;
     private bool $overwriteLeftValues = true;
-    private bool $overwriteKeyColumns = true;
     private bool $normalizeKeys = false;
     private bool $caseSensitive = false;
     private bool $matchNullKeys = true;
@@ -44,7 +42,7 @@ class DataSheetJoinRules
      * @param null|array{
      *          columnName:string,
      *          aggregators:AggregatorInterface[]
-    }                                        $aggregatorsPerColumn
+     * }                                        $aggregatorsPerColumn
      * An optional list of aggregators per column that will only be applied, if the join requires an aggregateLike.
      * This occurs, when the LEFT key column is aggregated, while the RIGHT is not. Then, the joined sheet will contain
      * one column per aggregator in this array. If you didn't specify any aggregators, the key column will be aggregated
@@ -235,25 +233,6 @@ class DataSheetJoinRules
     }
 
     /**
-     * Creates rules for same-object enrichment: original values win and normalized null keys never match.
-     *
-     * @param string|null $leftColumnName
-     * @param string|null $rightColumnName
-     * @return DataSheetJoinRules
-     */
-    public static function createForEnrichment(?string $leftColumnName = null, ?string $rightColumnName = null) : DataSheetJoinRules
-    {
-        $rules = new self($leftColumnName, $rightColumnName);
-        return $rules->setRequireSameObject(true)
-            ->setRequireKeyPair(true)
-            ->setFillMissingCells(true)
-            ->setOverwriteLeftValues(false)
-            ->setNormalizeKeys(true)
-            ->setCaseSensitive(true)
-            ->setMatchNullKeys(false);
-    }
-
-    /**
      * Controls whether matched right cells overwrite left cells, including null values.
      *
      * @param bool $value
@@ -263,46 +242,6 @@ class DataSheetJoinRules
     {
         $this->overwriteLeftValues = $value;
         return $this;
-    }
-
-    /**
-     * Rules to merge user input into data read from the data source.
-     * 
-     * Same as enrichment, but matched right values overwrite left values - including `null`, because a user may
-     * have cleared a cell on purpose. Key columns are never overwritten: keys are equal on a match anyway, but
-     * may differ in format (e.g. `"1053"` vs. `1053`) - the left (server) value is kept.
-     * 
-     * @return DataSheetJoinRules
-     */
-    public static function createForMerge() : DataSheetJoinRules
-    {
-        return static::createForEnrichment()
-            ->setOverwriteLeftValues(true)
-            ->setOverwriteKeyColumns(false);
-    }
-
-    /**
-     * Controls whether matched rows take key values from the right sheet (default) or keep their own.
-     * 
-     * Unmatched right rows of a right join always get their keys.
-     *
-     * @param bool $value
-     * @return DataSheetJoinRules
-     */
-    public function setOverwriteKeyColumns(bool $value) : DataSheetJoinRules
-    {
-        $this->overwriteKeyColumns = $value;
-        return $this;
-    }
-
-    /**
-     * Returns whether matched rows take key values from the right sheet.
-     * 
-     * @return bool
-     */
-    public function getOverwriteKeyColumns() : bool
-    {
-        return $this->overwriteKeyColumns;
     }
 
     /**
