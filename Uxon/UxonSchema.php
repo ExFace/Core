@@ -272,10 +272,122 @@ class UxonSchema implements UxonSchemaInterface
             $props = [];
         }
 
+        $hidden = $this->getPropertiesHidden($prototypeClass);
+        if (! empty($hidden)) {
+            $props = array_values(array_diff($props, $hidden));
+        }
+
         // Always allow the ~snippet property
         $props[] = UxonObject::PROPERTY_SNIPPET;
             
         return $props;
+    }
+    
+    /**
+     * Returns UXON properties of the prototype, that should not be offered to designers in the UXON editor
+     * 
+     * Hidden properties are not suggested and not listed in the property overview of the editor. They
+     * are still documented, imported and may be used in the UXON.
+     * 
+     * Override this method in specific schemas to hide properties, that are managed by other means.
+     * 
+     * @param string $prototypeClass
+     * @return string[]
+     */
+    protected function getPropertiesHidden(string $prototypeClass) : array
+    {
+        return [];
+    }
+    
+    /**
+     * {@inheritDoc}
+     * 
+     * Properties hidden by the schema via `getHiddenProperties()` are not included.
+     * 
+     * @see UxonSchemaInterface::getPrototypeDetails()
+     */
+    public function getPrototypeDetails(UxonObject $uxon, array $path, string $rootPrototypeClass = null) : array
+    {
+        if (empty($path) === false) {
+            $path[] = '';
+        }
+        $prototypeClass = $this->getPrototypeClass($uxon, $path, $rootPrototypeClass);
+        
+        $schema = $this->getSchemaForClass($prototypeClass);
+        if ($schema !== $this) {
+            return $schema->getPrototypeDetails($uxon, $path, $rootPrototypeClass);
+        }
+        
+        $prototypeSchemaClass = $prototypeClass::getUxonSchemaClass() ?? '\\' . UxonSchema::class;
+        $filepathRelative = $this->getFilenameForEntity($prototypeClass);
+        
+        $ds = $this->createPropertyDetailsSheet($prototypeClass);
+        $ds->getSorters()->addFromString('PROPERTY', SortingDirectionsDataType::ASC);
+        try {
+            $ds->dataRead();
+        } catch (\Throwable $e) {
+            // TODO
+        }
+        
+        $hidden = $this->getPropertiesHidden($prototypeClass);
+        $rows = [];
+        foreach ($ds->getRows() as $propertyRow) {
+            if (in_array($propertyRow['PROPERTY'] ?? null, $hidden, true)) {
+                continue;
+            }
+            // Convert markdown to html, remove <a> tags
+            $propertyRow['DESCRIPTION'] = static::buildHtmlFromMarkdown($propertyRow['DESCRIPTION'] ?? '');
+            $rows[] = $propertyRow;
+        }
+        
+        // Get class annotations
+        $dsClass = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.UXON_ENTITY_ANNOTATION');
+        $dsClass->getColumns()->addMultiple([
+            'CLASSNAME',
+            'TITLE',
+            'DESCRIPTION'
+        ]);
+        $dsClass->getFilters()->addConditionFromString('FILE', $filepathRelative);
+        try {
+            $dsClass->dataRead();
+        } catch (\Throwable $e) {
+            // TODO
+        }
+        $classInfo = $dsClass->getRow(0);
+        $classInfo['DESCRIPTION'] = static::buildHtmlFromMarkdown($classInfo['DESCRIPTION'] ?? '');
+        
+        // TODO transform enum-types to arrays
+        
+        return [
+            'alias' => $classInfo['CLASSNAME'] ? $classInfo['CLASSNAME'] : StringDataType::substringAfter($prototypeClass, '\\', '', false, true),
+            'prototype' => $prototypeClass,
+            'prototype_schema' => $prototypeSchemaClass::getSchemaName(),
+            'properties' => $rows,
+            'title' => $classInfo['TITLE'],
+            'description' => $classInfo['DESCRIPTION']
+        ];
+    }
+    
+    /**
+     * Creates a data sheet to read the annotations of all UXON properties of a prototype for the property overview
+     * 
+     * @param string $prototypeClass
+     * @return DataSheetInterface
+     */
+    protected function createPropertyDetailsSheet(string $prototypeClass) : DataSheetInterface
+    {
+        $ds = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.UXON_PROPERTY_ANNOTATION');
+        $ds->getColumns()->addMultiple([
+            'PROPERTY', 
+            'TYPE', 
+            'TEMPLATE', 
+            'DEFAULT', 
+            'TITLE', 
+            'REQUIRED',
+            'DESCRIPTION'
+        ]);
+        $ds->getFilters()->addConditionFromString('FILE', $this->getFilenameForEntity($prototypeClass), ComparatorDataType::EQUALS);
+        return $ds;
     }
     
     /**

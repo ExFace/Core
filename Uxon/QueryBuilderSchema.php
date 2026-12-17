@@ -2,6 +2,7 @@
 namespace exface\Core\Uxon;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\UxonSchemaDataType;
 use exface\Core\CommonLogic\QueryBuilder\AbstractQueryBuilder;
 use exface\Core\Exceptions\RuntimeException;
@@ -85,6 +86,28 @@ class QueryBuilderSchema extends UxonSchema
         }
         
         return [];
+    }
+
+    /**
+     * @inheritdoc 
+     * @see UxonSchema::createPropertyDetailsSheet()
+     */
+    protected function createPropertyDetailsSheet(string $prototypeClass) : DataSheetInterface
+    {
+        $ds = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.UXON_QUERY_BUILDER_ANNOTATION');
+        $ds->getColumns()->addMultiple([
+            'PROPERTY', 
+            'TYPE', 
+            'TEMPLATE', 
+            'DEFAULT', 
+            'TITLE', 
+            'REQUIRED',
+            'DESCRIPTION',
+            'TARGET'
+        ]);
+        $ds->getFilters()->addConditionFromString('FILE', $this->getFilenameForEntity($prototypeClass), ComparatorDataType::EQUALS);
+        $ds->getFilters()->addConditionFromString('TARGET', $this->getLevel(), ComparatorDataType::EQUALS);
+        return $ds;
     }
 
     /**
