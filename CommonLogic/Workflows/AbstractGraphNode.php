@@ -146,7 +146,6 @@ abstract class AbstractGraphNode implements GraphNodeInterface
      * 
      * @uxon-property name
      * @uxon-type string
-     * @uxon-translatable true
      * 
      * @param string|NULL $value
      * @return GraphNodeInterface

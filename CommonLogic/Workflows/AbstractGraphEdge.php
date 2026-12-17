@@ -28,6 +28,11 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
      */
     const COMMON_PROPERTIES = ['class', 'name', 'description', 'from_node_alias', 'from_port_alias', 'to_node_alias', 'to_port_alias', 'attributes', 'diagram'];
     
+    /**
+     * Read-only properties - they are ignored when importing UXON
+     */
+    const READ_ONLY_PROPERTIES = ['class'];
+    
     private NodeGraphInterface $graph;
     
     private ?string $name = null;
@@ -77,7 +82,7 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
     public function importUxonObject(UxonObject $uxon, array $skip_property_names = array())
     {
         // The class is handled by the factory
-        $skip_property_names[] = 'class';
+        $skip_property_names = array_merge($skip_property_names, self::READ_ONLY_PROPERTIES);
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -116,7 +121,6 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
      * 
      * @uxon-property name
      * @uxon-type string
-     * @uxon-translatable true
      * 
      * @param string|NULL $value
      * @return GraphEdgeInterface

@@ -66,42 +66,52 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
             'nodes' => [
                 [
                     'class' => $nodeClass,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.START'),
-                    'type_name' => $this->translate('WORKFLOWS.LIBRARY.START'),
+                    'name' => 'Start with action',
+                    'type_name' => 'StartWithAction',
                     'icon' => 'play',
                     'color' => '#4caf50',
                     'ports' => [
-                        ['alias' => 'out', 'direction' => 'out', 'position' => 'right']
+                        ['alias' => 'GenericTask', 'direction' => 'out', 'position' => 'right']
                     ]
                 ],
                 [
                     'class' => $nodeClass,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.STEP'),
-                    'type_name' => $this->translate('WORKFLOWS.LIBRARY.STEP'),
+                    'name' => 'Scheduler',
+                    'type_name' => 'StartWithScheduler',
+                    'icon' => 'clock-o',
+                    'color' => '#4caf50',
+                    'ports' => [
+                        ['alias' => 'ScheduledTask', 'direction' => 'out', 'position' => 'right']
+                    ]
+                ],
+                [
+                    'class' => $nodeClass,
+                    'name' => 'Action',
+                    'type_name' => 'CallAction',
                     'icon' => 'cog'
                 ],
                 [
                     'class' => '\\' . GroupNode::class,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_NODE'),
+                    'name' => 'Group',
                     'icon' => 'object-group',
                     'diagram' => ['width' => 320, 'height' => 180]
                 ],
                 [
                     'class' => $nodeClass,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.DECISION'),
-                    'type_name' => $this->translate('WORKFLOWS.LIBRARY.DECISION'),
+                    'name' => 'If-Else',
+                    'type_name' => 'IfElse',
                     'icon' => 'code-fork',
                     'color' => '#ff9800',
                     'ports' => [
                         ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
-                        ['alias' => 'yes', 'name' => $this->translate('WORKFLOWS.LIBRARY.DECISION_YES'), 'direction' => 'out', 'position' => 'right'],
-                        ['alias' => 'no', 'name' => $this->translate('WORKFLOWS.LIBRARY.DECISION_NO'), 'direction' => 'out', 'position' => 'bottom']
+                        ['alias' => 'yes', 'name' => 'TRUE', 'direction' => 'out', 'position' => 'right'],
+                        ['alias' => 'no', 'name' => 'FALSE', 'direction' => 'out', 'position' => 'bottom']
                     ]
                 ],
                 [
                     'class' => $nodeClass,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.END'),
-                    'type_name' => $this->translate('WORKFLOWS.LIBRARY.END'),
+                    'name' => 'End with message',
+                    'type_name' => 'EndWithMessage',
                     'icon' => 'stop',
                     'color' => '#f44336',
                     'ports' => [
@@ -115,13 +125,13 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
             'nodes' => [
                 [
                     'class' => $nodeClass,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.GENERIC_NODE'),
+                    'name' => 'Generic node',
                     'icon' => 'square-o',
                     'color' => self::COLOR_GENERIC
                 ],
                 [
                     'class' => '\\' . GenericGroupNode::class,
-                    'name' => $this->translate('WORKFLOWS.LIBRARY.GENERIC_GROUP_NODE'),
+                    'name' => 'Generic group',
                     'icon' => 'object-group',
                     'color' => self::COLOR_GENERIC,
                     'diagram' => ['width' => 320, 'height' => 180]

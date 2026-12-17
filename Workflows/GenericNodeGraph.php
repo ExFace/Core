@@ -1105,12 +1105,12 @@ class GenericNodeGraph extends AbstractNodeGraph
                 'nodes' => [
                     [
                         'class' => '\\' . GenericNode::class,
-                        'name' => $this->translate('WORKFLOWS.LIBRARY.GENERIC_NODE'),
+                        'name' => 'Generic node',
                         'icon' => 'square-o'
                     ],
                     [
                         'class' => '\\' . GroupNode::class,
-                        'name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_NODE'),
+                        'name' => 'Group',
                         'icon' => 'object-group',
                         'diagram' => ['width' => 320, 'height' => 180]
                     ]

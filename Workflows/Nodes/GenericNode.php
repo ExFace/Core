@@ -3,6 +3,7 @@ namespace exface\Core\Workflows\Nodes;
 
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
+use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
 use exface\Core\Workflows\Ports\GenericPort;
@@ -17,6 +18,10 @@ use exface\Core\Workflows\Ports\GenericPort;
  * Configure the look of the node via `icon`, `color` and `type_name`. Use `ports` to define, where
  * edges can connect to the node. If no ports are defined, the node gets one in-port `in` on the left
  * and one out-port `out` on the right.
+ * 
+ * Generic nodes accept any other UXON property too, even if it has no effect. This allows to draft
+ * the UXON model of a future node prototype right in the placeholder: unknown properties are kept
+ * and saved, but not interpreted.
  * 
  * ## Examples
  * 
@@ -43,6 +48,8 @@ use exface\Core\Workflows\Ports\GenericPort;
  */
 class GenericNode extends AbstractGraphNode
 {
+    use AcceptsAnyUxonPropertyTrait;
+    
     private ?string $typeName = null;
     
     private ?string $icon = null;
@@ -81,7 +88,6 @@ class GenericNode extends AbstractGraphNode
      * @uxon-property type_name
      * @uxon-type string
      * @uxon-default Generic node
-     * @uxon-translatable true
      * 
      * @param string $value
      * @return GenericNode
@@ -264,6 +270,6 @@ class GenericNode extends AbstractGraphNode
             $ports[] = $port->exportUxonObject()->toArray();
         }
         $uxon->setProperty('ports', $ports);
-        return $uxon;
+        return $this->exportCustomUxonProperties($uxon);
     }
 }

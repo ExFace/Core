@@ -115,7 +115,6 @@ class GenericPort implements GraphPortInterface
      * 
      * @uxon-property name
      * @uxon-type string
-     * @uxon-translatable true
      * 
      * @param string $value
      * @return GenericPort

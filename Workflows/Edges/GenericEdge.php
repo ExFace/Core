@@ -3,6 +3,7 @@ namespace exface\Core\Workflows\Edges;
 
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\AbstractGraphEdge;
+use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 
 /**
@@ -10,6 +11,10 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
  * 
  * Generic edges do not have any logic. Customize their look via `line` (`solid`, `dashed` or `dotted`)
  * and `color`. The `name` is shown as label on the edge.
+ * 
+ * Generic edges accept any other UXON property too, even if it has no effect. This allows to draft
+ * the UXON model of a future edge prototype right in the placeholder: unknown properties are kept
+ * and saved, but not interpreted.
  * 
  * ## Example
  * 
@@ -31,6 +36,8 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
  */
 class GenericEdge extends AbstractGraphEdge
 {
+    use AcceptsAnyUxonPropertyTrait;
+    
     private string $line = self::LINE_SOLID;
     
     private ?string $color = null;
@@ -104,6 +111,6 @@ class GenericEdge extends AbstractGraphEdge
         if ($this->color !== null) {
             $uxon->setProperty('color', $this->color);
         }
-        return $uxon;
+        return $this->exportCustomUxonProperties($uxon);
     }
 }
