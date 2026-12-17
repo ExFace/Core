@@ -95,11 +95,58 @@ trait JqueryDataConfiguratorTrait
     public function buildJsDataGetter(ActionInterface $action = null, bool $unrendered = false)
     {
         $widget = $this->getWidget();
+        $filtersConditionGroupJs = $this->buildJsConditionGroupGetter($widget->getFilters(), $unrendered);
+
+        // Now handle columns. When requesting data for a datatable, pass the columns to the server - e.g. for
+        // export actions
+        $columnsJs = '';
+        if ($widget->getDataWidget() instanceof \exface\Core\Widgets\DataTable){
+            $columns = $widget->getDataWidget()->getColumns();
+            $columnsJs = ', columns: [';
+            foreach ($columns as $column) {
+                if ($column->getDataColumnName() === null) {
+                    continue;
+                }
+                if ($column->getAttributeAlias() !== null) {
+                    $columnJs = '{ attribute_alias: "' . $column->getAttributeAlias() . '" ';
+                    if ($column->getDataColumnName() !== $column->getAttributeAlias()){
+                        $columnJs .= ', name: "' . $column->getDataColumnName() . '" ';
+                    }
+                } elseif ($column->isCalculated() && ! $column->getCalculationExpression()->isEmpty()) {
+                    $columnJs = '{ name: "' . $column->getDataColumnName() . '" ';
+                    $columnJs .= ' , expression: "' . $column->getCalculationExpression() . '" ';
+                } else {
+                    continue;
+                }
+
+                $columnJs .= '}';
+                $columnsJs .= $columnJs . ', ';
+            }
+            $columnsJs .= ']';
+        }
+
+        return "{oId: '" . $widget->getMetaObject()->getId() . "'" . ($filtersConditionGroupJs !== '' ? ", filters: " . $filtersConditionGroupJs : "") . $columnsJs ."}";
+    }
+    
+    /**
+     * Returns a JS condition group object with the current values of the given filters or an empty string if there are no filters.
+     * 
+     * Filters based on related objects are placed in separate nested groups with `object_relation_path_to_outside`.
+     * Pass a subset of the configurator's filters to get only some of them - e.g. only those, the user cannot change.
+     * 
+     * @see buildJsDataGetter() for the meaning of $unrendered
+     * 
+     * @param \exface\Core\Widgets\Filter[] $filters
+     * @param bool $unrendered
+     * @return string
+     */
+    public function buildJsConditionGroupGetter(array $filters, bool $unrendered = false) : string
+    {
         $relatedGroupFilters = [];
         $directFilters = [];
         
         // See if any filters belong into a separate condition group because they are based on a related object.
-        foreach ($widget->getFilters() as $filter) {
+        foreach ($filters as $filter) {
             $filterRelPath = $filter->getObjectRelationPathToParent();
             if ($filterRelPath !== null && ! $filterRelPath->isEmpty()) {
                 $relatedGroupFilters[$filterRelPath->toString()][] = $filter;
@@ -109,8 +156,7 @@ trait JqueryDataConfiguratorTrait
         }
 
         // Prepare a reusable function to render condition and nested group JS for an array of filter widgets.
-        // Did not extract this into a separate method because it would produce an ugly array return value, and it is
-        // not really required anywhere except for this method here.
+        // It is used for direct filters and for every group of filters on a related object below.
         $buildConditionsAndGroups = function(array $filters) use ($unrendered) {
             $conditions = [];
             $nestedGroups = [];
@@ -149,10 +195,10 @@ trait JqueryDataConfiguratorTrait
         // First - direct filters (those that are not based on a related object) as first-level conditions and nested groups.
         list($conditions, $nestedGroups) = $buildConditionsAndGroups($directFilters);
         // Then add nested groups for filters based on related objects.
-        foreach ($relatedGroupFilters as $relPath => $filters) {
-            list($relConditions, $relNestedGroups) = $buildConditionsAndGroups($filters);
+        foreach ($relatedGroupFilters as $relPath => $relFilters) {
+            list($relConditions, $relNestedGroups) = $buildConditionsAndGroups($relFilters);
             // All filters have the same metaobject, so we can use the first one as condition group base.
-            $baseObject = $filters[0]->getMetaObject();
+            $baseObject = $relFilters[0]->getMetaObject();
             $nestedGroups[] = '{operator: "AND", ignore_empty_values: true, object_alias: "' . $baseObject->getAliasWithNamespace() . '", object_relation_path_to_outside: "' . $relPath . '", conditions: [' . implode(",\n", $relConditions) . '], nested_groups: [' . implode(",\n", $relNestedGroups) . ']}';
         }
         
@@ -160,40 +206,9 @@ trait JqueryDataConfiguratorTrait
         $conditionsJs = '[' . implode(",\n", $conditions) . ']';
         //$conditionsJs .= ".filter(function(oCond){return oCond.value !== null && oCond.value !== undefined && oCond.value !== '';})";
         if (empty($conditions) === false  || empty($nestedGroups) === false) {
-            $filtersConditionGroupJs = '{operator: "AND", ignore_empty_values: true, conditions: ' . $conditionsJs . ', nested_groups: [' . implode(",\n", $nestedGroups) . ']}';
-        } else {
-            $filtersConditionGroupJs = '';
+            return '{operator: "AND", ignore_empty_values: true, conditions: ' . $conditionsJs . ', nested_groups: [' . implode(",\n", $nestedGroups) . ']}';
         }
-
-        // Now handle columns. When requesting data for a datatable, pass the columns to the server - e.g. for
-        // export actions
-        $columnsJs = '';
-        if ($widget->getDataWidget() instanceof \exface\Core\Widgets\DataTable){
-            $columns = $widget->getDataWidget()->getColumns();
-            $columnsJs = ', columns: [';
-            foreach ($columns as $column) {
-                if ($column->getDataColumnName() === null) {
-                    continue;
-                }
-                if ($column->getAttributeAlias() !== null) {
-                    $columnJs = '{ attribute_alias: "' . $column->getAttributeAlias() . '" ';
-                    if ($column->getDataColumnName() !== $column->getAttributeAlias()){
-                        $columnJs .= ', name: "' . $column->getDataColumnName() . '" ';
-                    }
-                } elseif ($column->isCalculated() && ! $column->getCalculationExpression()->isEmpty()) {
-                    $columnJs = '{ name: "' . $column->getDataColumnName() . '" ';
-                    $columnJs .= ' , expression: "' . $column->getCalculationExpression() . '" ';
-                } else {
-                    continue;
-                }
-
-                $columnJs .= '}';
-                $columnsJs .= $columnJs . ', ';
-            }
-            $columnsJs .= ']';
-        }
-
-        return "{oId: '" . $widget->getMetaObject()->getId() . "'" . ($filtersConditionGroupJs !== '' ? ", filters: " . $filtersConditionGroupJs : "") . $columnsJs ."}";
+        return '';
     }
     
     /**

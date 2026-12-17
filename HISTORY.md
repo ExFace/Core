@@ -79,6 +79,11 @@ Important fixes
   `DataSheet::dataUpdate()` with `$create_if_uid_not_found = true` (used by `dataSave()` and
   `dataReplaceByFilters()`) now reports only the rows of the UPDATE query. Before, it contained the number of
   rows created beforehand too.
+- UI5: tables with `multi_select_saved_on_navigation` now deselect saved rows, that cannot be found in the table
+  anymore after an action - e.g. because they were deleted or do not match a hidden, disabled, readonly or linked
+  filter anymore. Before, such rows remained selected invisibly and were passed to subsequent actions. Rows, that
+  only do not match filters set by the user, remain selected. The check uses the new task parameter
+  `skip_filter_context` of `ReadData` to keep the filter context of the window unchanged.
 
 Breaking changes for developers
 
