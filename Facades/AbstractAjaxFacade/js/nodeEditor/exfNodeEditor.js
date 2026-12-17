@@ -512,7 +512,7 @@
             }
             oNode.diagram.x = snap(oPoint.x - iWidth / 2);
             oNode.diagram.y = snap(oPoint.y - iHeight / 2);
-            var sParent = this._findGroupAt(oPoint, null);
+            var sParent = this._findGroupAt({ x: oNode.diagram.x, y: oNode.diagram.y, width: iWidth, height: iHeight }, null);
             if (sParent) {
                 oNode.group_parent_alias = sParent;
             }
@@ -1154,7 +1154,10 @@
             var oSize = this._getTemplateSize(oTemplate);
             var oPoint = this._x6.clientToLocal(iClientX, iClientY);
             // Same position as in addNode() - snapped to the grid
-            var oTopLeft = this._x6.localToClient(snap(oPoint.x - oSize.width / 2), snap(oPoint.y - oSize.height / 2));
+            var fLocalX = snap(oPoint.x - oSize.width / 2);
+            var fLocalY = snap(oPoint.y - oSize.height / 2);
+            var oTopLeft = this._x6.localToClient(fLocalX, fLocalY);
+            this._setDropTarget(this._findGroupAt({ x: fLocalX, y: fLocalY, width: oSize.width, height: oSize.height }, null));
             var oCanvasRect = this._dom.canvas.getBoundingClientRect();
             var fZoom = this._x6.zoom();
             var domPreview = this._dom.dropPreview;
@@ -1173,6 +1176,7 @@
         },
 
         _hideDropPreview: function () {
+            this._setDropTarget(null);
             if (this._dom && this._dom.dropPreview) {
                 this._dom.dropPreview.hidden = true;
             }
@@ -1946,8 +1950,7 @@
                 var oCell = aMoved[0];
                 var oNode = this._findNode(oCell.getData().alias);
                 if (oNode) {
-                    var oBBox = oCell.getBBox();
-                    var sParent = this._findGroupAt({ x: oBBox.x + oBBox.width / 2, y: oBBox.y + Math.min(oBBox.height / 2, 30) }, oNode.alias);
+                    var sParent = this._findGroupAt(oCell.getBBox(), oNode.alias);
                     if ((oNode.group_parent_alias || null) !== sParent) {
                         oNode.group_parent_alias = sParent;
                         bChanged = true;
@@ -1987,12 +1990,21 @@
         },
 
         /**
-         * Returns the alias of the innermost group containing the point - excluding sMovingAlias and its members
+         * Returns the alias of the innermost group overlapping the rectangle - excluding sMovingAlias and its members
+         * 
+         * A single pixel of overlap is enough. If the rectangle overlaps multiple groups of the same depth, the one
+         * with the largest overlapping area wins. Groups completely covered by the rectangle are ignored: 
+         * a frame cannot become the child of a smaller group it covers.
+         * 
+         * @param {{x: number, y: number, width: number, height: number}} oRect
+         * @param {string|null} sMovingAlias
+         * @return {string|null}
          */
-        _findGroupAt: function (oPoint, sMovingAlias) {
+        _findGroupAt: function (oRect, sMovingAlias) {
             var oEditor = this;
             var sFound = null;
             var iDepthFound = -1;
+            var fAreaFound = 0;
             this._graphModel.nodes.forEach(function (oNode) {
                 if (!oEditor._isGroup(oNode) || (sMovingAlias && oEditor._isInside(oNode.alias, sMovingAlias))) {
                     return;
@@ -2002,24 +2014,42 @@
                     return;
                 }
                 var oBBox = oCell.getBBox();
-                if (oPoint.x >= oBBox.x && oPoint.x <= oBBox.x + oBBox.width && oPoint.y >= oBBox.y && oPoint.y <= oBBox.y + oBBox.height) {
-                    var iDepth = oEditor._getDepth(oNode);
-                    if (iDepth > iDepthFound) {
-                        iDepthFound = iDepth;
-                        sFound = oNode.alias;
-                    }
+                var fOverlapX = Math.min(oRect.x + oRect.width, oBBox.x + oBBox.width) - Math.max(oRect.x, oBBox.x);
+                var fOverlapY = Math.min(oRect.y + oRect.height, oBBox.y + oBBox.height) - Math.max(oRect.y, oBBox.y);
+                if (fOverlapX <= 0 || fOverlapY <= 0) {
+                    return;
+                }
+                var bCovered = oRect.x <= oBBox.x && oRect.y <= oBBox.y
+                    && oRect.x + oRect.width >= oBBox.x + oBBox.width && oRect.y + oRect.height >= oBBox.y + oBBox.height;
+                if (bCovered) {
+                    return;
+                }
+                var iDepth = oEditor._getDepth(oNode);
+                var fArea = fOverlapX * fOverlapY;
+                if (iDepth > iDepthFound || (iDepth === iDepthFound && fArea > fAreaFound)) {
+                    iDepthFound = iDepth;
+                    fAreaFound = fArea;
+                    sFound = oNode.alias;
                 }
             });
             return sFound;
         },
 
         _highlightDropTarget: function (oMovingCell) {
-            var oEditor = this;
             var sTarget = null;
             if (oMovingCell && this._selection.filter(function (oSel) { return oSel.kind === 'node'; }).length <= 1) {
-                var oBBox = oMovingCell.getBBox();
-                sTarget = this._findGroupAt({ x: oBBox.x + oBBox.width / 2, y: oBBox.y + Math.min(oBBox.height / 2, 30) }, oMovingCell.getData().alias);
+                sTarget = this._findGroupAt(oMovingCell.getBBox(), oMovingCell.getData().alias);
             }
+            this._setDropTarget(sTarget);
+        },
+
+        /**
+         * Highlights the group, that will receive the node being dragged (or removes the highlight if NULL)
+         * 
+         * @param {string|null} sTarget
+         */
+        _setDropTarget: function (sTarget) {
+            var oEditor = this;
             if (sTarget === this._dropTarget) {
                 return;
             }
