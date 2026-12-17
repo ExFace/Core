@@ -3,12 +3,15 @@ namespace exface\Core\Tests\PHPUnit\Unit\CommonLogic\DataSheets;
 
 use exface\Core\CommonLogic\DataSheets\DataSheet;
 use exface\Core\CommonLogic\Model\Attribute;
-use exface\Core\CommonLogic\Model\MetaObject;
 use exface\Core\CommonLogic\Model\Model;
 use exface\Core\CommonLogic\Model\Relation;
 use exface\Core\CommonLogic\Workbench;
+use exface\Core\DataConnectors\TransparentConnector;
 use exface\Core\DataTypes\RelationCardinalityDataType;
+use exface\Core\Factories\DataConnectionFactory;
 use exface\Core\Factories\DataSheetFactory;
+use exface\Core\Factories\MetaObjectFactory;
+use exface\Core\QueryBuilders\DummyQueryBuilder;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -17,6 +20,15 @@ use ReflectionProperty;
  */
 class DataSheetExtractSystemColumnsTest extends TestCase
 {
+    /**
+     * {@inheritDoc}
+     * @see TestCase::tearDown()
+     */
+    protected function tearDown() : void
+    {
+        MetaObjectFactory::clearCache(null, true, true);
+    }
+
     /**
      * Defaults retain base-object aggregates, exclude related columns and leave the source intact.
      */
@@ -71,9 +83,10 @@ class DataSheetExtractSystemColumnsTest extends TestCase
     {
         $workbench = new Workbench(['SERVER.INSTALLATION_NAME' => 'extract-system-columns-unit-test']);
         $workbench->getConfig()->loadConfigFile(dirname(__DIR__, 5) . '\\Config\\exface.Core.config.json');
-        $object = new MetaObject(new Model($workbench));
-        $object->setAlias('EXAMPLE');
-        $object->setNamespace('my.App');
+        $model = new Model($workbench);
+        (new ReflectionProperty(Workbench::class, 'mm'))->setValue($workbench, $model);
+        $connection = DataConnectionFactory::createFromPrototype($workbench, TransparentConnector::class);
+        $object = MetaObjectFactory::createTemporary($workbench, 'EXAMPLE', '', DummyQueryBuilder::class, $connection);
         foreach (['ID', 'NAME'] as $alias) {
             $attribute = new Attribute($object, $alias, $alias);
             $attribute->setSystem($alias === 'ID');
