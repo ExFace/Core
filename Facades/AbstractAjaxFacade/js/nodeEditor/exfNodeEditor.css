@@ -75,7 +75,7 @@
 .exf-ne-library-text small { font-size: 10px; color: var(--exf-ne-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Canvas */
-.exf-ne-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #f8fafc; }
+.exf-ne-canvas { --exf-ne-canvas-bg: #f8fafc; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--exf-ne-canvas-bg); }
 .exf-ne-graph { position: absolute; inset: 0; }
 .exf-ne-minimap { position: absolute; right: 10px; bottom: 10px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; overflow: hidden; }
 .exf-nodeeditor .x6-widget-minimap { background: #fff; }
@@ -93,6 +93,12 @@
 .exf-nodeeditor .x6-port-body { cursor: crosshair; transition: r .15s; }
 .exf-ne-readonly .x6-port-body { cursor: default; }
 .exf-nodeeditor .x6-port-body:hover, .exf-nodeeditor .exf-ne-magnet-available { fill: #ddd6fe; stroke: var(--exf-ne-accent); r: 7; }
+/* Override X6's inward label transforms without moving the port magnets. */
+.exf-nodeeditor .x6-port-label { stroke: var(--exf-ne-canvas-bg, #f8fafc); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
+.exf-nodeeditor .x6-port-left > .x6-port-label { transform: translate(-9px, -10px); text-anchor: end; }
+.exf-nodeeditor .x6-port-right > .x6-port-label { transform: translate(9px, -10px); text-anchor: start; }
+.exf-nodeeditor .x6-port-top > .x6-port-label { transform: translateY(-15px); }
+.exf-nodeeditor .x6-port-bottom > .x6-port-label { transform: translateY(17px); }
 .exf-nodeeditor .exf-ne-magnet-adsorbed { fill: var(--exf-ne-accent); }
 .exf-nodeeditor .x6-widget-snapline { color: var(--exf-ne-accent); }
 .exf-nodeeditor .x6-widget-selection-rubberband { border-color: var(--exf-ne-accent); background-color: #7c3aed14; }
