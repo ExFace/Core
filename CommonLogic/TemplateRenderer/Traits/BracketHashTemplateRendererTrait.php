@@ -16,6 +16,9 @@ use exface\Core\Interfaces\TemplateRenderers\TemplateRendererInterface;
  * be useful: pass a resolver with an empty namespace to `setDefaultPlaceholderResolver()`
  * and it will receive all the leftovers.
  * 
+ * Missing values are detected by placeholder name, regardless of unrelated resolver values.
+ * Unknown placeholders are preserved or rejected according to configuration.
+ * 
  * @author andrej.kabachnik
  *
  */
@@ -51,14 +54,14 @@ trait BracketHashTemplateRendererTrait
         
         // If there are placeholders left without values, see if there is a default resolver
         // and let it render the missing placeholders
-        if (count($phVals) < count($placeholders) && $defaultResolver = $this->getDefaultPlaceholderResolver()) {
-            $missingPhs = array_diff($placeholders, array_keys($phVals));
+        $missingPhs = array_diff($placeholders, array_keys($phVals));
+        if ($missingPhs !== [] && $defaultResolver = $this->getDefaultPlaceholderResolver()) {
             $phVals = array_merge($phVals, $defaultResolver->resolve($missingPhs));
         }
         
         // If there are still missing placeholders, either reinsert them or raise an error
-        if (count($phVals) < count($placeholders)) {
-            $missingPhs = array_diff($placeholders, array_keys($phVals));
+        $missingPhs = array_diff($placeholders, array_keys($phVals));
+        if ($missingPhs !== []) {
             if ($this->isIgnoringUnknownPlaceholders()) {
                 foreach ($missingPhs as $ph) {
                     $phVals[$ph] = '[#' . $ph . '#]';

@@ -1401,6 +1401,8 @@ class DataSheet implements DataSheetInterface
         
         // Check if the data source already contains rows with matching UIDs
         $update_ds = null;
+        // Rows created here are counted separately to avoid counting them again as updates below
+        $createdCnt = 0;
         /* @var int[] $rowIdxsToCreate array of row indexes of $this, that are to be created instead of an update */
         $rowIdxsToCreate = [];
         if ($create_if_uid_not_found === true) {
@@ -1438,7 +1440,7 @@ class DataSheet implements DataSheetInterface
                         $create_ds->addRow($this->getRow($emptyUidIdx), false, false);
                     }
                     try {
-                        $counter += $create_ds->dataCreate(false, $transaction);
+                        $createdCnt = $create_ds->dataCreate(false, $transaction);
                         // Now update the columns of the original sheet with values from the create-sheet
                         // on all rows, that previously did not have a UID value. Doing this for all
                         // mutual columns instead of just the UID ensures, that default values and
@@ -1520,10 +1522,9 @@ class DataSheet implements DataSheetInterface
         // FIXME #update-create-separation currently $update_ds is not created, so it will always be $this
         if($update_ds === null ) {
             $update_ds = $this;
-            $rowIdxsToUpdate = array_keys($this->getRows());
-        } else {
-            $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         }
+        // Rows, that existed before and are really updated (not just created above)
+        $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         
         // Fire OnBeforeUpdateDataEvent to allow additional checks, manipulations or custom update logic
         // Fire it after the create to be sure every row has UIDs now and are actually updates
@@ -1538,7 +1539,7 @@ class DataSheet implements DataSheetInterface
         
         // After all preparation is done, check to see if there are any rows to update left
         if ($update_ds->isEmpty()) {
-            return 0;
+            return $createdCnt;
         }
         
         // Create a query
@@ -1752,7 +1753,7 @@ class DataSheet implements DataSheetInterface
         $transaction->addDataConnection($connection);
         try {
             $result = $query->update($connection);
-            $counter += $result->getAffectedRowsCounter();
+            $updatedCnt = $result->getAffectedRowsCounter() ?? 0;
         } catch (\Throwable $e) {
             $transaction->rollback();
             $commit = false;
@@ -1783,7 +1784,7 @@ class DataSheet implements DataSheetInterface
         // Fire after events BEFORE commit - @see \exface\Core\Interfaces\DataSheets\DataSheetInterface
         // IDEA prevent commit or even roll back here if the event default is prevented?
         $update_ds->getWorkbench()->eventManager()->dispatch(
-            new OnUpdateDataEvent($update_ds, $transaction, $counter)
+            new OnUpdateDataEvent($update_ds, $transaction, $updatedCnt)
         );
         $this->getWorkbench()->eventManager()->dispatch(
             new OnSaveDataEvent($this, $transaction, OnBeforeSaveDataEvent::OPERATION_UPDATE)
@@ -1812,6 +1813,13 @@ class DataSheet implements DataSheetInterface
             }
         }
         */
+        
+        // Freshly created rows are also updated above, so they must not be counted twice: only rows
+        // that existed before can add to the update count.
+        if ($createdCnt > 0) {
+            $updatedCnt = min($updatedCnt, count($rowIdxsToUpdate));
+        }
+        $counter = $createdCnt + $updatedCnt;
         
         return $counter;
     }
@@ -3912,12 +3920,17 @@ class DataSheet implements DataSheetInterface
      * {@inheritDoc}
      * @see DataSheetInterface::extractSystemColumns()
      */
-    public function extractSystemColumns() : DataSheetInterface
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface
     {
         $copy = $this->copy();
         foreach ($copy->getColumns() as $col) {
-            if (! $col->isAttribute() || ! $col->getAttribute()->isSystem()) {
-                $copy->getColumns()->remove($col);
+            switch (true) {
+                case ! $col->isAttribute():
+                case ! $col->getAttribute()->isSystem():
+                case $keepAggregated === false && $col->hasAggregator():
+                case $keepRelated === false && $col->getAttribute()->isRelated():
+                    $copy->getColumns()->remove($col);
+                    break;
             }
         }
         return $copy;

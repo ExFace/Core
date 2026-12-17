@@ -11,6 +11,7 @@ use exface\Core\Widgets\ButtonGroup;
 use exface\Core\Widgets\Data;
 use exface\Core\Widgets\DataColumn;
 use exface\Core\Interfaces\Actions\ActionInterface;
+use exface\Core\Interfaces\Actions\iReplaceData;
 use exface\Core\Widgets\InputSelect;
 use exface\Core\Widgets\InputCombo;
 use exface\Core\Exceptions\Facades\FacadeLogicError;
@@ -84,6 +85,7 @@ use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
  * - success(data, textStatus, jqXHR)
  * - error(jqXHR, textStatus, errorThrown)
  * - bLoaded: bool // true after all constructors ran
+ * - bDataLoaded: bool // true if the current data was set from server data or a data getter (rows array), false after reset/empty
  * - bUserInputMerged: bool // true if the last loaded data contained merged unsaved user input (see buildJsUserInputPrefillAdder())
  * - _autoColumnWidth: bool 
  * 
@@ -1192,6 +1194,7 @@ JS;
         _cols: {$columnsJson},
         _rowNumberColName: $rowNumberColNameJs,
         _initData: [],
+        bDataLoaded: false,
         bUserInputMerged: false,
         _rowKeyColNames: {$this->buildJsRowKeyColumnNamesJson()},
         _userInputBaseline: null,
@@ -3118,6 +3121,13 @@ JS;
         $dataGetterFn = 'getData';
         
         switch (true) {
+            // Actions replacing data by filters (e.g. ReplaceData) need ALL rows and the filters of the configurator:
+            // rows matching the filters, that are not in the data anymore, will be deleted. This must be
+            // checked before all other cases as sending only selected or changed rows would delete all other rows!
+            case $action instanceof iReplaceData:
+                $data = $this->buildJsReplaceDataInput($action, $customMode);
+                break;
+                
             // If the button explicitly asks for only selected rows. This must be checked before the
             // automatic modes below as they would pass all rows to actions modifying data.
             case $customMode === DataButton::INPUT_ROWS_SELECTED:
@@ -3275,6 +3285,52 @@ JS;
     }
      
     /**
+     * Returns the JS expression for the data of a button with an action replacing data by filters (e.g. ReplaceData)
+     * 
+     * Actions replacing data delete all rows matching the filters, that are not part of the input data. Thus, they
+     * need all rows of the spreadsheet and the filters of its configurator.
+     * 
+     * **NOTE:** these are the filter values at the time of saving. If a filter changes after the data was loaded 
+     * (e.g. a hidden filter linked to another widget) without the spreadsheet being reloaded, the shown rows and 
+     * the filters sent to the server do not match anymore. The filters are not remembered at loading time.
+     * 
+     * The filters are omitted if the spreadsheet did not load data (or was emptied or is hidden and empty). The 
+     * action will refuse to replace anything then instead of deleting rows by wrong filters.
+     * 
+     * The code is based on the variables `aRows` and `jqEl` of `buildJsDataGetter()`.
+     * 
+     * @param iReplaceData $action
+     * @param string|null $customMode value of `input_rows` of the trigger button
+     * 
+     * @throws WidgetConfigurationError if the widget cannot be replaced safely
+     * @return string
+     */
+    protected function buildJsReplaceDataInput(iReplaceData $action, ?string $customMode) : string
+    {
+        $widget = $this->getWidget();
+        // Fails with a widget configuration error if the widget cannot be replaced safely. The same check 
+        // is performed by the action on the server every time it is called.
+        $action->validateInputWidget($widget, $customMode);
+        $configuratorElement = $this->getFacade()->getElement($widget->getConfiguratorWidget());
+        return <<<JS
+    (function(oWidget, oConfig){
+        var oData = {
+            oId: '{$widget->getMetaObject()->getId()}',
+            rows: aRows
+        };
+        if (oWidget.bDataLoaded !== true || (aRows.length === 0 && {$this->buildJsCheckHidden('jqEl')})) {
+            return oData;
+        }
+        if (oConfig.filters) {
+            oData.filters = oConfig.filters;
+        }
+        return oData;
+    })(jqEl[0].exfWidget, {$configuratorElement->buildJsDataGetter()})
+    
+JS;
+    }
+     
+    /**
      * 
      * {@inheritdoc}
      * @see AbstractJqueryElement::buildJsDataSetter()
@@ -3304,6 +3360,7 @@ JS;
     if (oData !== undefined && Array.isArray(oData.rows)) {
         aData = {$this->buildJsConvertDataToArray('oData.rows')}
         jqCtrl[0].exfWidget._initData = oData.rows;
+        jqCtrl[0].exfWidget.bDataLoaded = true;
         // If the server merged our unsaved changes, find the changed rows again and restore the initial
         // values of their changed cells. This keeps the cells marked as changed - e.g. for `input_rows: changed`.
         if (bUserInput && oBaseline) {
@@ -3323,6 +3380,7 @@ JS;
         }
     } else {
         jqCtrl[0].exfWidget._initData = [];
+        jqCtrl[0].exfWidget.bDataLoaded = false;
     }
     if (aData.length === 0) {
         for (var i = 0; i < {$this->getMinSpareRows()}; i++) {
@@ -3433,7 +3491,7 @@ JS;
      */
     public function buildJsDataResetter() : string
     {
-        return "(function(jqEl){ if (jqEl.length > 0) { jqEl[0].exfWidget.bUserInputMerged = false; jqEl[0].exfWidget._initData = []; jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
+        return "(function(jqEl){ if (jqEl.length > 0) { jqEl[0].exfWidget.bUserInputMerged = false; jqEl[0].exfWidget.bDataLoaded = false; jqEl[0].exfWidget._initData = []; jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
     }
 
     /**

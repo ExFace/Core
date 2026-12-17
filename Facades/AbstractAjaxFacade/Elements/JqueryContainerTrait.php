@@ -293,7 +293,8 @@ JS;
      * blocks user interaction, so we try to do it only when really necessary. In Dialog particularly, any action 
      * performed inside a nested dialog is considered to have an indirect effect on the object of the outer dialog. 
      * These effects do not lead to a refresh. Instead, the Dialog will only be refreshed if the action effects its 
-     * object or objects used by inner widgets explicitly.
+     * object or objects used by inner widgets explicitly. Effects with a relation path are always ignored, even if
+     * the relation is inherited and the effected object is the main object of the container.
      * 
      * ## Common examples
      * 

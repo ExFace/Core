@@ -5,56 +5,90 @@
 Big points
 
 - Markdown editing and display now use Markian Editor; the legacy Toast UI Editor has been replaced.
-- Fixed the unsaved changes warning of actions being switched off as soon as
-  it was read for the first time. Dialogs closed with the default Close button
-  did not warn about unsaved changes. This affected all facades and every action
-  with `confirmation_for_unsaved_changes`. Note that JEasyUI still does not warn about unsaved changes in default close buttons.
 - `ReadData` can now join additional data into its result via `joins` - similar to SQL JOINs, but working
   with data sheets of any data source. Joins support `left`, `right` and `inner` joins, multiple key columns
   (`join_on_columns`), source restrictions (`join_on_filters`) and mapped sources (`join_data_sheet_mapper`).
   This allows, for example, to show a row for every planned event even if it does not exist yet. The same
   improvements are available in the `joins` of every data mapper. See
   [ReadData joins](Docs/Creating_UIs/ReadData_joins.md).
-- Editable spreadsheets can keep unsaved changes while being refreshed: they send their rows as
-  user input and `ReadData` can merge them via `join_data_sheet: "[#~task:prefill#]"`. Changed cells
-  stay marked, so `input_rows: "changed"` keeps working. The spreadsheet finds its changed rows by the keys
-  of that join or by the new `row_key_attribute_aliases` of the `DataSpreadSheet`. See
-  [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
-- `NotifyingBehavior` can now react to multiple events via the new `notify_on_events` property.
-  Existing configurations with `notify_on_event` or `notify_on_action` work as before.
+- DataSheets now explicitly know, if they contain unsaved input. 
+  - `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
+    implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
+  - Editable spreadsheets can keep unsaved changes while being refreshed: they send their rows as
+    user input and `ReadData` can merge them via `join_data_sheet: "[#~task:prefill#]"`. Changed cells
+    stay marked, so `input_rows: "changed"` keeps working. The spreadsheet finds its changed rows by the keys
+    of that join or by the new `row_key_attribute_aliases` of the `DataSpreadSheet`. See
+    [ReadData joins](Docs/Creating_UIs/ReadData_joins.md#joining-unsaved-user-input).
+  - Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
+    for empty sheets with user input and skip `refresh_data_after_mapping` for them.
+- New action `exface.Core.ReplaceData` saves all rows of a `DataSpreadSheet` and deletes rows, that the
+  user removed from it - previously only spreadsheets saved as subsheets of a parent object did that.
+  See [Table widgets](Docs/Widgets/Data_widgets/Table_widgets.md#saving-spreadsheets-with-deleted-rows).
+  The action is supported for buttons of a `DataSpreadSheet` only. The property `require_filter_attributes` is
+  mandatory. Filters listed there must use the comparator `==`. Their value is written into rows
+  without a value for that attribute (e.g. the parent object), so the spreadsheet does not need a column for it.
+  The value must be a single value valid for the data type of the attribute - otherwise nothing is saved or deleted.
+- NEW generic workflow storage and node graph framework (phase P0 of the
+  [workflows roadmap](Docs/Roadmap/Workflows.md)): workflows and other node graphs can be stored in the new
+  objects `exface.Core.WORKFLOW`, `WORKFLOW_NODE` and `WORKFLOW_EDGE`, are listed in
+  `Administration > Metamodel > Workflows` and are exported with the model of their app. The new prototypes
+  `GenericNodeGraph` and `GenericWorkflow` with `GenericNode`, `GroupNode` and `GenericEdge` are loaded and
+  saved via the `NodeEditor` widget and its API middleware. The interactive editor is a facade-independent JS
+  library based on AntV X6 and Dagre - currently integrated in the jEasyUI facade.
 
-Changes to existing behavior
+Improvements
 
+- `GenerateModelFromDataSource` does not fail anymore if a table has multiple foreign keys pointing to the
+  same table - the second relation keeps its column-based alias instead of a duplicate one.
 - `[#~task:prefill#]` and `[#~task:data#]` now resolve to data sheet JSON. This also affects
   `CustomDataSourceQuery`.
-- Data mappers now carry the new `user_input` flag of data sheets over. They do not read anything
-  for empty sheets with user input and skip `refresh_data_after_mapping` for them.
 - `DataSheet::merge()` matches rows by position if both sheets have the same UIDs in the same order - this
-  also works for new rows without UIDs. If several rows without UIDs cannot be matched unambiguously, they are 
-  still joined by UID as before, but a warning is logged because these rows may be duplicated. This affects all 
-  callers of `merge()`: prefilling widgets (`iPrefillWidgetTrait`), `CreateData`
+  also works for new rows without UIDs. If several rows without UIDs cannot be matched unambiguously, they are still joined by UID as before, but a warning is logged because these rows may be duplicated. This affects all callers of `merge()`: prefilling widgets (`iPrefillWidgetTrait`), `CreateData`
   (with `ignore_related_objects_in_input_data`), `CallActionBehavior` and `CalculatingBehavior`.
+- `NotifyingBehavior` can now react to multiple events via the new `notify_on_events` property.
+  Existing configurations with `notify_on_event` or `notify_on_action` work as before.
 - `CalculatingBehavior` now uses `DataSheet::merge()` to write calculated values back into the event data. 
   Only if some rows without UIDs were not calculated (`only_if_data_matches_conditions`), the calculated rows are 
   written back by their position. This way, new rows without UIDs now receive calculated values too. Before,
   these rows could not be matched. Rows with UIDs are still matched by UID.
-- Dialogs and other containers no longer show "not refreshed to keep unsaved changes" after an action, that
-  handled the changes itself (e.g. `SaveData`): the changes are stored by then.
 - Dialogs with a `DataSpreadSheet` with unsaved changes are now refreshed by action effects (e.g. after adding
   a related object), if the spreadsheet loads its data via `ReadData` joining `[#~task:prefill#]`. The
   unsaved changes are merged back, so they do not block the refresh anymore.
-- UI5: a dialog being closed no longer shows "not refreshed to keep unsaved changes" for the effects of the
-  action, that opened it. Before, this toast appeared together with the success message of the action
-  performed in that dialog (e.g. "1 item created").
-- Buttons of a `DataSpreadSheet` with `input_rows: "selected"` now pass only the selected rows to the
-  action. Before, the automatic modes for actions modifying data took precedence and passed all rows.
-  Selected rows are now matched by their spreadsheet row index, so skipped empty rows do not shift the
-  selection anymore.
-- `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
-  Only task placeholders like `[#~task:prefill#]` are supported there.
+- Improved column and filter naming in UI5 data configurators to avoid visually duplicate entries.
+
+Important fixes
+
+- Improved handling refreshes of widgets when data is saved
+  - Fixed the unsaved changes warning of actions being switched off as soon as
+    it was read for the first time. Dialogs closed with the default Close button
+    did not warn about unsaved changes. This affected all facades and every action
+    with `confirmation_for_unsaved_changes`. Note that JEasyUI still does not warn about unsaved changes in default close buttons.
+  - Dialogs and other containers no longer show "not refreshed to keep unsaved changes" after an action, that handled the changes itself (e.g. `SaveData`): the changes are stored by then.
+  - UI5: a dialog being closed no longer shows "not refreshed to keep unsaved changes" for the effects of the
+    action, that opened it. Before, this toast appeared together with the success message of the action
+    performed in that dialog (e.g. "1 item created").
+  - Buttons of a `DataSpreadSheet` with `input_rows: "selected"` now pass only the selected rows to the
+    action. Before, the automatic modes for actions modifying data took precedence and passed all rows.
+    Selected rows are now matched by their spreadsheet row index, so skipped empty rows do not shift the
+    selection anymore.
+  - `ReadData` now throws an error for unknown placeholders in its `joins` instead of keeping them as text.
+    Only task placeholders like `[#~task:prefill#]` are supported there.
+  - Dialogs no longer reload after saving data of a related object if the relation is inherited (e.g. the dialog
+    is based on a child object, while the relation of the saved object points to its base object). Action
+    effects now keep the relation path **and** the inheriting `effected_object` together, so these effects
+    count as secondary. Widgets on the child and on the base object still get refreshed.
+- Fixed the row count in the success message of `SaveData` and `ReplaceData`: rows created while saving were
+  counted twice - as created and as updated again right after. `OnUpdateDataEvent` of
+  `DataSheet::dataUpdate()` with `$create_if_uid_not_found = true` (used by `dataSave()` and
+  `dataReplaceByFilters()`) now reports only the rows of the UPDATE query. Before, it contained the number of
+  rows created beforehand too.
 
 Breaking changes for developers
 
+- `DataConfigurator::getFilterableAttributes()` and `DataConfigurator::getSortableAttributes()`
+  now return `attribute_alias => caption` instead of `caption => attribute_alias`. Captions are
+  not unique, so keying by caption silently dropped attributes. Custom facades iterating over
+  these arrays must swap key and value: `foreach (... as $alias => $caption)`.
 - `DataSheetInterface` has two new methods: `hasUserInput()` and `setUserInput(bool $value)`. Custom data sheet
   implementations outside of the Core must add them. Classes extending `DataSheet` are not affected.
 

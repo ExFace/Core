@@ -27,9 +27,21 @@ If both sides contain changes, reconcile them before synchronizing.
 
 ## Preferred workflow: edit the model directly
 
-Prefer the tools from `axenox.GenAI.ModelReadWrite` when the required
-operation and component are accessible. Having a read tool does not imply
-write access. Follow the tool's declared permissions and input schema.
+**If the `WorkbenchMCP` server is available, use its tools for all metamodel
+reads and writes.** They come from `axenox.GenAI.ModelReadWrite` and apply
+the regular DataSheet logic: behaviors, validation, permissions and
+concurrency checks. Do not write ad-hoc PHP scripts or raw SQL against the
+model DB for changes these tools can perform.
+
+- The tools may be deferred. Before concluding a tool is missing, search for
+  it by its exact name (e.g. `WorkbenchMCP WriteModelData`). A search
+  returning other tools does not mean the tool is unavailable - search again
+  or call it directly once its schema is loaded.
+- Having a read tool does not imply write access. Follow each tool's declared
+  allowed operations, allowed objects and input schema.
+- Use scripts or other workarounds only for operations the tools do not
+  support (e.g. deletes, model generation, SQL migrations) - and say so
+  explicitly when doing it.
 
 1. Use `FindObject` or `GetComponent` to identify the component and confirm
    the metamodel object and attribute aliases. Use `ReadModelData` to read the
@@ -43,8 +55,9 @@ write access. Follow the tool's declared permissions and input schema.
    app once after all DB edits are complete. No import or repair is needed to
    apply changes already in the model DB.
 
-If the tools cannot perform the required change, prefer another supported
-direct workflow, such as the administration UI or DataSheets. For read-only
+If the tools are unavailable or cannot perform the required change, prefer
+another supported direct workflow, such as the administration UI, CLI actions
+(`vendor/bin/action`) or DataSheets. For read-only
 work, fall back to the app's model JSON if dedicated read tools are unavailable.
 
 For changes made by any direct workflow, export from

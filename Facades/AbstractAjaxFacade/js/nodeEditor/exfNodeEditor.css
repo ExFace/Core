@@ -1,0 +1,135 @@
+/* exfNodeEditor - styles for the NodeEditor widget. Facade independent. */
+.exf-nodeeditor {
+    --exf-ne-ink: #333;
+    --exf-ne-muted: #777;
+    --exf-ne-accent: #7c3aed;
+    --exf-ne-line: #dfdfdf;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 300px;
+    box-sizing: border-box;
+    color: var(--exf-ne-ink);
+    font-size: 12px;
+    background: #fff;
+    border: 1px solid var(--exf-ne-line);
+    outline: none;
+}
+.exf-nodeeditor *, .exf-nodeeditor *::before, .exf-nodeeditor *::after { box-sizing: border-box; }
+.exf-nodeeditor button, .exf-nodeeditor input, .exf-nodeeditor textarea { font: inherit; }
+.exf-nodeeditor [hidden] { display: none !important; }
+.exf-nodeeditor.exf-ne-maximized { position: fixed; inset: 0; z-index: 9000; border: 0; }
+
+/* Busy spinner overlay - created by the facade element (see NodeEditorTrait::buildJsBusyIconShow()) */
+.exf-ne-busy { position: absolute; inset: 0; z-index: 9100; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.6); cursor: progress; }
+.exf-ne-busy-spinner { width: 40px; height: 40px; border: 4px solid #e0d4fb; border-top-color: #7c3aed; border-radius: 50%; animation: exf-ne-spin 0.8s linear infinite; }
+/* Spinner covering only the node library: anchored to the left edge of the body, width set by the JS */
+.exf-ne-busy-library { right: auto; z-index: 5; }
+.exf-ne-busy-library .exf-ne-busy-spinner { width: 24px; height: 24px; border-width: 3px; }
+/* Spinner inside a node that waits for the server - the node is inactive meanwhile */
+.exf-ne-node-busy rect { fill: rgba(255, 255, 255, 0.7); pointer-events: all; cursor: progress; }
+.exf-ne-node-busy-spinner { fill: none; stroke: #7c3aed; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 16 47; transform-box: fill-box; transform-origin: center; animation: exf-ne-spin 0.8s linear infinite; pointer-events: none; }
+@keyframes exf-ne-spin { to { transform: rotate(360deg); } }
+
+/* Toolbar */
+.exf-ne-toolbar { display: flex; flex-wrap: wrap; align-items: center; padding: 2px 4px; border-bottom: 1px solid var(--exf-ne-line); flex-shrink: 0; }
+.exf-ne-btn-group { display: inline-flex; align-items: center; gap: 1px; padding: 0 5px; border-right: 1px solid #e6e6e6; }
+.exf-ne-btn-group:last-child { border-right: 0; }
+.exf-ne-btn-group-right { margin-left: auto; border-right: 0; border-left: 1px solid #e6e6e6; }
+.exf-ne-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: #555; cursor: pointer; font-size: 14px; }
+.exf-ne-btn:hover:not(:disabled) { background: #f1f1f1; border-color: #e2e2e2; }
+.exf-ne-btn:disabled { color: #c2c2c2; cursor: default; }
+.exf-ne-btn:focus-visible { outline: 2px solid #a68ae4; outline-offset: 1px; }
+.exf-ne-btn-text { font-size: 12px; height: auto; padding: 5px 10px; }
+.exf-ne-btn-primary { background: var(--exf-ne-accent); color: #fff; }
+.exf-ne-btn-primary:hover:not(:disabled) { background: #6d28d9; border-color: #6d28d9; }
+.exf-ne-btn-save.exf-ne-btn-active { color: var(--exf-ne-accent); background: #f3edff; border-color: #ddd6fe; }
+.exf-ne-caret { display: inline-block; width: 0; height: 0; margin-left: 2px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; }
+.exf-ne-toolbar-label { min-width: 38px; text-align: center; font-size: 10px; color: var(--exf-ne-muted); }
+
+/* Menus */
+.exf-ne-menu { position: fixed; z-index: 99999; min-width: 160px; padding: 4px; border: 1px solid var(--exf-ne-line); background: #fff; box-shadow: 0 2px 10px #0002; font-size: 12px; }
+.exf-ne-menu button { display: block; width: 100%; padding: 7px 16px; border: 0; background: #fff; text-align: left; cursor: pointer; color: #333; font: inherit; }
+.exf-ne-menu button:hover { background: #eee; }
+.exf-ne-menu .exf-ne-danger { color: #b00020; }
+
+/* Body */
+.exf-ne-body { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px; flex: 1; min-height: 0; }
+.exf-ne-readonly .exf-ne-body { grid-template-columns: minmax(0, 1fr) 210px; }
+.exf-ne-readonly .exf-ne-library { display: none; }
+.exf-ne-panel-title { margin: 2px 0 8px; font-size: 12px; font-weight: bold; color: #444; }
+.exf-ne-muted { color: var(--exf-ne-muted); line-height: 1.5; }
+
+/* Library */
+.exf-ne-library { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 8px; border-right: 1px solid var(--exf-ne-line); }
+.exf-ne-library-hint { margin-bottom: 8px; font-size: 11px; color: var(--exf-ne-muted); line-height: 1.4; }
+.exf-ne-library-group { margin-bottom: 10px; }
+.exf-ne-library-group-title { margin: 4px 0 6px; font-size: 10px; letter-spacing: .5px; text-transform: uppercase; color: #94a3b8; }
+.exf-ne-library-item { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 5px; padding: 7px 6px; border: 1px solid var(--exf-ne-line); background: #fff; text-align: left; color: #444; cursor: grab; }
+.exf-ne-library-item:hover { border-color: var(--exf-ne-accent); background: #faf8fe; }
+.exf-ne-library-icon { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 4px; background: #f1f5f9; font-size: 13px; }
+.exf-ne-library-text { display: grid; gap: 2px; min-width: 0; }
+.exf-ne-library-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exf-ne-library-text small { font-size: 10px; color: var(--exf-ne-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Canvas */
+.exf-ne-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #f8fafc; }
+.exf-ne-graph { position: absolute; inset: 0; }
+.exf-ne-minimap { position: absolute; right: 10px; bottom: 10px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; overflow: hidden; }
+.exf-nodeeditor .x6-widget-minimap { background: #fff; }
+.exf-nodeeditor .x6-widget-minimap-viewport { border: 1px solid var(--exf-ne-accent); }
+.exf-nodeeditor .x6-widget-minimap-viewport-zoom { border: 1px solid var(--exf-ne-accent); background: #fff; }
+.exf-ne-empty { position: absolute; top: 35%; left: 10%; right: 10%; text-align: center; color: var(--exf-ne-muted); pointer-events: none; }
+.exf-ne-drop-preview { position: absolute; box-sizing: border-box; border: 2px dashed currentColor; border-radius: 6px; background: color-mix(in srgb, currentColor 15%, transparent); pointer-events: none; z-index: 5; }
+.exf-ne-drop-preview[hidden] { display: none; }
+.exf-ne-empty strong, .exf-ne-empty span { display: block; margin: 10px; }
+.exf-nodeeditor .x6-node { cursor: grab; }
+.exf-ne-readonly .x6-node { cursor: pointer; }
+.exf-nodeeditor .x6-node-selected > rect:first-child { stroke: var(--exf-ne-accent); stroke-width: 2; }
+.exf-nodeeditor .x6-node.exf-ne-drop-target > rect:first-child { fill: #ede3ff; stroke: #6200ee; stroke-width: 3; }
+.exf-nodeeditor .x6-edge-selected > path:nth-child(2) { stroke-width: 3; }
+.exf-nodeeditor .x6-port-body { cursor: crosshair; transition: r .15s; }
+.exf-ne-readonly .x6-port-body { cursor: default; }
+.exf-nodeeditor .x6-port-body:hover, .exf-nodeeditor .exf-ne-magnet-available { fill: #ddd6fe; stroke: var(--exf-ne-accent); r: 7; }
+.exf-nodeeditor .exf-ne-magnet-adsorbed { fill: var(--exf-ne-accent); }
+.exf-nodeeditor .x6-widget-snapline { color: var(--exf-ne-accent); }
+.exf-nodeeditor .x6-widget-selection-rubberband { border-color: var(--exf-ne-accent); background-color: #7c3aed14; }
+
+/* Details sidebar */
+.exf-ne-sidebar { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 8px 10px; border-left: 1px solid var(--exf-ne-line); }
+.exf-ne-details-title { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: #1e293b; overflow-wrap: anywhere; }
+.exf-ne-prop { margin-bottom: 8px; }
+.exf-ne-prop > label { display: block; margin-bottom: 2px; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; }
+.exf-ne-prop > div { overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.4; }
+.exf-ne-ports { margin: 0; padding: 0; list-style: none; }
+.exf-ne-ports li { margin-bottom: 3px; }
+.exf-ne-ports small { color: var(--exf-ne-muted); }
+.exf-ne-port-dir { display: inline-block; min-width: 26px; padding: 0 4px; border-radius: 3px; font-size: 9px; text-align: center; background: #e2e8f0; color: #475569; }
+.exf-ne-port-out { background: #ede9fe; color: #6d28d9; }
+.exf-ne-details-actions { margin-top: 6px; }
+.exf-ne-details-actions .exf-ne-btn { border-color: var(--exf-ne-line); }
+.exf-ne-help { margin-top: auto; padding-top: 10px; font-size: 10px; line-height: 1.5; color: #94a3b8; }
+
+/* Status bar */
+.exf-ne-statusbar { display: flex; justify-content: space-between; gap: 20px; padding: 4px 10px; border-top: 1px solid var(--exf-ne-line); font-size: 11px; color: var(--exf-ne-muted); flex-shrink: 0; }
+.exf-ne-status-dirty { color: var(--exf-ne-accent); font-weight: 600; }
+
+/* Built-in modal editor */
+.exf-ne-modal-overlay { position: absolute; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: #0f172a40; }
+.exf-ne-modal { display: flex; flex-direction: column; width: min(560px, 92%); max-height: 92%; background: #fff; box-shadow: 0 6px 24px #0004; }
+.exf-ne-modal-title { padding: 10px 16px; font-size: 13px; font-weight: bold; border-bottom: 1px solid var(--exf-ne-line); }
+.exf-ne-modal-body { padding: 8px 16px; overflow: auto; }
+.exf-ne-modal-body label { display: block; margin: 10px 0 4px; color: #444; }
+.exf-ne-modal-body input, .exf-ne-modal-body textarea { display: block; width: 100%; padding: 6px; border: 1px solid var(--exf-ne-line); border-bottom-color: #c2c2c2; background: #fff; color: #222; }
+.exf-ne-modal-body input:focus, .exf-ne-modal-body textarea:focus { outline: 0; border-bottom-color: var(--exf-ne-accent); }
+.exf-ne-modal-body .exf-ne-code { font: 12px/1.5 Consolas, monospace; tab-size: 4; resize: vertical; }
+.exf-ne-modal-error { min-height: 16px; margin-top: 6px; color: #b00020; white-space: pre-wrap; }
+.exf-ne-modal-buttons { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 16px; border-top: 1px solid var(--exf-ne-line); }
+
+@media (max-width: 760px) {
+    .exf-ne-body { grid-template-columns: 130px minmax(0, 1fr); }
+    .exf-ne-sidebar { display: none; }
+    .exf-ne-readonly .exf-ne-body { grid-template-columns: minmax(0, 1fr); }
+}

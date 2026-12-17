@@ -60,6 +60,8 @@
         "npm-asset/github-markdown-css": "^5.9",
         "npm-asset/pele": "^1.13",
         "npm-asset/svg-pan-zoom": "^3.6.2",
+        "npm-asset/antv--x6": "^3.1.8",
+        "npm-asset/dagrejs--dagre": "^3.1.4",
         "justinrainbow/json-schema": "^5.2",
         "composer/semver": "^3",
         "softcreatr/jsonpath": "~0.7",

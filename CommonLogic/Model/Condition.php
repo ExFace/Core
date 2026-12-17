@@ -563,6 +563,7 @@ class Condition implements ConditionInterface
         $expression = null;
         $expressionStr = null;
         $expressionUnknownAsString = true;
+        $value = null;
         switch (true) {
             case $uxon->hasProperty('expression') === true:
                 $expressionStr = $uxon->getProperty('expression');
