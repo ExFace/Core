@@ -59,6 +59,7 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
  * - getData() : array - returns the current array of data rows
  * - getDataChanged() : array - returns only the rows the user actually changed (uses the change earmark)
  * - getChangedRowIndexes() : Object - map {rowIdx: true} of rows with at least one earmarked (changed) cell
+ * - getSelectedRowIndexes() : array - indexes of the selected rows (empty if nothing is selected)
  * - getDataLastLoaded() : array - returns the array of data rows as received from the server or dataGetter.
  * - getColumnName(iColIdx) : string
  * - getColumnIndex(string colName) : int
@@ -75,7 +76,8 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
  * - markSentRowsHandled() : bool - leaves the remembered rows out when the unsaved changes are merged into refreshed data; FALSE if nothing was remembered
  * - validateValue(iCol, iRow, mValue) : mixed
  * - validateCell(cell, iCol, iRow, mValue, bParseValue) : mixed
- * - validateAll() : void
+ * - validateAll(aOnlyRowIdxs) : void - validates all rows or only the given row indexes (e.g. those an action receives)
+ * - hasInvalidCells(aOnlyRowIdxs) : bool - checks for invalid cells in all rows or only in the given row indexes
  * - refreshConditionalColumnVisibility() : void
  * - refreshConditionalProperties();
  * - isDropdownValueValid (iCol, iRow, mValue = null) : bool // checks if the current dropdown value (or a passed parameter) is valid in the filter context
@@ -1630,7 +1632,10 @@ JS;
 
             return mValue;
         },
-        validateAll: function() {
+        /**
+         * Validates all rows or only the given row indexes (e.g. only those an action will receive)
+         */
+        validateAll: function(aOnlyRowIdxs) {
             if (this.getDoNotValidate() === true) {
                 return;
             }
@@ -1645,6 +1650,9 @@ JS;
                 var aCells = [];
                 // Spare rows cannot be invalid
                 if (iRowIdx >= iDataCnt - iSpareRows) {
+                    return;
+                }
+                if (Array.isArray(aOnlyRowIdxs) && aOnlyRowIdxs.indexOf(iRowIdx) === -1) {
                     return;
                 }
                 
@@ -1663,6 +1671,26 @@ JS;
                     });
                 }
             });
+        },
+        getSelectedRowIndexes: function() {
+            return this.getJExcel().getSelectedRows(true) || [];
+        },
+        /**
+         * Returns TRUE if there are invalid cells in all rows or only in the given row indexes
+         */
+        hasInvalidCells: function(aOnlyRowIdxs) {
+            if (! Array.isArray(aOnlyRowIdxs)) {
+                return $(this._dom).find('.exf-spreadsheet-invalid').length > 0;
+            }
+            var bInvalid = false;
+            $(this._dom).find('tbody td.exf-spreadsheet-invalid').each(function(){
+                var sY = this.getAttribute('data-y');
+                if (sY !== null && aOnlyRowIdxs.indexOf(parseInt(sY, 10)) !== -1) {
+                    bInvalid = true;
+                    return false;
+                }
+            });
+            return bInvalid;
         },
         refreshConditionalColumnVisibility: function(bForce) {
             for (var i in this._cols) {
@@ -3267,6 +3295,128 @@ JS;
     }
         
     /**
+     * Determines, which rows of the spreadsheet an action will receive
+     * 
+     * Returns one of the `DataButton::INPUT_ROWS_*` constants - either the explicitly configured `input_rows`
+     * of the button or the mode determined automatically for the action:
+     * 
+     * - `SELECTED` - only selected rows
+     * - `CHANGED` - only changed rows
+     * - `ALL` - all rows (also for actions replacing data by filters - they need additional filters, but
+     * that is handled separately)
+     * - `NONE` - no rows
+     * - `ALL_AS_SUBSHEET` - all rows wrapped in a subsheet of another object
+     * - `AUTO` - none of the above: read actions get configurator data (filters, etc.), all other actions
+     * get the selected rows like a regular table would do
+     * 
+     * The order of the checks is important: the first match wins.
+     * 
+     * @param ActionInterface|null $action
+     * @return string
+     */
+    protected function getInputRowsScope(?ActionInterface $action = null) : string
+    {
+        $widget = $this->getWidget();
+        $widgetObj = $widget->getMetaObject();
+        
+        // Actions replacing data by filters need all rows: rows not being in the data anymore will be deleted
+        if ($action instanceof iReplaceData) {
+            return DataButton::INPUT_ROWS_ALL;
+        }
+        
+        $customMode = $this->getInputRowsMode($action);
+        
+        if ($customMode === DataButton::INPUT_ROWS_SELECTED || $customMode === DataButton::INPUT_ROWS_CHANGED) {
+            return $customMode;
+        }
+        if ($customMode === DataButton::INPUT_ROWS_ALL || $action === null) {
+            return DataButton::INPUT_ROWS_ALL;
+        }
+        
+        $dataObj = $this->getMetaObjectForDataGetter($action);
+        $relPathToParent = $widget->getObjectRelationPathToParent();
+        $hasRelToParent = $relPathToParent !== null && $relPathToParent->isEmpty() === false && $relPathToParent->getEndObject()->isExactly($dataObj);
+        $isEditableModifier = $widget->isEditable() && $action->implementsInterface('iModifyData');
+        
+        // The action is based on the same object (really the same one, not even a self-relation)
+        if ($isEditableModifier && $dataObj->is($widgetObj) && ! $hasRelToParent) {
+            return DataButton::INPUT_ROWS_ALL;
+        }
+        if ($customMode === DataButton::INPUT_ROWS_NONE) {
+            return DataButton::INPUT_ROWS_NONE;
+        }
+        if ($customMode === DataButton::INPUT_ROWS_ALL_AS_SUBSHEET
+            || ($isEditableModifier && (! $dataObj->is($widgetObj) || $hasRelToParent) && $action->getInputMapper($widgetObj) === null)
+        ) {
+            return DataButton::INPUT_ROWS_ALL_AS_SUBSHEET;
+        }
+        return DataButton::INPUT_ROWS_AUTO;
+    }
+    
+    /**
+     * Returns the `input_rows` mode explicitly configured in the button of the action (if any)
+     * 
+     * @param ActionInterface|null $action
+     * @return string|NULL one of the `DataButton::INPUT_ROWS_*` constants or NULL if not configured
+     */
+    protected function getInputRowsMode(?ActionInterface $action = null) : ?string
+    {
+        if ($action !== null && $action->isDefinedInWidget() && $action->getWidgetDefinedIn() instanceof DataButton) {
+            return $action->getWidgetDefinedIn()->getInputRows();
+        }
+        return null;
+    }
+    
+    /**
+     * Returns a JS expression with the indexes of the rows to validate for the given action
+     * 
+     * The expression is `undefined` if all rows must be validated. It is an array of row indexes if the
+     * action receives only some rows:
+     * 
+     * - selected rows for `input_rows: selected` and for actions with the automatic mode. The latter get the
+     * selected rows too, so without a selection there is nothing to validate.
+     * - changed rows for `input_rows: changed`
+     * - no rows for `input_rows: none` and for read actions: they do not receive any rows, but filters from
+     * the configurator - invalid cells must not block them
+     * 
+     * The expression needs the variable `oWidget` pointing to the JS widget object (`exfWidget`)
+     * 
+     * @param ActionInterface|null $action
+     * @param string|null $scope the result of getInputRowsScope() if already known
+     * @return string
+     */
+    protected function buildJsRowIdxsToValidate(?ActionInterface $action = null, ?string $scope = null) : string
+    {
+        $scope = $scope ?? $this->getInputRowsScope($action);
+        switch (true) {
+            case $scope === DataButton::INPUT_ROWS_SELECTED:
+            case $scope === DataButton::INPUT_ROWS_AUTO && ! $this->isReadAction($action):
+                return 'oWidget.getSelectedRowIndexes()';
+            case $scope === DataButton::INPUT_ROWS_CHANGED:
+                return 'Object.keys(oWidget.getChangedRowIndexes()).map(Number)';
+            case $scope === DataButton::INPUT_ROWS_NONE:
+            case $scope === DataButton::INPUT_ROWS_AUTO:
+                return '[]';
+            default:
+                return 'undefined';
+        }
+    }
+    
+    /**
+     * Returns TRUE if the action reads data and gets filters from the configurator instead of rows
+     * 
+     * This is only relevant for the scope `INPUT_ROWS_AUTO`: read actions get configurator data, while all other
+     * actions get the selected rows. Data getter and validation must use the same check.
+     * 
+     * @param ActionInterface|null $action
+     * @return bool
+     */
+    protected function isReadAction(?ActionInterface $action = null) : bool
+    {
+        return $action instanceof iReadData;
+    }
+    
+    /**
      *
      * {@inheritdoc}
      * @see AbstractJqueryElement::buildJsDataGetter()
@@ -3289,17 +3439,13 @@ JS;
         }
         $colNamesJson = json_encode(array_values(array_unique($colNames)));
         
-        if ($action !== null && $action->isDefinedInWidget() && $action->getWidgetDefinedIn() instanceof DataButton) {
-            $customMode = $action->getWidgetDefinedIn()->getInputRows();
-        } else {
-            $customMode = null;
-        }
-        
-        $relPathToParent = $widget->getObjectRelationPathToParent();
+        $customMode = $this->getInputRowsMode($action);
         
         // By default all rows are passed to the action. If the button explicitly requests only
         // changed rows via `input_rows: changed`, use the getDataChanged() getter instead.
         $dataGetterFn = 'getData';
+        $scope = $this->getInputRowsScope($action);
+        $rowIdxsToValidateJs = $this->buildJsRowIdxsToValidate($action, $scope);
         
         switch (true) {
             // Actions replacing data by filters (e.g. ReplaceData) need ALL rows and the filters of the configurator:
@@ -3311,7 +3457,7 @@ JS;
                 
             // If the button explicitly asks for only selected rows. This must be checked before the
             // automatic modes below as they would pass all rows to actions modifying data.
-            case $customMode === DataButton::INPUT_ROWS_SELECTED:
+            case $scope === DataButton::INPUT_ROWS_SELECTED:
                 $dataGetterFn = 'getDataSelected';
                 $data = <<<JS
     {
@@ -3323,7 +3469,7 @@ JS;
                 break;
                 
             // If the button explicitly asks for only changed rows
-            case $customMode === DataButton::INPUT_ROWS_CHANGED:
+            case $scope === DataButton::INPUT_ROWS_CHANGED:
                 $dataGetterFn = 'getDataChanged';
                 $data = <<<JS
     {
@@ -3334,17 +3480,9 @@ JS;
 JS;
                 break;
                 
-            // If there is no action or the action 
-            case $customMode === DataButton::INPUT_ROWS_ALL:
-            case $action === null:
-            // Or the action is based on the same object (really the same one, not
-            // even a self-relation)
-            case $widget->isEditable() 
-            && $action->implementsInterface('iModifyData')
-            && (
-                $dataObj->is($widgetObj)
-                && ($relPathToParent === null || $relPathToParent->isEmpty() || $relPathToParent->getEndObject()->isExactly($dataObj) === false)
-            ):
+            // If there is no action or the action is based on the same object (really the same one, not
+            // even a self-relation) - see getInputRowsScope()
+            case $scope === DataButton::INPUT_ROWS_ALL:
                 $data = <<<JS
     {
         oId: '{$widgetObj->getId()}',
@@ -3355,21 +3493,14 @@ JS;
                 break;
                 
             // If the button requires none of the rows explicitly
-            case $customMode === DataButton::INPUT_ROWS_NONE:
+            case $scope === DataButton::INPUT_ROWS_NONE:
                 return '{}';
                 
             // If we have an action, that 
             // - is based on another object OR the same object with an explicitly defined relation
             // - AND does not have an input mapper for
             // the widgets's object, the data should become a subsheet.
-            case $customMode === DataButton::INPUT_ROWS_ALL_AS_SUBSHEET:
-            case $widget->isEditable() 
-            && $action->implementsInterface('iModifyData')
-            && (
-                ! $dataObj->is($widgetObj) 
-                || ($relPathToParent !== null && $relPathToParent->isEmpty() === false && $relPathToParent->getEndObject()->isExactly($dataObj))
-            )
-            && $action->getInputMapper($widgetObj) === null:
+            case $scope === DataButton::INPUT_ROWS_ALL_AS_SUBSHEET:
                 // If the action is based on the same object as the widget's parent, use the widget's
                 // logic to find the relation to the parent. Otherwise try to find a relation to the
                 // action's object and throw an error if this fails.
@@ -3416,7 +3547,7 @@ JS;
                 
             // If we are reading, than we need the special data from the configurator
             // widget: filters, sorters, etc.
-            case $action instanceof iReadData:
+            case $scope === DataButton::INPUT_ROWS_AUTO && $this->isReadAction($action):
                 return $this->getFacade()->getElement($widget->getConfiguratorWidget())->buildJsDataGetter($action);
             
             // In all other cases, get the selected rows as a regular table would do
@@ -3442,10 +3573,11 @@ JS;
             // we only validate once when getting the data here
             // then we set the flag back to true
             if (jqEl[0].exfWidget.getDoNotValidate() === true){
-                jqEl[0].exfWidget.setDoNotValidate(false);
-                jqEl[0].exfWidget.refreshConditionalProperties();
-                jqEl[0].exfWidget.validateAll();
-                jqEl[0].exfWidget.setDoNotValidate(true);
+                var oWidget = jqEl[0].exfWidget;
+                oWidget.setDoNotValidate(false);
+                oWidget.refreshConditionalProperties();
+                oWidget.validateAll({$rowIdxsToValidateJs});
+                oWidget.setDoNotValidate(true);
             }
 
             var aRows;            
@@ -4241,10 +4373,36 @@ JS;
     }
     
     /**
+     * Validates all rows of the spreadsheet and returns TRUE if there are no invalid cells.
      * 
-     * @return string
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsValidator()
      */
     public function buildJsValidator(?string $valJs = null) : string
+    {
+        return $this->buildJsValidatorForRows('undefined');
+    }
+    
+    /**
+     * Validates only the rows, that the given action will receive (e.g. only selected rows).
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsValidatorForAction()
+     */
+    public function buildJsValidatorForAction(?ActionInterface $action = null) : string
+    {
+        return $this->buildJsValidatorForRows($this->buildJsRowIdxsToValidate($action));
+    }
+    
+    /**
+     * Builds the validator JS for the given rows: it validates them and returns TRUE if none is invalid.
+     * 
+     * Rows with invalid cells outside of the given rows do not make the result FALSE. 
+     * 
+     * @param string $rowIdxsJs JS expression with row indexes or `undefined` for all rows (needs `oWidget`)
+     * @return string
+     */
+    protected function buildJsValidatorForRows(string $rowIdxsJs) : string
     {
         // Make sure to avoid errors if JExcel is not (yet) initialized in the DOM
         // This might happen for example if it is placed inside a (temporary) invisible
@@ -4258,14 +4416,33 @@ JS;
     if (jqExcel.length === 0) {
         return bRequired ? false : true;
     }
-    jqExcel[0].exfWidget.validateAll();
-    return jqExcel.find('.exf-spreadsheet-invalid').length === 0;
+    var oWidget = jqExcel[0].exfWidget;
+    var aRowIdxs = {$rowIdxsJs};
+    oWidget.validateAll(aRowIdxs);
+    return ! oWidget.hasInvalidCells(aRowIdxs);
 })({$this->buildJsJqueryElement()})
 
 JS;
     }
     
+    /**
+     * Validates all rows and highlights the invalid cells - without showing a message.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsValidationError()
+     */
     public function buildJsValidationError()
+    {
+        return $this->buildJsValidationErrorForRows('undefined');
+    }
+    
+    /**
+     * Builds the JS to validate the given rows and highlight their invalid cells.
+     * 
+     * @param string $rowIdxsJs JS expression with row indexes or `undefined` for all rows (needs `oWidget`)
+     * @return string
+     */
+    protected function buildJsValidationErrorForRows(string $rowIdxsJs) : string
     {
         $required = $this->getWidget() instanceof iCanBeRequired ? $this->getWidget()->isRequired() : false;
         $bRequiredJs = $required ? 'true' : 'false';
@@ -4276,10 +4453,27 @@ JS;
     if (jqExcel.length === 0) {
         return bRequired ? false : true;
     }
-    jqExcel[0].exfWidget.validateAll();
+    var oWidget = jqExcel[0].exfWidget;
+    oWidget.validateAll({$rowIdxsJs});
 })({$this->buildJsJqueryElement()})
 
 JS;
+    }
+    
+    /**
+     * Shows an error message in addition to highlighting invalid cells.
+     * 
+     * Used when a button is placed directly at the spreadsheet. Buttons of a surrounding container
+     * (e.g. a dialog) show the message of the container and only highlight the cells via 
+     * buildJsValidationError() - this avoids duplicate messages.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Facades\AbstractAjaxFacade\Elements\AbstractJqueryElement::buildJsValidationErrorOnTrigger()
+     */
+    public function buildJsValidationErrorOnTrigger(?ActionInterface $action = null)
+    {
+        $message = $this->escapeString($this->getWorkbench()->getCoreApp()->getTranslator()->translate('WIDGET.DATASPREADSHEET.VALIDATION_FAILED'));
+        return $this->buildJsValidationErrorForRows($this->buildJsRowIdxsToValidate($action)) . ';' . $this->buildJsShowMessageError($message);
     }
     
     protected function buildJsCheckHidden(string $jqElement) : string

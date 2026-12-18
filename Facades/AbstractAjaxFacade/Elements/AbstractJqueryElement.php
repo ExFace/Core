@@ -931,6 +931,20 @@ JS;
     {
         return 'true';
     }
+    
+    /**
+     * Returns an inline JS snippet which validates only the data, that the given action will receive.
+     * 
+     * Elements, that can pass only a part of their data to an action (e.g. selected rows), should
+     * override this method to ignore invalid data that is not used by the action.
+     * 
+     * @param ActionInterface|null $action
+     * @return string
+     */
+    public function buildJsValidatorForAction(?ActionInterface $action = null) : string
+    {
+        return $this->buildJsValidator();
+    }
 
     /**
      * Returns a JavaScript snippet which handles the situation where the widget is invalid e.g.
@@ -942,6 +956,21 @@ JS;
     public function buildJsValidationError()
     {
         return '';
+    }
+    
+    /**
+     * Returns JS to handle invalid input when a button uses this element directly as its input widget.
+     * 
+     * Containers show their own summary message when validating their children, so children only
+     * highlight errors via buildJsValidationError(). Elements, that do not show a message themselves
+     * can override this method to do so for the direct-button case. 
+     * 
+     * @param ActionInterface|null $action
+     * @return string
+     */
+    public function buildJsValidationErrorOnTrigger(?ActionInterface $action = null)
+    {
+        return $this->buildJsValidationError();
     }
     
     /**

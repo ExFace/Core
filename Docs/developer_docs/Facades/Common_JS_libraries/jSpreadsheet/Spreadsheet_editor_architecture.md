@@ -169,6 +169,15 @@ The wired jExcel events (all in `buildJsJExcelInit()`):
 `exf-spreadsheet-change` (the change earmark). `validateAll` is the full‑table pass used on
 submit / undo / redo. Details and performance: `Spreadsheet_validation_performance.md`.
 
+`validateAll(aOnlyRowIdxs)` and `hasInvalidCells(aOnlyRowIdxs)` accept an optional list of row
+indexes. A button validates only the rows its action receives: `getInputRowsScope($action)`
+decides this (same logic as `buildJsDataGetter()`) and `buildJsValidatorForAction($action)`
+passes the selected or changed row indexes. Actions without input rows (`input_rows: none`, read
+actions) validate nothing. Invalid cells in other rows do not block the action.
+If a button is placed directly at the spreadsheet, `buildJsValidationErrorOnTrigger($action)`
+additionally shows a message. Containers (e.g. dialogs) show their own message and only
+highlight cells via `buildJsValidationError()`, so users get a single message.
+
 ### 5.2 Conditional properties (`disabled_if` / `required_if` / `invalid_if`)
 `conditionize()` per column evaluates the conditions and toggles cell state. A full pass is
 `refreshConditionalProperties()`. Because a full pass per keystroke is `O(rows × cols)`,

@@ -16,7 +16,7 @@ The relevant methods on `exfWidget`:
 | --- | --- | --- |
 | `validateValue(iCol, iRow, mValue)` | one cell | runs the column `validator` function |
 | `validateCell(cell, iCol, iRow, ...)` | one cell | validate + required check + DOM class writes |
-| `validateAll()` | whole table | `rows x cols`, one `getCell()` DOM lookup + `validateCell` each |
+| `validateAll(aOnlyRowIdxs)` | whole table, or only the given rows | `rows x cols`, one `getCell()` DOM lookup + `validateCell` each. With `aOnlyRowIdxs` (e.g. the selected rows an action receives) only those rows are visited, but `getData()` still reads the whole table |
 | `refreshConditionalProperties()` | whole table | all cols -> `conditionize()`, then all autocomplete cols x all rows -> `isDropdownValueValid()` |
 | `conditionize(oWidget)` (per column) | column or per-cell | evaluates `disabled_if` / `required_if` |
 
@@ -30,7 +30,9 @@ The relevant methods on `exfWidget`:
 - `onundo` / `onredo` -> `validateAll()` (FULL)
 - data load (`setData`) -> `refreshConditionalProperties()` (FULL)
 - `dataGetter` when `do_not_validate_dynamically` is set -> `refreshConditionalProperties()`
-  + `validateAll()`
+  + `validateAll()` (only the rows the action receives)
+- a button validates before calling its action -> `validateAll()` + `hasInvalidCells()`, only for the
+  rows the action receives (selected or changed rows) - see `buildJsValidatorForAction()`
 - any linked external widget change -> `refreshConditionalProperties()` (FULL)
 
 The dominant problem: `refreshConditionalProperties()` runs the entire table on every
