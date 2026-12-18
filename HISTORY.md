@@ -30,6 +30,11 @@ Big points
   its rows before the refresh and merges the changed cells into the new data in the front-end (UI5 and
   jEasyUI). Changed cells stay marked, so `input_rows: "changed"` keeps working. See the
   [roadmap](Docs/Roadmap/Lazy_refresh_with_user_data/index.md).
+- `DataSpreadSheet` can now render colors in information columns: non-editable columns with a `ColorIndicator` or
+  `ProgressBar` as cell widget are displayed as such in UI5 and jEasyUI - including color scales, hint and text
+  scales, color bindings to other columns and progress texts bound to an attribute. Stored cell values, copy/paste
+  and export still contain the raw values. See
+  [spreadsheet editor architecture](Docs/developer_docs/Facades/Common_JS_libraries/jSpreadsheet/Spreadsheet_editor_architecture.md).
 
 Improvements
 
@@ -51,6 +56,8 @@ Improvements
   unsaved changes are merged back, so they do not block the refresh anymore.
 - A `DataSpreadSheet` with `lazy_loading_merges_user_data` keeps the unsaved changes of all other rows if an action 
   with `input_rows: "selected"` (e.g. deleting selected rows) is performed. Only the selected rows are treated as handled.
+- Text colors on colored backgrounds in `ColorIndicator` and `ProgressBar` are now chosen the same way in
+  spreadsheets and in regular widgets - according to the facade option `WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE`.
 - Improved column and filter naming in UI5 data configurators to avoid visually duplicate entries.
 
 Important fixes

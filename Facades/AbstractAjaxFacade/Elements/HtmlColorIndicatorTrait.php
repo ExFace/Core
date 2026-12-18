@@ -109,13 +109,16 @@ HTML;
         $tpl = json_encode(
             $this->buildHtmlIndicator('exfph-val', 'exfph-text', 'exfph-hint', 'exfph-color')
         );
+        $config = $this->getFacade()->getConfig();
+        $preference = $config->hasOption('WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE')
+            ? (float) $config->getOption('WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE') : 0.5;
         $semanticColors = ($this->getFacade() instanceof AbstractAjaxFacade) ? $this->getFacade()->getSemanticColors() : [];
         $semanticColorsJs = json_encode(empty($semanticColors) ? new \stdClass() : $semanticColors);
         $dataType = $this->getWidget()->getValueDataType();
         $jsEmptyText = $this->getFacade()->getDataTypeFormatter($dataType)->getJsEmptyText('null');
         $hintsJson = "{}";
         $textColorJs = $this->getWidget()->getFill() && !$this->getWidget()->getColorOnly()
-            ? "(!sColor || sColor === 'transparent' ? 'inherit' : exfColorTools.pickTextColorForBackgroundColor(sColor))"
+            ? "(!sColor || sColor === 'transparent' ? 'inherit' : exfColorTools.pickTextColorForBackgroundColor(sColor, {$preference}))"
             : "'inherit'";
 
         if ($dataType instanceof EnumDataTypeInterface) {
