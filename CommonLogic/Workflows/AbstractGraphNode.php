@@ -4,6 +4,7 @@ namespace exface\Core\CommonLogic\Workflows;
 use exface\Core\CommonLogic\Traits\ICanBeConvertedToUxonTrait;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
+use exface\Core\Interfaces\Workflows\GraphGateInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
@@ -33,13 +34,7 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     /**
      * Read-only properties exported for the NodeEditor - they are ignored when importing UXON
      */
-    const READ_ONLY_PROPERTIES = ['class', 'is_group', 'type_caption', 'pinned', 'pinned_port_alias', 'icon_only', 'group_kind', 'required_members'];
-    
-    /**
-     * Pinned nodes are placed by the editor on the inner left or right edge of their group
-     */
-    const PINNED_LEFT = 'left';
-    const PINNED_RIGHT = 'right';
+    const READ_ONLY_PROPERTIES = ['class', 'is_group', 'type_caption', 'group_kind', 'gate_icons'];
     
     /**
      * Group kinds, that the editor draws differently from regular groups
@@ -71,6 +66,19 @@ abstract class AbstractGraphNode implements GraphNodeInterface
         if ($uxon !== null) {
             $this->importUxonObject($uxon);
         }
+    }
+    
+    /**
+     * Returns the UXON properties, that the UXON editor should not suggest for this prototype
+     * 
+     * These are the common properties managed by the NodeEditor itself. Prototypes can add properties,
+     * that they inherit, but do not support - e.g. `ports` of groups.
+     * 
+     * @return string[]
+     */
+    public static function getUxonPropertiesHidden() : array
+    {
+        return static::COMMON_PROPERTIES;
     }
     
     /**
@@ -302,43 +310,6 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     }
     
     /**
-     * Returns the inner side of its group, that the node is pinned to - or NULL for regular nodes.
-     * 
-     * Pinned nodes are built-in parts of their group: the editor places them automatically on the
-     * left or right edge of the group, connects them to a port of the group and does not let users
-     * move or delete them. The loop uses them for the start of every iteration (left) and for
-     * the collectors of its results (right).
-     * 
-     * @return string|NULL
-     */
-    public function getPinnedSide() : ?string
-    {
-        return null;
-    }
-    
-    /**
-     * Returns the alias of the port of the parent group, that a pinned node is connected to
-     * 
-     * @return string|NULL
-     */
-    public function getPinnedPortAlias() : ?string
-    {
-        return null;
-    }
-    
-    /**
-     * Returns TRUE if the editor should draw the node as a bare icon - without name and type
-     * 
-     * This is meant for pinned nodes, that are fully defined by their group - e.g. the start of a loop.
-     * 
-     * @return bool
-     */
-    public function isIconOnly() : bool
-    {
-        return false;
-    }
-    
-    /**
      * Returns the kind of a group, if the editor should draw it in a special way - e.g. `loop`
      * 
      * @return string|NULL
@@ -349,16 +320,35 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     }
     
     /**
-     * Returns templates (UXON) of the pinned nodes, that this group needs in order to be complete
+     * Returns the gates of the node: ports on the border of a group, that are connectable from inside too.
      * 
-     * The editor creates the missing ones inside the group when the group is added or changed and
-     * removes pinned nodes, that are not required anymore.
+     * See `GraphGateInterface` for details. Simple nodes have no gates.
      * 
-     * @return UxonObject[]
+     * @return GraphGateInterface[]
      */
-    public function getRequiredMembers() : array
+    public function getGates() : array
     {
-        return [];
+        $gates = [];
+        foreach ($this->getPorts() as $port) {
+            if ($port instanceof GraphGateInterface) {
+                $gates[] = $port;
+            }
+        }
+        return $gates;
+    }
+    
+    /**
+     * Returns the icon to show inside the given gate: its own icon or a default of the node
+     * 
+     * Override this method to give gates default icons depending on their purpose - e.g. a play icon
+     * for the start of a loop. If NULL is returned, the editor shows the first letter of the gate name.
+     * 
+     * @param GraphGateInterface $gate
+     * @return string|NULL
+     */
+    public function getGateIcon(GraphGateInterface $gate) : ?string
+    {
+        return $gate->getIcon();
     }
     
     /**
@@ -381,34 +371,18 @@ abstract class AbstractGraphNode implements GraphNodeInterface
             $uxon->setProperty('is_group', true);
         }
         $uxon->setProperty('type_caption', $this->getTypeName());
-        if (null !== $pinned = $this->getPinnedSide()) {
-            $uxon->setProperty('pinned', $pinned);
-            $uxon->setProperty('pinned_port_alias', $this->getPinnedPortAlias());
-            if ($this->isIconOnly()) {
-                $uxon->setProperty('icon_only', true);
-            }
-        }
         if (null !== $groupKind = $this->getGroupKind()) {
             $uxon->setProperty('group_kind', $groupKind);
         }
-        $members = $this->getRequiredMembers();
-        if (! empty($members)) {
-            $uxon->setProperty('required_members', array_map(function (UxonObject $member) {
-                return $member->toArray();
-            }, $members));
-        }
-        // Nodes with fixed ports do not store them, but the editor needs them
-        $ports = $this->getPorts();
-        if (! empty($ports) && ! $uxon->hasProperty('ports') && ! $this->exportUxonConfig()->hasProperty('ports')) {
-            $uxon->setProperty('ports', array_map(function (GraphPortInterface $port) {
-                return $port->exportUxonObject()->toArray();
-            }, $ports));
-        }
-        // Nodes with a fixed look do not store it, but the editor needs it
-        foreach (['icon' => $this->getIcon(), 'icon_set' => $this->getIconSet(), 'color' => $this->getColor()] as $prop => $val) {
-            if ($val !== null && ! $uxon->hasProperty($prop) && ! $this->exportUxonConfig()->hasProperty($prop)) {
-                $uxon->setProperty($prop, $val);
+        // The icons of gates may depend on other configuration, so they are exported separately (read-only)
+        $gateIcons = [];
+        foreach ($this->getGates() as $gate) {
+            if (null !== $icon = $this->getGateIcon($gate)) {
+                $gateIcons[$gate->getAlias()] = $icon;
             }
+        }
+        if (! empty($gateIcons)) {
+            $uxon->setProperty('gate_icons', $gateIcons);
         }
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);

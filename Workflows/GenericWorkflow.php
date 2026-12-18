@@ -4,7 +4,6 @@ namespace exface\Core\Workflows;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
-use exface\Core\Workflows\Nodes\CountNode;
 use exface\Core\Workflows\Nodes\GenericGroupNode;
 use exface\Core\Workflows\Nodes\GenericLoopNode;
 use exface\Core\Workflows\Nodes\GenericNode;
@@ -99,19 +98,6 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     'diagram' => ['width' => 320, 'height' => 180]
                 ],
                 [
-                    'class' => '\\' . GenericLoopNode::class,
-                    'name' => 'For each',
-                    'ports' => [
-                        ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
-                        ['alias' => 'count', 'name' => 'Count', 'direction' => 'out', 'position' => 'right'],
-                        ['alias' => 'failed', 'name' => 'Failed', 'direction' => 'out', 'position' => 'bottom']
-                    ],
-                    'collectors' => [
-                        'count' => ['class' => '\\' . CountNode::class]
-                    ],
-                    'diagram' => ['width' => 560, 'height' => 240]
-                ],
-                [
                     'class' => $nodeClass,
                     'name' => 'If-Else',
                     'type_name' => 'IfElse',
@@ -140,16 +126,32 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
             'nodes' => [
                 [
                     'class' => $nodeClass,
+                    'type_name' => 'GenericNode',
                     'name' => 'Generic node',
+                    'description' => 'Use this node as a placeholder for simple nodes to be developed in future. Replace type_name with the future node type, add any UXON properties you will need.',
                     'icon' => 'square-o',
                     'color' => self::COLOR_GENERIC
                 ],
                 [
                     'class' => '\\' . GenericGroupNode::class,
+                    'type_name' => 'GenericGroup',
                     'name' => 'Generic group',
                     'icon' => 'object-group',
                     'color' => self::COLOR_GENERIC,
                     'diagram' => ['width' => 320, 'height' => 180]
+                ],
+                [
+                    'class' => '\\' . GenericLoopNode::class,
+                    'type_name' => 'GenericLoop',
+                    'name' => 'Generic loop',
+                    'icon' => 'repeat',
+                    'color' => self::COLOR_GENERIC,
+                    'gates' => [
+                        ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
+                        ['alias' => 'count', 'name' => 'Count', 'direction' => 'out', 'position' => 'right', 'collector' => 'count'],
+                        ['alias' => 'failed', 'name' => 'Failed', 'direction' => 'out', 'position' => 'bottom', 'collector' => 'failures']
+                    ],
+                    'diagram' => ['width' => 560, 'height' => 240]
                 ]
             ]
         ]));

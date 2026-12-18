@@ -6,6 +6,9 @@ use exface\Core\Interfaces\iCanBeConvertedToUxon;
 /**
  * Common interface for ports - the points on the border of a node, that edges can connect to
  * 
+ * Regular ports can only be connected from the outside of their node. Gates (see `GraphGateInterface`) are
+ * special ports of groups, that can be connected from both sides of the border of the group.
+ * 
  * @author Andrej Kabachnik
  *
  */

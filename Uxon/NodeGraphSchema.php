@@ -34,7 +34,7 @@ class NodeGraphSchema extends UxonSchema
     {
         switch (true) {
             case is_a($prototypeClass, AbstractGraphNode::class, true):
-                return AbstractGraphNode::COMMON_PROPERTIES;
+                return $prototypeClass::getUxonPropertiesHidden();
             case is_a($prototypeClass, AbstractGraphEdge::class, true):
                 return AbstractGraphEdge::COMMON_PROPERTIES;
             case is_a($prototypeClass, AbstractNodeGraph::class, true):

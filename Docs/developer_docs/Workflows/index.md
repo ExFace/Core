@@ -4,14 +4,52 @@
 
 - [NodeEditor widget](../Facades/Common_JS_libraries/NodeEditor.md)
 
-## Groups with built-in parts: loops
+## Ports and gates
 
-A group node can have *pinned* nodes: built-in parts, that the NodeEditor creates and places automatically on the inner left or right edge of the group. Users cannot move or delete them - they go away with their group.
+Edges connect nodes via *ports* and *gates*. Both are referenced by their alias in the edge (`from_port_alias`, `to_port_alias`) and both have a `direction` (`in` or `out`) and a `position` (side of the node). The difference is, where they can be connected from:
 
-The `GenericLoopNode` (a placeholder for a loop over data rows) uses this:
+| | Port | Gate |
+| - | ---- | ---- |
+| Used by | simple nodes (`ports`) | groups and loops (`gates`) |
+| Prototype | `GenericPort` (`GraphPortInterface`) | `GenericGate` (`GraphGateInterface`) |
+| Looks like | small dot | big bubble with an icon |
+| Connectable from | outside only | outside and inside |
+| Icon | no | `icon` of the gate or a default of the group |
 
-- A `StartLoopNode` is pinned to the left edge and shown as a bare icon. It is connected to the in-port of the loop and starts every iteration. Nodes inside the loop connect to its out-port `item`.
-- Every out-port of the loop (except the failure port `failed`, see `failure_port_alias`) has a collector pinned to the right edge. It aggregates the results of all iterations and is connected to the out-port. The default is the `LastValueNode`, the `CountNode` is another one. Select collectors per port in `collectors`. Every collector prototype decides, what to return for zero iterations (`value_if_empty`).
-- Loops can be nested: the pinned nodes of an inner loop stay inside it.
+A gate is used from both sides of the border of its group:
 
-The loop tells the editor which pinned nodes it needs (`required_members`). The editor creates missing ones when the loop is added or changed and removes those, whose port is gone. To make another group work this way, override `getRequiredMembers()` and `getGroupKind()` of the `AbstractGraphNode`. Pinned nodes override `getPinnedSide()` and `getPinnedPortAlias()`.
+- An **in-gate** receives edges from the outside and starts edges to the nodes inside the group.
+- An **out-gate** collects edges from the nodes inside the group and starts edges to the outside.
+
+Consequences for app designers:
+
+- Simple nodes have ports only. Groups have gates only - `ports` are rejected for groups.
+- A group without gates is just a frame: edges cross its border and connect directly to the nodes inside it.
+- A group with gates is a boundary with explicit inputs and outputs. Edges from inside may only connect its gates with nodes of this group (including nested ones). The graph validation and the editor reject other edges.
+
+## Loops
+
+The `GenericLoopNode` (a placeholder for a loop over data rows) is a group with gates. Its gates (`LoopGate`) also define, what happens with the results of the iterations - everything is configured in `gates`:
+
+- Every in-gate is a *start* (play icon). Connect the previous step to it from the outside and draw edges from it to the first nodes inside the loop - they are started for every iteration.
+- Every out-gate is a *collector*. It aggregates the results of all iterations: draw edges from the last nodes inside the loop to it and continue the workflow from it on the outside. Its `collector` is `last_value` by default; other collectors are `count`, `collect_rows` and `combine_json`. `value_if_empty` changes the result for zero iterations. The icon depends on the collector.
+- An out-gate with `collector` = `failures` is a *failure* gate (warning icon). It collects failed iterations: errors inside the loop lead there automatically, edges from nodes inside mark an iteration as failed explicitly.
+- Loops can be nested: the gates of an inner loop stay inside it.
+
+```json
+"gates": [
+    {"alias": "in", "direction": "in", "position": "left"},
+    {"alias": "count", "name": "Count", "direction": "out", "position": "right", "collector": "count"},
+    {"alias": "failed", "name": "Failed", "direction": "out", "position": "bottom", "collector": "failures"}
+]
+```
+
+Set `icon` in a gate to replace its default icon. Icons can be names of the facade icon set or SVG markup.
+
+## Implementing groups with gates
+
+- Return `GraphGateInterface` instances from `getPorts()` of the group. `AbstractGraphNode::getGates()` filters them.
+- Override `AbstractGraphNode::getGateIcon()` to give gates default icons depending on their purpose. These icons are exported read-only as `gate_icons`, so they are not stored with the configuration.
+- Override `getGroupKind()` if the editor should draw the group in a special way (e.g. `loop`).
+
+The NodeEditor reads `gates` and `gate_icons` from the exported node data, draws all gates as bubbles and reserves a lane for them inside the group. The bubble size is set by `GATE_RADIUS` in `exfNodeEditor.js`.

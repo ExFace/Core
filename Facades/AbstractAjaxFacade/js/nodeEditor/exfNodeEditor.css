@@ -54,6 +54,8 @@
 .exf-ne-menu button { display: block; width: 100%; padding: 7px 16px; border: 0; background: #fff; text-align: left; cursor: pointer; color: #333; font: inherit; }
 .exf-ne-menu button:hover { background: #eee; }
 .exf-ne-menu .exf-ne-danger { color: #b00020; }
+.exf-ne-menu button:disabled { color: #aaa; cursor: default; background: #fff; }
+.exf-ne-menu .exf-ne-menu-header { padding: 6px 16px 4px; color: #888; font-size: 11px; white-space: nowrap; }
 
 /* Body */
 .exf-ne-body { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px; flex: 1; min-height: 0; }
@@ -103,6 +105,12 @@
 .exf-nodeeditor .x6-port-top > .x6-port-label { transform: translateY(-15px); }
 .exf-nodeeditor .x6-port-bottom > .x6-port-label { transform: translateY(17px); }
 .exf-nodeeditor .exf-ne-magnet-adsorbed { fill: var(--exf-ne-accent); }
+/* Gate bubbles keep their size and icon visible while connecting */
+.exf-nodeeditor .exf-ne-gate-circle { cursor: crosshair; }
+.exf-ne-readonly .exf-ne-gate-circle { cursor: default; }
+.exf-nodeeditor .exf-ne-gate-circle.exf-ne-magnet-available,
+.exf-nodeeditor .exf-ne-gate-circle.exf-ne-magnet-adsorbed,
+.exf-nodeeditor .exf-ne-gate-circle:hover { fill: #ede9fe; stroke: var(--exf-ne-accent); stroke-width: 3; }
 .exf-nodeeditor .x6-widget-snapline { color: var(--exf-ne-accent); }
 .exf-nodeeditor .x6-widget-selection-rubberband { border-color: var(--exf-ne-accent); background-color: #7c3aed14; }
 

@@ -27,6 +27,8 @@
  * a dialog was opened. The dialog must pass its data back via `editor.applyEditorData(data)` when the user 
  * confirms it. If not provided (or `false` is returned), a simple built-in editor is used.
  * - `onError(error)` - shows errors, `onChange(editor)` - called after every change, `onBusy(bool, route)`.
+ * - `onEffects(effects)` - called after saving with the action effects (`effected_object`, `handles_changes`) of all 
+ * objects changed on the server - allows other widgets to refresh.
  * 
  * Usage:
  * 
@@ -51,19 +53,19 @@
     var GROUP_PADDING = 24;
     var GROUP_MIN_WIDTH = 320;
     var GROUP_MIN_HEIGHT = 180;
-    // Pinned nodes (e.g. start and collectors of a loop) sit on the inner edges of their group
-    var GATE_WIDTH = 150;
-    var GATE_HEIGHT = 44;
-    var GATE_MARGIN = 16;
-    var GATE_MIN_PITCH = 132;
+    // Gates (e.g. start and collectors of a loop) are ports of a group, that connect both sides of its border:
+    // the outside workflow and the members inside the group. They are drawn as big bubbles with an icon inside.
+    var GATE_RADIUS = 13;
+    // Space kept free inside the group next to its gates
+    var GATE_LANE = GATE_RADIUS + 36;
+    // Minimum distance between gates on the same side
+    var GATE_MIN_PITCH = 64;
     // Edges shorter than this (in px) get no waypoint handles
     var EDGE_HANDLES_MIN_LENGTH = 150;
     var GRID = 10;
     var HISTORY_MAX = 100;
     var SHAPE_NODE = 'exf-ne-node';
     var SHAPE_GROUP = 'exf-ne-group';
-    // Pinned nodes are not obstacles for edges: they sit right next to the ports of their group
-    var SHAPE_GATE = 'exf-ne-gate';
     var COLOR_DEFAULT = '#2563eb';
     var COLOR_GROUP = '#7c3aed';
     var COLOR_EDGE = '#64748b';
@@ -83,9 +85,10 @@
         PASTE_INVALID: 'This is not the JSON of a workflow!',
         ZOOM_IN: 'Zoom in', ZOOM_OUT: 'Zoom out', FIT: 'Fit to screen', MAXIMIZE: 'Maximize', RESTORE: 'Restore size',
         LIBRARY: 'Nodes', LIBRARY_HINT: 'Drag a node onto the canvas or click it to add it.', LIBRARY_EMPTY: 'No node templates available',
-        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GROUP: 'Group',
+        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GATES: 'Gates', GROUP: 'Group',
         FROM: 'From', TO: 'To', VERSION: 'Version', NODES: 'Nodes', EDGES: 'Connections',
         PORT_IN: 'in', PORT_OUT: 'out',
+        PORT_POSITION: 'Move port to', PORT_LEFT: 'Left', PORT_RIGHT: 'Right', PORT_TOP: 'Top', PORT_BOTTOM: 'Bottom',
         EMPTY_CANVAS: 'This graph is empty', EMPTY_CANVAS_HINT: 'Drag nodes from the library on the left onto the canvas. Connect them by dragging from an out-port to an in-port.',
         UNSAVED_CHANGES: 'Unsaved changes', SAVED: 'Saved', LOADING: 'Loading...', READ_ONLY: 'Read-only',
         CONFIRM_RESET: 'Discard all unsaved changes and reload the graph?',
@@ -119,7 +122,6 @@
         }
         X6.Graph.registerNode(SHAPE_NODE, { inherit: 'rect', markup: aNodeMarkup }, true);
         X6.Graph.registerNode(SHAPE_GROUP, { inherit: 'rect', markup: aNodeMarkup }, true);
-        X6.Graph.registerNode(SHAPE_GATE, { inherit: 'rect', markup: aNodeMarkup }, true);
         bShapesRegistered = true;
     }
 
@@ -141,6 +143,22 @@
             return false;
         }
         return sIconSet === 'svg' || sIconSet === 'svg_colored' || /^\s*<svg[\s>]/i.test(sIcon);
+    }
+
+    /**
+     * Returns a data URL to show SVG markup in an SVG `image` - monochrome icons are painted in the given color
+     *
+     * Like `svgIconStyle()`, this does not execute scripts in the SVG.
+     */
+    function svgImageUrl(sSvg, sColor) {
+        var sMarkup = String(sSvg).trim();
+        if (!/<svg[^>]+xmlns\s*=/i.test(sMarkup)) {
+            sMarkup = sMarkup.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+        }
+        if (sColor && !/<svg[^>]*\sfill\s*=/i.test(sMarkup)) {
+            sMarkup = sMarkup.replace(/<svg/i, '<svg fill="' + String(sColor).replace(/"/g, '') + '"');
+        }
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sMarkup);
     }
 
     /**
@@ -243,17 +261,37 @@
     }
 
     /**
-     * Returns the width of a pinned node: icon-only nodes are round, the others are pills
+     * Returns all connectors of a node: its ports and its gates (copies marked with `gate: true`)
+     * 
+     * Simple nodes have `ports`, groups have `gates`. Both are connected by edges the same way - via alias.
      */
-    function gateWidth(oNode) {
-        return oNode.icon_only ? GATE_HEIGHT : GATE_WIDTH;
+    function connectorsOf(oNode) {
+        var aResult = ((oNode && oNode.ports) || []).slice();
+        ((oNode && oNode.gates) || []).forEach(function (oGate) {
+            aResult.push(Object.assign({ gate: true }, oGate));
+        });
+        return aResult;
     }
 
     /**
-     * Returns the width of the lane, that pinned nodes need on one side of their group (0 if there are none)
+     * Returns the port or gate of a node with the given alias or NULL
      */
-    function laneWidth(aPinned) {
-        return aPinned.length > 0 ? Math.max.apply(null, aPinned.map(gateWidth)) + 2 * GATE_MARGIN : 0;
+    function findConnector(oNode, sAlias) {
+        return connectorsOf(oNode).find(function (oConn) { return oConn.alias === sAlias; }) || null;
+    }
+
+    /**
+     * Returns the gates of a node, that are placed on the given side
+     */
+    function gatesOnSide(oNode, sSide) {
+        return ((oNode && oNode.gates) || []).filter(function (oGate) { return portSide(oGate) === sSide; });
+    }
+
+    /**
+     * Returns the size of the lane inside a group, that its gates need on the given side (0 if there are none)
+     */
+    function laneSize(oNode, sSide) {
+        return gatesOnSide(oNode, sSide).length > 0 ? GATE_LANE : 0;
     }
 
     function portId(sDirection, sAlias) {
@@ -300,6 +338,7 @@
             onChange: null,
             onBusy: null,
             onSaved: null,
+            onEffects: null,
             canEdit: { node: true, edge: true, graph: true },
             translations: {},
             toolbar: null,
@@ -428,6 +467,7 @@
             }
             return this._call('workflow/save', { data: this.getData() }, true)
                 .then(function (oGraph) {
+                    oEditor._takeEffects(oGraph);
                     var aSelected = oEditor._selection.slice();
                     oEditor._graphModel = oEditor._normalizeGraph(oGraph);
                     // Start a new history: older states have outdated timestamps and would fail to save
@@ -596,15 +636,12 @@
                             oEditor._setNodeBusy(oTarget.key, false);
                             oEditor._replaceNode(oTarget.key, oNode);
                             oEditor._editTarget = { kind: 'node', key: oNode.alias };
-                            return oEditor._syncPinnedMembers(oNode.alias).then(function () { return oNode; });
-                        }, function (oError) {
-                            oEditor._setNodeBusy(oTarget.key, false);
-                            throw oError;
-                        })
-                        .then(function (oNode) {
                             oEditor._commit([{ kind: 'node', key: oNode.alias }]);
                             oEditor._restoreFocus();
                             return oNode;
+                        }, function (oError) {
+                            oEditor._setNodeBusy(oTarget.key, false);
+                            throw oError;
                         });
                 case 'edge':
                     delete oChanged._id;
@@ -654,57 +691,10 @@
             return this._call('node/render', { data: this.getData(), node: oNode })
                 .then(function (oRendered) {
                     oEditor._graphModel.nodes.push(oRendered);
-                    return oEditor._syncPinnedMembers(oRendered.alias).then(function () { return oRendered; });
-                })
-                .then(function (oRendered) {
                     oEditor._commit([{ kind: 'node', key: oRendered.alias }]);
                     oEditor._ensureVisible(oRendered.alias);
                     return oRendered;
                 });
-        },
-
-        /**
-         * Makes sure, that a group has exactly the pinned nodes it requires (see `required_members` of the node)
-         * 
-         * A loop, for example, needs a start node and a collector for every out-port. Missing nodes are created
-         * by the server inside the group, pinned nodes that are not required anymore (e.g. because their port was 
-         * removed) are deleted together with their connections.
-         * 
-         * @param {string} sAlias
-         * @return {Promise<boolean>} resolves to TRUE if the model was changed - the caller must commit it
-         */
-        _syncPinnedMembers: function (sAlias) {
-            var oEditor = this;
-            var oGroup = this._findNode(sAlias);
-            if (!oGroup || !Array.isArray(oGroup.required_members) || oGroup.required_members.length === 0) {
-                return Promise.resolve(false);
-            }
-            var fnKey = function (oItem) { return oItem.pinned + ':' + oItem.pinned_port_alias; };
-            var aPinned = this._getChildren(sAlias).filter(function (oChild) { return oEditor._isPinned(oChild); });
-            var oRequired = {};
-            var oExisting = {};
-            oGroup.required_members.forEach(function (oMember) { oRequired[fnKey(oMember)] = true; });
-            aPinned.forEach(function (oChild) { oExisting[fnKey(oChild)] = true; });
-            var aStale = aPinned.filter(function (oChild) { return !oRequired[fnKey(oChild)]; }).map(function (oChild) { return oChild.alias; });
-            var aMissing = oGroup.required_members.filter(function (oMember) { return !oExisting[fnKey(oMember)]; });
-            if (aStale.length === 0 && aMissing.length === 0) {
-                return Promise.resolve(false);
-            }
-            var oGraph = this._graphModel;
-            oGraph.nodes = oGraph.nodes.filter(function (oNode) { return aStale.indexOf(oNode.alias) === -1; });
-            oGraph.edges = oGraph.edges.filter(function (oEdge) {
-                return aStale.indexOf(oEdge.from_node_alias) === -1 && aStale.indexOf(oEdge.to_node_alias) === -1;
-            });
-            // One after another: every new alias must be taken into account when generating the next one
-            return aMissing.reduce(function (oPromise, oMember) {
-                return oPromise.then(function () {
-                    var oNode = clone(oMember);
-                    oNode.group_parent_alias = sAlias;
-                    return oEditor._call('node/render', { data: oEditor.getData(), node: oNode }).then(function (oRendered) {
-                        oGraph.nodes.push(oRendered);
-                    });
-                });
-            }, Promise.resolve()).then(function () { return true; });
         },
 
         /**
@@ -726,9 +716,6 @@
             return this._call('node/render', { data: this.getData(), node: oNode })
                 .then(function (oRendered) {
                     oEditor._graphModel.nodes.push(oRendered);
-                    return oEditor._syncPinnedMembers(oRendered.alias).then(function () { return oRendered; });
-                })
-                .then(function (oRendered) {
                     oEditor._commit([{ kind: 'node', key: oRendered.alias }]);
                     oEditor.edit('node', oRendered.alias);
                     return oRendered;
@@ -747,19 +734,8 @@
             }
             var oEditor = this;
             var oGraph = this._graphModel;
-            // Pinned nodes are parts of their group: they cannot be deleted alone, but go with their group
-            var aNodeAliases = this._selection.filter(function (oSel) { return oSel.kind === 'node' && !oEditor._isPinned(oEditor._findNode(oSel.key)); }).map(function (oSel) { return oSel.key; });
-            aNodeAliases.slice().forEach(function (sAlias) {
-                oEditor._getChildren(sAlias).forEach(function (oChild) {
-                    if (oEditor._isPinned(oChild)) {
-                        aNodeAliases.push(oChild.alias);
-                    }
-                });
-            });
+            var aNodeAliases = this._selection.filter(function (oSel) { return oSel.kind === 'node'; }).map(function (oSel) { return oSel.key; });
             var aEdgeIds = this._selection.filter(function (oSel) { return oSel.kind === 'edge'; }).map(function (oSel) { return oSel.key; });
-            if (aNodeAliases.length === 0 && aEdgeIds.length === 0) {
-                return;
-            }
             aNodeAliases.forEach(function (sAlias) {
                 var oNode = oEditor._findNode(sAlias);
                 if (!oNode) {
@@ -801,6 +777,7 @@
                     oEditor._lastTemplateGroup = sGroup;
                     return oEditor._call('library/save', { data: oEditor.getData(), node: oEditor._findNode(oSel.key), group_name: sGroup })
                         .then(function (oGraph) {
+                            oEditor._takeEffects(oGraph);
                             // Only take over the template configuration - the rest of the graph remains as it is
                             oEditor._graphModel.templates_for_nodes = oGraph.templates_for_nodes;
                             oEditor._graphModel.attributes = Object.assign({}, oEditor._graphModel.attributes, { CONFIG_UXON: (oGraph.attributes || {}).CONFIG_UXON });
@@ -1082,13 +1059,6 @@
             return !!(oNode && oNode.is_group);
         },
 
-        /**
-         * Pinned nodes are built-in parts of a group: placed automatically, not movable and not deletable
-         */
-        _isPinned: function (oNode) {
-            return !!(oNode && (oNode.pinned === 'left' || oNode.pinned === 'right') && oNode.group_parent_alias && this._findNode(oNode.group_parent_alias));
-        },
-
         _getChildren: function (sAlias) {
             return this._graphModel.nodes.filter(function (oNode) { return (oNode.group_parent_alias || null) === sAlias; });
         },
@@ -1106,6 +1076,48 @@
                 oNode = oNode.group_parent_alias ? this._findNode(oNode.group_parent_alias) : null;
             }
             return false;
+        },
+
+        /**
+         * Returns the gate of the given port of a node or NULL if the port is not a gate
+         * 
+         * @param {object} oNode
+         * @param {string} sPortAlias
+         * @return {object|null}
+         */
+        _findGate: function (oNode, sPortAlias) {
+            return ((oNode && oNode.gates) || []).find(function (oGate) { return oGate.alias === sPortAlias; }) || null;
+        },
+
+        /**
+         * Returns the X6 port ID for the end of an edge: `source` or `target`
+         * 
+         * Regular edges start at out-ports and end at in-ports. Gates of a group are also used from the inside:
+         * an edge may start at an in-port gate (to the first members) or end at an out-port gate (from the last
+         * members). Gates have a single X6 port, so these edges use the port with the other direction.
+         * 
+         * @param {string} sNodeAlias
+         * @param {string} sPortAlias
+         * @param {string} sRole - `source` or `target`
+         * @return {string}
+         */
+        _edgePortId: function (sNodeAlias, sPortAlias, sRole) {
+            var oGate = this._findGate(this._findNode(sNodeAlias), sPortAlias);
+            // A gate is a single X6 port with its own direction - for edges from outside and inside alike
+            return portId(oGate ? oGate.direction : (sRole === 'source' ? 'out' : 'in'), sPortAlias);
+        },
+
+        /**
+         * Returns TRUE if the given edge end connects to a gate from the inside of its group
+         * 
+         * @param {string} sNodeAlias
+         * @param {string} sPortAlias
+         * @param {string} sRole - `source` or `target`
+         * @return {boolean}
+         */
+        _isInnerGateEnd: function (sNodeAlias, sPortAlias, sRole) {
+            var oGate = this._findGate(this._findNode(sNodeAlias), sPortAlias);
+            return !!oGate && oGate.direction === (sRole === 'source' ? 'in' : 'out');
         },
 
         /**
@@ -1134,8 +1146,8 @@
                     }
                 });
             }
-            // Remove edges to ports, that do not exist anymore
-            var aPorts = (oNode.ports || []).map(function (oPort) { return oPort.alias; });
+            // Remove edges to ports and gates, that do not exist anymore
+            var aPorts = connectorsOf(oNode).map(function (oPort) { return oPort.alias; });
             oGraph.edges = oGraph.edges.filter(function (oEdge) {
                 if (oEdge.from_node_alias === oNode.alias && aPorts.indexOf(oEdge.from_port_alias) === -1) {
                     return false;
@@ -1276,7 +1288,7 @@
             var oEditor = this;
             var oRects = this._computeRects();
             this._graphModel.nodes.forEach(function (oNode) {
-                if (!oEditor._isGroup(oNode) || oEditor._isPinned(oNode) || !oRects[oNode.alias]) {
+                if (!oEditor._isGroup(oNode) || !oRects[oNode.alias]) {
                     return;
                 }
                 var oRect = oRects[oNode.alias];
@@ -1354,6 +1366,29 @@
                     oEditor._handleError(oError);
                     throw oError;
                 });
+        },
+
+        /**
+         * Removes the `effects` (objects changed on the server while saving) from a response and passes them to `onEffects`
+         * 
+         * The effects are not part of the graph and must not be sent back to the server with it.
+         * 
+         * @param {object} oResponse
+         * @private
+         */
+        _takeEffects: function (oResponse) {
+            if (! oResponse || ! Array.isArray(oResponse.effects)) {
+                return;
+            }
+            var aEffects = oResponse.effects;
+            delete oResponse.effects;
+            if (aEffects.length > 0 && typeof this._opts.onEffects === 'function') {
+                try {
+                    this._opts.onEffects(aEffects);
+                } catch (oError) {
+                    console.error('Could not apply NodeEditor effects', oError);
+                }
+            }
         },
 
         _handleError: function (oError) {
@@ -1527,7 +1562,7 @@
                 editGraph: { icon: 'cog', title: oT.EDIT_GRAPH, hidden: bRO || oEditor._opts.canEdit.graph === false, run: function () { oEditor.edit('graph'); } },
                 edit: { icon: 'pencil', title: oT.EDIT, hidden: bRO, enabled: function () { var o = oEditor._getSingleSelection(); return o !== null && oEditor._opts.canEdit[o.kind] !== false; }, run: function () { oEditor.editSelected(); } },
                 clone: { icon: 'clone', title: oT.CLONE, hidden: bRO, enabled: function () { return oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.cloneSelected().catch(fnIgnore); } },
-                'delete': { icon: 'trash', title: oT.DELETE, hidden: bRO, enabled: function () { return oEditor._selection.some(function (o) { return o.kind !== 'node' || !oEditor._isPinned(oEditor._findNode(o.key)); }); }, run: function () { oEditor.deleteSelected(); } },
+                'delete': { icon: 'trash', title: oT.DELETE, hidden: bRO, enabled: function () { return oEditor._selection.length > 0; }, run: function () { oEditor.deleteSelected(); } },
                 template: { icon: 'bookmark-o', title: oT.SAVE_AS_TEMPLATE, hidden: bRO, enabled: function () { return oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.saveSelectedAsTemplate().catch(fnIgnore); } },
                 layout: { icon: 'sitemap', title: oT.AUTO_LAYOUT, hidden: bRO, menu: [
                     { title: oT.LAYOUT_LR, run: function () { oEditor.autoLayout('LR'); } },
@@ -1648,9 +1683,17 @@
                 if (oItem.hidden) {
                     return;
                 }
+                if (oItem.header) {
+                    var domHeader = document.createElement('div');
+                    domHeader.className = 'exf-ne-menu-header';
+                    domHeader.textContent = oItem.title;
+                    domMenu.appendChild(domHeader);
+                    return;
+                }
                 var domBtn = document.createElement('button');
                 domBtn.type = 'button';
                 domBtn.textContent = oItem.title;
+                domBtn.disabled = !!oItem.disabled;
                 if (oItem.danger) {
                     domBtn.className = 'exf-ne-danger';
                 }
@@ -1714,6 +1757,87 @@
                 { title: oT.RESET_ROUTES, hidden: oSel.kind !== 'edge', run: function () { oEditor.resetRoutes(); } },
                 { title: oT.DELETE, danger: true, run: function () { oEditor.deleteSelected(); } }
             ], null, { x: oEvent.clientX, y: oEvent.clientY });
+        },
+
+        /**
+         * Opens the context menu of a port: currently allows to move it to another side of its node
+         * 
+         * @param {string} sNodeAlias
+         * @param {string} sPortAlias
+         * @param {MouseEvent} oEvent
+         */
+        _openPortContextMenu: function (sNodeAlias, sPortAlias, oEvent) {
+            var oEditor = this;
+            var oT = this._t;
+            var oNode = this._findNode(sNodeAlias);
+            var oPort = oNode ? findConnector(oNode, sPortAlias) : null;
+            if (!oPort || this.isReadOnly() || this._isNodeBusy(sNodeAlias)) {
+                return;
+            }
+            var sCurrent = portSide(oPort);
+            var oTitles = { left: oT.PORT_LEFT, right: oT.PORT_RIGHT, top: oT.PORT_TOP, bottom: oT.PORT_BOTTOM };
+            var aItems = [{ header: true, title: oT.PORT_POSITION }];
+            SIDES.forEach(function (sSide) {
+                aItems.push({
+                    title: oTitles[sSide],
+                    disabled: sSide === sCurrent,
+                    run: function () { oEditor.movePort(sNodeAlias, sPortAlias, sSide).catch(function () {}); }
+                });
+            });
+            this._openMenu(aItems, null, { x: oEvent.clientX, y: oEvent.clientY });
+        },
+
+        /**
+         * Moves a port or gate of a node to another side of the node (`left`, `right`, `top` or `bottom`)
+         * 
+         * The changed node is passed through the server like every other node change, so the
+         * prototype can validate it and update its attributes.
+         * 
+         * @param {string} sNodeAlias
+         * @param {string} sPortAlias
+         * @param {string} sSide
+         * @return {Promise}
+         */
+        movePort: function (sNodeAlias, sPortAlias, sSide) {
+            var oEditor = this;
+            var oNode = this._findNode(sNodeAlias);
+            if (!oNode || this.isReadOnly() || SIDES.indexOf(sSide) === -1) {
+                return Promise.resolve(null);
+            }
+            var oChanged = clone(oNode);
+            // Simple nodes have `ports`, groups have `gates`
+            var sListKey = this._findGate(oNode, sPortAlias) ? 'gates' : 'ports';
+            var oPort = (oChanged[sListKey] || []).find(function (oP) { return oP.alias === sPortAlias; });
+            if (!oPort || portSide(oPort) === sSide) {
+                return Promise.resolve(null);
+            }
+            oPort.position = sSide;
+            // The stored configuration of the node wins over its properties on the server - update it too
+            var oAttrs = isPlainObject(oChanged.attributes) ? oChanged.attributes : null;
+            if (oAttrs && oAttrs.CONFIG_UXON !== undefined && oAttrs.CONFIG_UXON !== null && oAttrs.CONFIG_UXON !== '') {
+                var bString = typeof oAttrs.CONFIG_UXON === 'string';
+                var oConfig;
+                try {
+                    oConfig = bString ? JSON.parse(oAttrs.CONFIG_UXON) : clone(oAttrs.CONFIG_UXON);
+                } catch (e) {
+                    oConfig = null;
+                }
+                if (isPlainObject(oConfig)) {
+                    oConfig[sListKey] = clone(oChanged[sListKey]);
+                    oAttrs.CONFIG_UXON = bString ? JSON.stringify(oConfig) : oConfig;
+                }
+            }
+            this._setNodeBusy(sNodeAlias, true);
+            return this._call('node/render', { data: this.getData(), node: oChanged })
+                .then(function (oRendered) {
+                    oEditor._setNodeBusy(sNodeAlias, false);
+                    oEditor._replaceNode(sNodeAlias, oRendered);
+                    oEditor._commit([{ kind: 'node', key: oRendered.alias }]);
+                    return oRendered;
+                }, function (oError) {
+                    oEditor._setNodeBusy(sNodeAlias, false);
+                    throw oError;
+                });
         },
 
         _confirmReset: function () {
@@ -1854,15 +1978,19 @@
                     sHtml += row(oT.ALIAS, oNode.alias);
                     sHtml += row(oT.DESCRIPTION, oNode.description);
                     sHtml += row(oT.GROUP, oParent ? oParent.name : null);
-                    if ((oNode.ports || []).length > 0) {
-                        sHtml += '<div class="exf-ne-prop"><label>' + escapeHtml(oT.PORTS) + '</label><ul class="exf-ne-ports">';
-                        oNode.ports.forEach(function (oPort) {
+                    [['ports', oT.PORTS], ['gates', oT.GATES]].forEach(function (aList) {
+                        var aConns = oNode[aList[0]] || [];
+                        if (aConns.length === 0) {
+                            return;
+                        }
+                        sHtml += '<div class="exf-ne-prop"><label>' + escapeHtml(aList[1]) + '</label><ul class="exf-ne-ports">';
+                        aConns.forEach(function (oPort) {
                             sHtml += '<li><span class="exf-ne-port-dir exf-ne-port-' + escapeHtml(oPort.direction) + '">'
                                 + escapeHtml(oPort.direction === 'out' ? oT.PORT_OUT : oT.PORT_IN) + '</span> '
                                 + escapeHtml(oPort.name || oPort.alias) + (oPort.description ? ' <small>' + escapeHtml(oPort.description) + '</small>' : '') + '</li>';
                         });
                         sHtml += '</ul></div>';
-                    }
+                    });
                 }
             } else if (aSel.length === 1 && aSel[0].kind === 'edge') {
                 var oEdge = this._findEdge(aSel[0].key);
@@ -2026,7 +2154,7 @@
             this._router = {
                 name: 'manhattan',
                 args: {
-                    padding: 20, step: 10, maxLoopCount: 3000, excludeShapes: [SHAPE_GROUP, SHAPE_GATE],
+                    padding: 20, step: 10, maxLoopCount: 3000, excludeShapes: [SHAPE_GROUP],
                     fallbackRouter: function (aVertices, oOptions, oView) {
                         if (!oEditor._routingWarning) {
                             oEditor._routingWarning = true;
@@ -2050,8 +2178,8 @@
                         return { nodeMovable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false, vertexMovable: false, vertexAddable: false, vertexDeletable: false, magnetConnectable: false };
                     }
                     var oData = oView && oView.cell && oView.cell.isNode() ? oView.cell.getData() : null;
-                    if (oData && oData.alias && (oData.pinned || oEditor._isNodeBusy(oData.alias))) {
-                        return { nodeMovable: false, magnetConnectable: !!oData.pinned && !oEditor._isNodeBusy(oData.alias), edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
+                    if (oData && oData.alias && oEditor._isNodeBusy(oData.alias)) {
+                        return { nodeMovable: false, magnetConnectable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
                     }
                     return { edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
                 },
@@ -2061,13 +2189,33 @@
                     router: this._router,
                     connector: { name: 'rounded', args: { radius: 10 } },
                     validateMagnet: function (oArgs) {
-                        return !bRO && oArgs.magnet.getAttribute('data-direction') === 'out';
+                        // Gates can start edges on both sides of the border, so they are always magnetic
+                        return !bRO && (oArgs.magnet.getAttribute('data-direction') === 'out' || oArgs.magnet.getAttribute('data-gate') === 'true');
                     },
                     validateConnection: function (oArgs) {
                         if (bRO || !oArgs.sourcePort || !oArgs.targetPort || !oArgs.targetCell) {
                             return false;
                         }
-                        return parsePortId(oArgs.sourcePort)[0] === 'out' && parsePortId(oArgs.targetPort)[0] === 'in';
+                        var sSourceAlias = oArgs.sourceCell.getData().alias;
+                        var sTargetAlias = oArgs.targetCell.getData().alias;
+                        var sSourcePort = parsePortId(oArgs.sourcePort)[1];
+                        var sTargetPort = parsePortId(oArgs.targetPort)[1];
+                        // An in-port gate starts edges to the members of its group, an out-port gate ends edges from them
+                        var bInnerSource = oEditor._isInnerGateEnd(sSourceAlias, sSourcePort, 'source');
+                        var bInnerTarget = oEditor._isInnerGateEnd(sTargetAlias, sTargetPort, 'target');
+                        if (!bInnerSource && parsePortId(oArgs.sourcePort)[0] !== 'out') {
+                            return false;
+                        }
+                        if (!bInnerTarget && parsePortId(oArgs.targetPort)[0] !== 'in') {
+                            return false;
+                        }
+                        if (bInnerSource && (sTargetAlias === sSourceAlias || !oEditor._isInside(sTargetAlias, sSourceAlias))) {
+                            return false;
+                        }
+                        if (bInnerTarget && (sTargetAlias === sSourceAlias || !oEditor._isInside(sSourceAlias, sTargetAlias))) {
+                            return false;
+                        }
+                        return true;
                     },
                     createEdge: function () {
                         return oGraph.createEdge({ attrs: { line: { stroke: COLOR_GROUP, strokeWidth: 2, targetMarker: { name: 'block', width: 8, height: 6 } } } });
@@ -2092,7 +2240,7 @@
                     resizing: {
                         enabled: function (oNode) {
                             var oData = oNode.getData();
-                            return !!(oData && oData.group && !oData.pinned && !oEditor._isNodeBusy(oData.alias));
+                            return !!(oData && oData.group && !oEditor._isNodeBusy(oData.alias));
                         },
                         minWidth: GROUP_MIN_WIDTH, minHeight: GROUP_MIN_HEIGHT, orthogonal: true, restrict: false, preserveAspectRatio: false
                     },
@@ -2124,6 +2272,12 @@
             });
             oGraph.on('node:contextmenu', function (oArgs) {
                 oArgs.e.preventDefault();
+                // Right-clicking a port opens the menu of the port
+                var domMagnet = oArgs.e.target && oArgs.e.target.closest ? oArgs.e.target.closest('[port]') : null;
+                if (domMagnet) {
+                    oEditor._openPortContextMenu(oArgs.node.getData().alias, parsePortId(domMagnet.getAttribute('port'))[1], oArgs.e);
+                    return;
+                }
                 if (!oEditor._x6Selection.isSelected(oArgs.node)) {
                     oEditor._x6Selection.reset([oArgs.node]);
                 }
@@ -2182,7 +2336,7 @@
             this._selection = this._x6Selection.getSelectedCells()
                 .filter(function (oCell) {
                     // During re-rendering the selection may still contain removed cells
-                    return oEditor._x6.hasCell(oCell.id) && !(oCell.getData() && oCell.getData().decor) && (!oCell.isNode() || (oCell.getData() && oCell.getData().alias));
+                    return oEditor._x6.hasCell(oCell.id) && (!oCell.isNode() || (oCell.getData() && oCell.getData().alias));
                 })
                 .map(function (oCell) {
                     return oCell.isNode() ? { kind: 'node', key: oCell.getData().alias } : { kind: 'edge', key: oCell.id };
@@ -2262,7 +2416,7 @@
             this._highlightDropTarget(null);
             this._x6.getNodes().forEach(function (oCell) {
                 var oNode = oEditor._findNode(oCell.getData().alias);
-                if (!oNode || oCell.getData().pinned) {
+                if (!oNode) {
                     return;
                 }
                 var oPos = oCell.position();
@@ -2484,24 +2638,17 @@
                 if (oRects[oNode.alias]) {
                     return oRects[oNode.alias];
                 }
-                // Pinned nodes are placed together with their group
-                if (oEditor._isPinned(oNode) && aVisiting.indexOf(oNode.group_parent_alias) === -1) {
-                    compute(oEditor._findNode(oNode.group_parent_alias), aVisiting);
-                    if (oRects[oNode.alias]) {
-                        return oRects[oNode.alias];
-                    }
-                }
                 var oDiagram = isPlainObject(oNode.diagram) ? oNode.diagram : {};
                 var oRect;
-                var aChildren = oEditor._isGroup(oNode) ? oEditor._getChildren(oNode.alias).filter(function (oChild) { return aVisiting.indexOf(oChild.alias) === -1; }) : [];
-                var aPinned = aChildren.filter(function (oChild) { return oEditor._isPinned(oChild); });
-                var aFree = aChildren.filter(function (oChild) { return aPinned.indexOf(oChild) === -1; });
-                var aLeft = aPinned.filter(function (oChild) { return oChild.pinned === 'left'; });
-                var aRight = aPinned.filter(function (oChild) { return oChild.pinned === 'right'; });
-                var iLaneLeft = laneWidth(aLeft);
-                var iLaneRight = laneWidth(aRight);
-                var iMinWidth = aPinned.length > 0 ? Math.max(GROUP_MIN_WIDTH, iLaneLeft + iLaneRight + 200) : GROUP_MIN_WIDTH;
-                var iMinHeight = aPinned.length > 0 ? Math.max(GROUP_MIN_HEIGHT, GATE_MIN_PITCH * Math.max(aLeft.length, aRight.length)) : GROUP_MIN_HEIGHT;
+                var aFree = oEditor._isGroup(oNode) ? oEditor._getChildren(oNode.alias).filter(function (oChild) { return aVisiting.indexOf(oChild.alias) === -1; }) : [];
+                // Gates need a lane inside the group - members must not cover them
+                var iLaneLeft = laneSize(oNode, 'left');
+                var iLaneRight = laneSize(oNode, 'right');
+                var iLaneTop = laneSize(oNode, 'top');
+                var iLaneBottom = laneSize(oNode, 'bottom');
+                var bGates = iLaneLeft + iLaneRight + iLaneTop + iLaneBottom > 0;
+                var iMinWidth = bGates ? Math.max(GROUP_MIN_WIDTH, iLaneLeft + iLaneRight + 200, GATE_MIN_PITCH * Math.max(oEditor._countPortsOnSide(oNode, 'top'), oEditor._countPortsOnSide(oNode, 'bottom'))) : GROUP_MIN_WIDTH;
+                var iMinHeight = Math.max(GROUP_MIN_HEIGHT, iLaneTop + iLaneBottom + GROUP_HEADER + 80, GATE_MIN_PITCH * Math.max(oEditor._countPortsOnSide(oNode, 'left'), oEditor._countPortsOnSide(oNode, 'right')) + GROUP_HEADER);
                 if (aFree.length > 0) {
                     var aChildRects = aFree.map(function (oChild) { return compute(oChild, aVisiting.concat([oNode.alias])); });
                     var fMinX = Math.min.apply(null, aChildRects.map(function (o) { return o.x; }));
@@ -2510,9 +2657,9 @@
                     var fMaxY = Math.max.apply(null, aChildRects.map(function (o) { return o.y + o.height; }));
                     oRect = {
                         x: fMinX - GROUP_PADDING - iLaneLeft,
-                        y: fMinY - GROUP_PADDING - GROUP_HEADER,
+                        y: fMinY - GROUP_PADDING - GROUP_HEADER - iLaneTop,
                         width: Math.max(iMinWidth, fMaxX - fMinX + 2 * GROUP_PADDING + iLaneLeft + iLaneRight),
-                        height: Math.max(iMinHeight, fMaxY - fMinY + 2 * GROUP_PADDING + GROUP_HEADER)
+                        height: Math.max(iMinHeight, fMaxY - fMinY + 2 * GROUP_PADDING + GROUP_HEADER + iLaneTop + iLaneBottom)
                     };
                     // A group never shrinks by itself: the size set by the user (or reached earlier) is the minimum.
                     // The group only grows to fit its members.
@@ -2526,15 +2673,13 @@
                 } else if (oEditor._isGroup(oNode)) {
                     oRect = {
                         x: oDiagram.x || 0, y: oDiagram.y || 0,
-                        width: aPinned.length > 0 ? Math.max(iMinWidth, oDiagram.width || 0) : (oDiagram.width || GROUP_MIN_WIDTH),
-                        height: aPinned.length > 0 ? Math.max(iMinHeight, oDiagram.height || 0) : (oDiagram.height || GROUP_MIN_HEIGHT)
+                        width: Math.max(iMinWidth, oDiagram.width || 0) || GROUP_MIN_WIDTH,
+                        height: Math.max(iMinHeight, oDiagram.height || 0) || GROUP_MIN_HEIGHT
                     };
                 } else {
                     oRect = { x: oDiagram.x || 0, y: oDiagram.y || 0, width: oDiagram.width || NODE_WIDTH, height: oDiagram.height || NODE_HEIGHT };
                 }
                 oRects[oNode.alias] = oRect;
-                oEditor._placePinned(oNode, aLeft, oRect, oRects);
-                oEditor._placePinned(oNode, aRight, oRect, oRects);
                 return oRect;
             };
             this._graphModel.nodes.forEach(function (oNode) { compute(oNode, []); });
@@ -2542,34 +2687,145 @@
         },
 
         /**
-         * Places the pinned nodes of a group on its inner left or right edge - level with the port, that they are connected to
-         * 
-         * @param {object} oGroup
-         * @param {object[]} aPinned - nodes pinned to the same side
-         * @param {{x: number, y: number, width: number, height: number}} oRect - the rectangle of the group
-         * @param {object} oRects - receives the rectangles of the pinned nodes
+         * Returns the number of ports of the node on the given side
          */
-        _placePinned: function (oGroup, aPinned, oRect, oRects) {
-            if (aPinned.length === 0) {
-                return;
+        _countPortsOnSide: function (oNode, sSide) {
+            return connectorsOf(oNode).filter(function (oPort) { return portSide(oPort) === sSide; }).length;
+        },
+
+        /**
+         * Returns the glyph of an icon: its character and the font to draw it with in SVG
+         * 
+         * The facade only knows icons as CSS classes. The glyph is read from the CSS of a temporary element, so 
+         * it works for every icon font of the facade.
+         * 
+         * @param {string} sIcon
+         * @return {{char: string, family: string, weight: string}}
+         */
+        _getIconGlyph: function (sIcon) {
+            this._glyphCache = this._glyphCache || {};
+            if (!this._glyphCache[sIcon]) {
+                var domIcon = document.createElement('i');
+                domIcon.className = this._opts.iconClass(sIcon);
+                domIcon.style.cssText = 'position:absolute;visibility:hidden;';
+                this._dom.root.appendChild(domIcon);
+                var oStyle = window.getComputedStyle(domIcon, '::before');
+                var sContent = oStyle.content;
+                var oGlyph = { char: '', family: oStyle.fontFamily, weight: oStyle.fontWeight };
+                if (sContent && sContent !== 'none' && sContent !== 'normal') {
+                    oGlyph.char = sContent.replace(/^["']|["']$/g, '');
+                }
+                this._dom.root.removeChild(domIcon);
+                this._glyphCache[sIcon] = oGlyph.char ? oGlyph : { char: '\u2022', family: 'inherit', weight: '400' };
             }
-            var bLeft = aPinned[0].pinned === 'left';
-            var sSide = bLeft ? 'left' : 'right';
-            var sDirection = bLeft ? 'in' : 'out';
-            var aPorts = (oGroup.ports || []).filter(function (oPort) { return portSide(oPort) === sSide && oPort.direction === sDirection; });
-            var fLaneWidth = laneWidth(aPinned) - 2 * GATE_MARGIN;
-            var fX = bLeft ? oRect.x + GATE_MARGIN : oRect.x + oRect.width - GATE_MARGIN - fLaneWidth;
-            aPinned.forEach(function (oNode, iIdx) {
-                var iPort = aPorts.findIndex(function (oPort) { return oPort.alias === oNode.pinned_port_alias; });
-                // Same spacing as the ports of the group - if the port is not on this side, the nodes are spread evenly
-                var fRatio = iPort !== -1 ? (iPort + 0.5) / aPorts.length : (iIdx + 0.5) / aPinned.length;
-                oRects[oNode.alias] = {
-                    x: fX,
-                    y: oRect.y + oRect.height * fRatio - GATE_HEIGHT / 2,
-                    width: gateWidth(oNode),
-                    height: GATE_HEIGHT
+            return this._glyphCache[sIcon];
+        },
+
+        /**
+         * Builds the X6 ports of a node: small dots for ports and bubbles with an icon inside for gates
+         * 
+         * A gate is a connector of a group, that is used on both sides of the border: from the outside like a regular
+         * port and from the inside by the members of the group. An in-gate starts edges to the first members,
+         * an out-gate collects edges from the last members. Each gate is a single X6 port - see `_edgePortId()`.
+         * 
+         * The icon of a gate is its own `icon`, the default icon of its node (`gate_icons`) or the first letter
+         * of its name.
+         * 
+         * @param {object} oNode
+         * @param {{width: number, height: number}} oRect
+         * @param {string} sColor
+         * @param {string} sFontFamily
+         * @return {{groups: object, items: object[]}}
+         */
+        _buildPorts: function (oNode, oRect, sColor, sFontFamily) {
+            var oEditor = this;
+            var aPorts = connectorsOf(oNode);
+            var oGateIcons = isPlainObject(oNode.gate_icons) ? oNode.gate_icons : {};
+            var bGates = (oNode.gates || []).length > 0;
+            var oLabelPositions = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+            var oSideCounts = {};
+            aPorts.forEach(function (oPort) {
+                var sSide = portSide(oPort);
+                oSideCounts[sSide] = (oSideCounts[sSide] || 0) + 1;
+            });
+            var oGroups = {};
+            SIDES.forEach(function (sSide) {
+                oGroups[sSide] = {
+                    // Nodes with gates place all connectors explicitly
+                    position: bGates ? 'absolute' : sSide,
+                    label: { position: { name: oLabelPositions[sSide], args: { offset: 9 } } },
+                    attrs: { circle: { r: 5, stroke: sColor, strokeWidth: 1.5, fill: '#fff' }, text: { fontSize: 9, fill: '#64748b' } }
                 };
             });
+            // Gates are bubbles with an icon (font glyph, SVG image or a letter) inside - no extra shapes
+            oGroups.gate = {
+                position: 'absolute',
+                markup: [
+                    { tagName: 'circle', selector: 'circle', className: 'exf-ne-gate-circle' },
+                    { tagName: 'text', selector: 'glyph' },
+                    { tagName: 'image', selector: 'svg' },
+                    { tagName: 'text', selector: 'caption' }
+                ],
+                attrs: { circle: { r: GATE_RADIUS, stroke: sColor, strokeWidth: 2, fill: '#fff' } }
+            };
+            var oSideIndex = {};
+            var aOuter = [];
+            aPorts.forEach(function (oPort) {
+                var sSide = portSide(oPort);
+                var iIdx = oSideIndex[sSide] = (oSideIndex[sSide] === undefined ? 0 : oSideIndex[sSide] + 1);
+                var fRatio = (iIdx + 0.5) / oSideCounts[sSide];
+                var oAt = { // position of the connector on the border
+                    left: { x: 0, y: oRect.height * fRatio }, right: { x: oRect.width, y: oRect.height * fRatio },
+                    top: { x: oRect.width * fRatio, y: 0 }, bottom: { x: oRect.width * fRatio, y: oRect.height }
+                }[sSide];
+                if (!oPort.gate) {
+                    aOuter.push({
+                        id: portId(oPort.direction, oPort.alias),
+                        group: sSide,
+                        args: bGates ? oAt : undefined,
+                        attrs: {
+                            circle: { magnet: oPort.direction === 'out' ? true : 'passive', 'data-direction': oPort.direction, 'data-alias': oPort.alias },
+                            text: { text: (oSideCounts[sSide] > 1 || !!oPort.name) ? (oPort.name || oPort.alias) : '' }
+                        }
+                    });
+                    return;
+                }
+                var sIcon = oPort.icon || oGateIcons[oPort.alias] || null;
+                var iIconSize = Math.round(GATE_RADIUS * 1.15);
+                var oGlyphAttrs = { text: '' };
+                var oSvgAttrs = { href: '', width: 0, height: 0 };
+                if (sIcon && isSvgIcon(sIcon)) {
+                    oSvgAttrs = { href: svgImageUrl(sIcon, sColor), x: -iIconSize / 2, y: -iIconSize / 2, width: iIconSize, height: iIconSize, pointerEvents: 'none' };
+                } else {
+                    var oGlyph = sIcon
+                        ? oEditor._getIconGlyph(sIcon)
+                        : { char: String(oPort.name || oPort.alias).charAt(0).toUpperCase(), family: sFontFamily, weight: '700' };
+                    oGlyphAttrs = {
+                        text: oGlyph.char, x: 0, y: 0, textAnchor: 'middle', textVerticalAnchor: 'middle',
+                        fontFamily: oGlyph.family, fontWeight: oGlyph.weight, fontSize: iIconSize, fill: sColor, pointerEvents: 'none'
+                    };
+                }
+                aOuter.push({
+                    id: portId(oPort.direction, oPort.alias),
+                    group: 'gate',
+                    args: oAt,
+                    attrs: {
+                        // Gates are magnetic on both sides: in-gates start the members, out-gates collect from them
+                        circle: { magnet: true, 'data-direction': oPort.direction, 'data-alias': oPort.alias, 'data-gate': 'true' },
+                        glyph: oGlyphAttrs,
+                        svg: oSvgAttrs,
+                        // The name (only if the port has one) is placed inside the group next to the bubble, so it does not cover the edges
+                        caption: {
+                            text: oPort.name ? wrapText(oPort.name, 120, 1, '600 10px ' + sFontFamily) : '',
+                            x: sSide === 'right' ? -GATE_RADIUS - 6 : GATE_RADIUS + 6,
+                            y: { left: -GATE_RADIUS - 2, right: -GATE_RADIUS - 2, top: GATE_RADIUS + 4, bottom: -GATE_RADIUS - 4 }[sSide],
+                            textAnchor: sSide === 'right' ? 'end' : 'start', textVerticalAnchor: 'middle',
+                            fontSize: 10, fontWeight: 600, fill: '#475569', pointerEvents: 'none'
+                        }
+                    }
+                });
+            });
+            return { groups: oGroups, items: aOuter };
         },
 
         _buildNodeCell: function (oNode, oRect) {
@@ -2581,58 +2837,41 @@
             var oIconAttrs = isSvgIcon(sNodeIcon, oNode.icon_set)
                 ? { 'class': 'exf-ne-svg-icon' + (oNode.icon_set === 'svg_colored' ? ' exf-ne-svg-colored' : ''), style: svgIconStyle(sNodeIcon, oNode.icon_set) }
                 : { 'class': this._opts.iconClass(sNodeIcon, oNode.icon_set) };
-            var aPorts = oNode.ports || [];
-            var bPinned = this._isPinned(oNode);
-            var bIconOnly = bPinned && !!oNode.icon_only;
             var bLoop = bGroup && oNode.group_kind === 'loop';
-            var bShowDescription = !bGroup && !bPinned && !!oNode.description;
-            var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';            // Show port names if there are multiple ports on a side or the port has an explicit name
-            var oSideCounts = {};
-            aPorts.forEach(function (oPort) {
-                var sSide = oPort.position || (oPort.direction === 'out' ? 'right' : 'left');
-                oSideCounts[sSide] = (oSideCounts[sSide] || 0) + 1;
-            });
-            var oLabelPositions = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
-            var oGroups = {};
-            SIDES.forEach(function (sSide) {
-                oGroups[sSide] = {
-                    position: sSide,
-                    label: { position: { name: oLabelPositions[sSide], args: { offset: 9 } } },
-                    attrs: { circle: { r: 5, stroke: sColor, strokeWidth: 1.5, fill: '#fff' }, text: { fontSize: 9, fill: '#64748b' } }
-                };
-            });
+            var bShowDescription = !bGroup && !!oNode.description;
+            var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';
             return {
                 id: nodeCellId(oNode.alias),
-                shape: bPinned ? SHAPE_GATE : (bGroup ? SHAPE_GROUP : SHAPE_NODE),
+                shape: bGroup ? SHAPE_GROUP : SHAPE_NODE,
                 x: oRect.x, y: oRect.y, width: oRect.width, height: oRect.height,
-                zIndex: bPinned ? 110 : (bGroup ? 1 + iDepth : 100),
-                data: { alias: oNode.alias, pinned: bPinned, group: bGroup },
+                zIndex: bGroup ? 1 + iDepth : 100,
+                data: { alias: oNode.alias, group: bGroup },
                 attrs: {
                     body: {
-                        fill: bLoop ? (iDepth % 2 === 0 ? '#fffaf2' : '#fff1dc') : (bPinned ? '#fff8ee' : (bGroup ? (iDepth % 2 === 0 ? '#f5f3ff' : '#ede9fe') : '#ffffff')),
-                        stroke: (bLoop || bPinned) ? sColor : (bGroup ? '#c4b5fd' : '#cbd5e1'),
-                        strokeWidth: bLoop ? 1.5 : 1, rx: bPinned ? GATE_HEIGHT / 2 : 10, ry: bPinned ? GATE_HEIGHT / 2 : 10,
+                        fill: bLoop ? (iDepth % 2 === 0 ? '#fffaf2' : '#fff1dc') : (bGroup ? (iDepth % 2 === 0 ? '#f5f3ff' : '#ede9fe') : '#ffffff'),
+                        stroke: bLoop ? sColor : (bGroup ? '#c4b5fd' : '#cbd5e1'),
+                        strokeWidth: bLoop ? 1.5 : 1, rx: 10, ry: 10,
                         strokeDasharray: (bGroup && !bLoop) ? '6 4' : ''
                     },
                     header: bLoop
                         ? { x: 0, y: 0, width: oRect.width, height: GROUP_HEADER, rx: 10, ry: 10, fill: sColor, fillOpacity: 0.14, stroke: 'none' }
                         : { x: 0, y: 0, width: 0, height: 0, fill: 'none', stroke: 'none' },
-                    accent: bPinned ? { x: 0, y: 0, width: 0, height: 0, fill: 'none', stroke: 'none' } : { x: 0, y: 12, width: 3, height: bGroup ? 18 : 32, fill: sColor, stroke: 'none' },
-                    badge: { x: bPinned ? 9 : 12, y: bPinned ? 9 : (bGroup ? 8 : 14), width: 26, height: 26, rx: bPinned ? 13 : 7, fill: sColor, fillOpacity: bPinned ? 0.18 : 0.1, stroke: 'none' },
-                    iconBox: { x: bPinned ? 9 : 12, y: bPinned ? 9 : (bGroup ? 8 : 14), width: 26, height: 26 },
+                    accent: { x: 0, y: 12, width: 3, height: bGroup ? 18 : 32, fill: sColor, stroke: 'none' },
+                    badge: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26, rx: 7, fill: sColor, fillOpacity: 0.1, stroke: 'none' },
+                    iconBox: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26 },
                     iconWrap: { style: { width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: sColor, fontSize: '13px' } },
                     icon: oIconAttrs,
                     title: {
                         refX: 0, refY: 0,
-                        x: bPinned ? 44 : 46, y: bPinned ? 8 : (bGroup ? 14 : 15),
-                        text: bIconOnly ? '' : wrapText(oNode.name || oNode.alias, oRect.width - (bPinned ? 62 : 58), (bGroup || bPinned) ? 1 : 2, '600 12px ' + sFontFamily),
+                        x: 46, y: bGroup ? 14 : 15,
+                        text: wrapText(oNode.name || oNode.alias, oRect.width - 58, bGroup ? 1 : 2, '600 12px ' + sFontFamily),
                         textAnchor: 'start', textVerticalAnchor: 'top', lineHeight: 15,
                         fontSize: 12, fontWeight: 600, fill: '#1e293b'
                     },
                     caption: {
                         refX: 0, refY: 0,
-                        x: bGroup ? oRect.width - 14 : (bPinned ? 44 : 46), y: bGroup ? 21 : (bPinned ? 32 : (bShowDescription ? 44 : 50)),
-                        text: bIconOnly ? '' : String(sType || ''), textAnchor: bGroup ? 'end' : 'start', textVerticalAnchor: 'middle',
+                        x: bGroup ? oRect.width - 14 : 46, y: bGroup ? 21 : (bShowDescription ? 44 : 50),
+                        text: String(sType || ''), textAnchor: bGroup ? 'end' : 'start', textVerticalAnchor: 'middle',
                         fontSize: 9, letterSpacing: 0.3, fill: '#94a3b8'
                     },
                     description: {
@@ -2642,62 +2881,67 @@
                         fontSize: 10, fill: '#64748b'
                     }
                 },
-                ports: {
-                    groups: oGroups,
-                    items: aPorts.map(function (oPort) {
-                        var sSide = oPort.position || (oPort.direction === 'out' ? 'right' : 'left');
-                        var bLabel = oSideCounts[sSide] > 1 || !!oPort.name;
-                        return {
-                            id: portId(oPort.direction, oPort.alias),
-                            group: sSide,
-                            attrs: {
-                                circle: { magnet: oPort.direction === 'out' ? true : 'passive', 'data-direction': oPort.direction, 'data-alias': oPort.alias },
-                                text: { text: bLabel ? (oPort.name || oPort.alias) : '' }
-                            }
-                        };
-                    })
-                }
+                ports: this._buildPorts(oNode, oRect, sColor, sFontFamily)
             };
         },
 
+
         /**
-         * Builds the fixed connector between a pinned node and the port of its group
+         * Adds a tooltip with name, alias and description to every port of a rendered node
          * 
-         * Connectors are not part of the model: they only show, that e.g. the start node of a loop is fed by
-         * the in-port of the loop and a collector feeds an out-port. They cannot be selected or changed.
-         * 
-         * @param {object} oNode - the pinned node
-         * @return {object|null}
+         * @param {object} oNode
+         * @param {SVGElement} domNode
          */
-        _buildPinnedConnectorCell: function (oNode) {
-            var oParent = this._findNode(oNode.group_parent_alias);
-            var bLeft = oNode.pinned === 'left';
-            var sPortDirection = bLeft ? 'in' : 'out';
-            var bPortExists = oParent && (oParent.ports || []).some(function (oPort) {
-                return oPort.alias === oNode.pinned_port_alias && oPort.direction === sPortDirection;
-            });
-            if (!bPortExists) {
-                return null;
-            }
-            var oPortEnd = { cell: nodeCellId(oParent.alias), port: portId(sPortDirection, oNode.pinned_port_alias) };
-            var oGateEnd = { cell: nodeCellId(oNode.alias), anchor: { name: bLeft ? 'left' : 'right' } };
-            return {
-                shape: 'edge',
-                zIndex: 40,
-                source: bLeft ? oPortEnd : oGateEnd,
-                target: bLeft ? oGateEnd : oPortEnd,
-                router: { name: 'normal' },
-                connector: { name: 'normal' },
-                connectionPoint: { name: 'anchor' },
-                data: { decor: true },
-                attrs: {
-                    wrap: { pointerEvents: 'none' },
-                    line: {
-                        stroke: oNode.color || COLOR_GROUP, strokeWidth: 2, pointerEvents: 'none',
-                        targetMarker: { name: 'block', width: 8, height: 6 }
-                    }
+        _renderPortTooltips: function (oNode, domNode) {
+            var oT = this._t;
+            var oPorts = {};
+            connectorsOf(oNode).forEach(function (oPort) { oPorts[oPort.alias] = oPort; });
+            domNode.querySelectorAll('[port]').forEach(function (domMagnet) {
+                var oPort = oPorts[parsePortId(domMagnet.getAttribute('port'))[1]];
+                var domPort = domMagnet.closest('.x6-port') || domMagnet;
+                if (!oPort || domPort.querySelector(':scope > title')) {
+                    return;
                 }
+                var aLines = [oPort.name || oPort.alias, oT.ALIAS + ': ' + oPort.alias];
+                if (oPort.description) {
+                    aLines.push(oPort.description);
+                }
+                var domTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+                domTitle.textContent = aLines.join('\n');
+                domPort.insertBefore(domTitle, domPort.firstChild);
+            });
+        },
+
+        /**
+         * Returns the router of an edge: edges at gates leave and enter them on the correct side of the group border
+         * 
+         * @param {object} oEdge
+         * @return {object}
+         */
+        _buildEdgeRouter: function (oEdge) {
+            var oEditor = this;
+            var oOpposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+            var getDirections = function (sNodeAlias, sPortAlias, sRole) {
+                var oGate = oEditor._findGate(oEditor._findNode(sNodeAlias), sPortAlias);
+                if (!oGate) {
+                    return null;
+                }
+                var sSide = portSide(oGate);
+                return [oEditor._isInnerGateEnd(sNodeAlias, sPortAlias, sRole) ? oOpposite[sSide] : sSide];
             };
+            var aStart = getDirections(oEdge.from_node_alias, oEdge.from_port_alias, 'source');
+            var aEnd = getDirections(oEdge.to_node_alias, oEdge.to_port_alias, 'target');
+            if (!aStart && !aEnd) {
+                return this._router;
+            }
+            var oArgs = Object.assign({}, this._router.args);
+            if (aStart) {
+                oArgs.startDirections = aStart;
+            }
+            if (aEnd) {
+                oArgs.endDirections = aEnd;
+            }
+            return { name: this._router.name, args: oArgs };
         },
 
         _buildEdgeCell: function (oEdge) {
@@ -2707,10 +2951,10 @@
                 id: oEdge._id,
                 shape: 'edge',
                 zIndex: 50,
-                source: { cell: nodeCellId(oEdge.from_node_alias), port: portId('out', oEdge.from_port_alias) },
-                target: { cell: nodeCellId(oEdge.to_node_alias), port: portId('in', oEdge.to_port_alias) },
+                source: { cell: nodeCellId(oEdge.from_node_alias), port: this._edgePortId(oEdge.from_node_alias, oEdge.from_port_alias, 'source') },
+                target: { cell: nodeCellId(oEdge.to_node_alias), port: this._edgePortId(oEdge.to_node_alias, oEdge.to_port_alias, 'target') },
                 vertices: aVertices,
-                router: aVertices.length > 0 ? { name: 'orth' } : this._router,
+                router: aVertices.length > 0 ? { name: 'orth' } : this._buildEdgeRouter(oEdge),
                 connector: { name: 'rounded', args: { radius: 10 } },
                 attrs: {
                     line: {
@@ -2727,6 +2971,13 @@
                     }
                 }] : []
             };
+            // Edges end at the boundary of gate bubbles instead of covering their icons
+            if (this._findGate(this._findNode(oEdge.from_node_alias), oEdge.from_port_alias)) {
+                oCell.source.connectionPoint = { name: 'boundary' };
+            }
+            if (this._findGate(this._findNode(oEdge.to_node_alias), oEdge.to_port_alias)) {
+                oCell.target.connectionPoint = { name: 'boundary' };
+            }
             // Self-loops need some vertices to be visible
             if (oEdge.from_node_alias === oEdge.to_node_alias && aVertices.length === 0) {
                 var oNodeCell = this._x6.getCellById(nodeCellId(oEdge.from_node_alias));
@@ -2769,6 +3020,7 @@
                         var domTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
                         domTitle.textContent = (oNode.name || oNode.alias) + (oNode.description ? '\n' + oNode.description : '');
                         oView.container.appendChild(domTitle);
+                        oEditor._renderPortTooltips(oNode, oView.container);
                     }
                     oEditor._renderNodeBusy(oNode.alias);
                     // Embed group members, so they move together with their group
@@ -2780,14 +3032,11 @@
                     }
                 });
                 this._graphModel.edges.forEach(function (oEdge) {
-                    if (oGraph.getCellById(nodeCellId(oEdge.from_node_alias)) && oGraph.getCellById(nodeCellId(oEdge.to_node_alias))) {
+                    var oFrom = oGraph.getCellById(nodeCellId(oEdge.from_node_alias));
+                    var oTo = oGraph.getCellById(nodeCellId(oEdge.to_node_alias));
+                    // Edges to ports, that cannot be drawn (e.g. the inner side of a port without gate), are skipped
+                    if (oFrom && oTo && oFrom.hasPort(oEditor._edgePortId(oEdge.from_node_alias, oEdge.from_port_alias, 'source')) && oTo.hasPort(oEditor._edgePortId(oEdge.to_node_alias, oEdge.to_port_alias, 'target'))) {
                         oGraph.addEdge(oEditor._buildEdgeCell(oEdge));
-                    }
-                });
-                this._graphModel.nodes.forEach(function (oNode) {
-                    var oConnector = oEditor._isPinned(oNode) ? oEditor._buildPinnedConnectorCell(oNode) : null;
-                    if (oConnector) {
-                        oGraph.addEdge(oConnector);
                     }
                 });
                 var aCells = aSelection.map(function (oSel) {
@@ -2799,7 +3048,7 @@
                 if (oTransform) {
                     oTransform.clearWidgets();
                     var oSelected = aCells.length === 1 && aCells[0].isNode() ? aCells[0] : null;
-                    if (oSelected && oSelected.getData() && oSelected.getData().group && !oSelected.getData().pinned) {
+                    if (oSelected && oSelected.getData() && oSelected.getData().group) {
                         oTransform.createWidget(oSelected);
                     }
                 }
@@ -2940,17 +3189,12 @@
             sDirection = sDirection === 'TB' ? 'TB' : 'LR';
             aNodes.forEach(function (oNode) { oByAlias[oNode.alias] = oNode; });
             var childrenOf = function (sParent) {
-                return aNodes.filter(function (oNode) {
-                    // Pinned nodes are placed by the editor together with their group
-                    return (oNode.group_parent_alias || null) === sParent && !(oNode.pinned && oNode.group_parent_alias);
-                });
+                return aNodes.filter(function (oNode) { return (oNode.group_parent_alias || null) === sParent; });
             };
+            // Gates need a lane inside their group
             var lanesOf = function (sGroup) {
-                var aPinned = aNodes.filter(function (oNode) { return oNode.group_parent_alias === sGroup && oNode.pinned; });
-                return {
-                    left: laneWidth(aPinned.filter(function (oNode) { return oNode.pinned === 'left'; })),
-                    right: laneWidth(aPinned.filter(function (oNode) { return oNode.pinned === 'right'; }))
-                };
+                var oGroup = oByAlias[sGroup];
+                return { left: laneSize(oGroup, 'left'), right: laneSize(oGroup, 'right'), top: laneSize(oGroup, 'top'), bottom: laneSize(oGroup, 'bottom') };
             };
             // Returns the member of the scope, that contains the given node (or NULL if it is outside of the scope)
             var memberOf = function (sAlias, aScopeAliases) {
@@ -2975,7 +3219,7 @@
                         var oLanes = lanesOf(oNode.alias);
                         oSizes[oNode.alias] = {
                             width: Math.max(GROUP_MIN_WIDTH, oContent.width + 2 * GROUP_PADDING + oLanes.left + oLanes.right),
-                            height: Math.max(GROUP_MIN_HEIGHT, oContent.height + 2 * GROUP_PADDING + GROUP_HEADER)
+                            height: Math.max(GROUP_MIN_HEIGHT, oContent.height + 2 * GROUP_PADDING + GROUP_HEADER + oLanes.top + oLanes.bottom)
                         };
                     } else {
                         oSizes[oNode.alias] = {
@@ -3022,7 +3266,8 @@
                         oNode.diagram.height = Math.round(oSizes[oNode.alias].height);
                     }
                     if (oNode.is_group) {
-                        place(oNode.alias, fX + GROUP_PADDING + lanesOf(oNode.alias).left, fY + GROUP_PADDING + GROUP_HEADER);
+                        var oLanes = lanesOf(oNode.alias);
+                        place(oNode.alias, fX + GROUP_PADDING + oLanes.left, fY + GROUP_PADDING + GROUP_HEADER + oLanes.top);
                     }
                 });
             };

@@ -2,40 +2,45 @@
 namespace exface\Core\Workflows\Nodes;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\Interfaces\Workflows\GraphGateInterface;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
+use exface\Core\Workflows\Ports\LoopGate;
 
 /**
  * A placeholder for a loop: runs the nodes inside of it once for every item of its input.
  * 
- * The loop is a group node with built-in parts, that the NodeEditor creates and places automatically:
- * 
- * - a `StartLoopNode` on the left edge, connected to the in-port of the loop. Every iteration starts here
- * - one collector node on the right edge for every out-port of the loop (except the failure port).
- * It aggregates the results of all iterations and is connected to its out-port. The default collector
- * is the `LastValueNode`, but any collector can be selected for a port in `collectors` - e.g. the `CountNode`.
- * - the failure port (`failure_port_alias`), that fires if an iteration failed. It has no collector.
- * 
- * Place the nodes of the loop body inside the loop and connect them between the start node and the
- * collectors. Loops can be nested.
- * 
- * By default, the loop has an in-port `in`, an out-port `result` and the failure port `failed`.
- * 
  * Like all generic nodes, this prototype does not perform any logic and accepts any other UXON property. 
- * Use it to sketch the UXON model of a real loop prototype.
+ * Use it to sketch the UXON model of a real loop prototype. Loops can be nested.
+ * 
+ * ## Gates of a loop
+ * 
+ * A loop is a group with `gates`: big bubbles on its border, that connect the workflow outside the loop with 
+ * the nodes inside it (see `GenericGate`). The gates of a loop also define, what happens with the results
+ * of the iterations (see `LoopGate`):
+ * 
+ * - **Start** - every in-gate. Connect the previous step of the workflow to it from the outside and draw edges
+ * from it to the first nodes inside the loop. They receive the current item in every iteration.
+ * - **Collector** - every out-gate. Draw edges from the last nodes inside the loop to it. Its `collector` 
+ * defines, how the results of all iterations are aggregated: e.g. `last_value` (default), `count` or 
+ * `collect_rows`.
+ * - **Failure** - an out-gate with `collector` = `failures`. It collects the failed iterations. Errors inside
+ * the loop lead here automatically. Draw edges from nodes inside the loop to it to mark an iteration as failed.
+ * 
+ * By default, the loop has an in-gate `in`, an out-gate `result` and a failure gate `failed`.
+ * 
+ * The icon inside a gate depends on its purpose: a play icon for starts and the icon of the collector 
+ * for out-gates. Set `icon` in a gate to use a different one.
  * 
  * ## Example
  * 
  * ```json
  * {
  *     "name": "For each ticket",
- *     "ports": [
+ *     "gates": [
  *         {"alias": "in", "direction": "in", "position": "left"},
- *         {"alias": "count", "name": "Count", "direction": "out", "position": "right"},
- *         {"alias": "failed", "name": "Failed", "direction": "out", "position": "bottom"}
- *     ],
- *     "collectors": {
- *         "count": {"class": "exface/core/Workflows/Nodes/CountNode.php"}
- *     }
+ *         {"alias": "count", "name": "Count", "direction": "out", "position": "right", "collector": "count"},
+ *         {"alias": "failed", "name": "Failed", "direction": "out", "position": "bottom", "collector": "failures"}
+ *     ]
  * }
  *  
  * ```
@@ -49,12 +54,6 @@ class GenericLoopNode extends GenericGroupNode
     
     const COLOR = '#ff9800';
     
-    const PORT_FAILED = 'failed';
-    
-    private ?UxonObject $collectorsUxon = null;
-    
-    private ?string $failurePortAlias = null;
-    
     /**
      * 
      * {@inheritDoc}
@@ -66,7 +65,7 @@ class GenericLoopNode extends GenericGroupNode
     }
     
     /**
-     * The loop gets an in-port, an out-port for the result and a port for failed iterations
+     * The loop gets a start, a gate for the result and a gate for failed iterations
      * 
      * {@inheritDoc}
      * @see \exface\Core\Workflows\Nodes\GenericGroupNode::getPortsDefaultUxon()
@@ -76,8 +75,39 @@ class GenericLoopNode extends GenericGroupNode
         return new UxonObject([
             ['alias' => 'in', 'direction' => GraphPortInterface::DIRECTION_IN, 'position' => GraphPortInterface::POSITION_LEFT],
             ['alias' => 'result', 'name' => 'Result', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_RIGHT],
-            ['alias' => self::PORT_FAILED, 'name' => 'Failed', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_BOTTOM]
+            ['alias' => 'failed', 'name' => 'Failed', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_BOTTOM, 'collector' => LoopGate::COLLECTOR_FAILURES]
         ]);
+    }
+    
+    /**
+     * Loops use loop gates, that also define what to do with the results of the iterations
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::createPort()
+     */
+    protected function createPort(UxonObject $uxon) : GraphPortInterface
+    {
+        return new LoopGate($this, $uxon);
+    }
+    
+    /**
+     * Gates of the loop: starts (in-gates), collectors and failure gates (out-gates)
+     * 
+     * - An in-gate starts every iteration: draw edges from it to the first nodes inside the loop.
+     * - An out-gate aggregates the results of all iterations as defined in its `collector`: draw edges 
+     * from the last nodes inside the loop to it.
+     * - An out-gate with `collector` = `failures` receives failed iterations.
+     * 
+     * @uxon-property gates
+     * @uxon-type \exface\Core\Workflows\Ports\LoopGate[]
+     * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "result", "name": "Result", "direction": "out", "position": "right", "collector": "last_value"}, {"alias": "failed", "name": "Failed", "direction": "out", "position": "bottom", "collector": "failures"}]
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::setGates()
+     */
+    public function setGates(?UxonObject $arrayOfGates) : GenericGroupNode
+    {
+        return parent::setGates($arrayOfGates);
     }
     
     /**
@@ -91,103 +121,17 @@ class GenericLoopNode extends GenericGroupNode
     }
     
     /**
-     * Alias of the out-port, that fires if an iteration failed - it does not need a collector
-     * 
-     * @return string
-     */
-    public function getFailurePortAlias() : string
-    {
-        return $this->failurePortAlias ?? self::PORT_FAILED;
-    }
-    
-    /**
-     * Alias of the out-port, that fires if an iteration failed
-     * 
-     * This port does not have a collector. Other out-ports of the loop all do.
-     * 
-     * @uxon-property failure_port_alias
-     * @uxon-type string
-     * @uxon-default failed
-     * 
-     * @param string $value
-     * @return GenericLoopNode
-     */
-    public function setFailurePortAlias(?string $value) : GenericLoopNode
-    {
-        $this->failurePortAlias = ($value === '' ? null : $value);
-        return $this;
-    }
-    
-    /**
-     * Selects the collector prototype and configures it for individual out-ports of the loop
-     * 
-     * Use the alias of an out-port as key and the UXON of a collector node as value. Out-ports without an entry
-     * get a `LastValueNode`.
-     * 
-     * @uxon-property collectors
-     * @uxon-type object
-     * @uxon-template {"result": {"class": "exface/core/Workflows/Nodes/CountNode.php"}}
-     * 
-     * @param UxonObject $uxon
-     * @return GenericLoopNode
-     */
-    public function setCollectors(?UxonObject $uxon) : GenericLoopNode
-    {
-        $this->collectorsUxon = $uxon;
-        return $this;
-    }
-    
-    /**
-     * The loop requires a start node and a collector for every out-port except the failure port
+     * Gates of loops get icons depending on their purpose: start or collector
      * 
      * {@inheritDoc}
-     * @see \exface\Core\CommonLogic\Workflows\AbstractGraphNode::getRequiredMembers()
+     * @see \exface\Core\CommonLogic\Workflows\AbstractGraphNode::getGateIcon()
      */
-    public function getRequiredMembers() : array
+    public function getGateIcon(GraphGateInterface $gate) : ?string
     {
-        $members = [
-            new UxonObject([
-                'class' => '\\' . StartLoopNode::class,
-                'pinned' => self::PINNED_LEFT,
-                'pinned_port_alias' => StartLoopNode::LOOP_PORT_IN
-            ])
-        ];
-        foreach ($this->getPorts() as $port) {
-            if (! $port->isOut() || $port->getAlias() === $this->getFailurePortAlias()) {
-                continue;
-            }
-            $collector = $this->collectorsUxon !== null ? $this->collectorsUxon->getProperty($port->getAlias()) : null;
-            $template = $collector instanceof UxonObject ? $collector->copy() : new UxonObject();
-            if (! $template->hasProperty('class')) {
-                $template->setProperty('class', '\\' . LastValueNode::class);
-            }
-            if (! $template->hasProperty('name')) {
-                $template->setProperty('name', $port->getName());
-            }
-            $template->setProperty('output_port_alias', $port->getAlias());
-            // The editor matches existing pinned nodes with the required ones by their side and port
-            $template->setProperty('pinned', self::PINNED_RIGHT);
-            $template->setProperty('pinned_port_alias', $port->getAlias());
-            $members[] = $template;
+        if ($gate instanceof LoopGate) {
+            return $gate->getIconForPurpose();
         }
-        return $members;
-    }
-    
-    /**
-     * 
-     * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::exportUxonConfig()
-     */
-    public function exportUxonConfig() : UxonObject
-    {
-        $uxon = parent::exportUxonConfig();
-        if ($this->collectorsUxon !== null) {
-            $uxon->setProperty('collectors', $this->collectorsUxon);
-        }
-        if ($this->failurePortAlias !== null) {
-            $uxon->setProperty('failure_port_alias', $this->failurePortAlias);
-        }
-        return $uxon;
+        return parent::getGateIcon($gate);
     }
     
     /**

@@ -1,6 +1,7 @@
 <?php
 namespace exface\Core\Facades\AbstractHttpFacade\Middleware;
 
+use exface\Core\CommonLogic\DataSheets\CrudCounter;
 use exface\Core\CommonLogic\Security\Authorization\UiPageAuthorizationPoint;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataTypes\StringDataType;
@@ -8,6 +9,7 @@ use exface\Core\Exceptions\Facades\FacadeRequestParsingError;
 use exface\Core\Exceptions\Security\AccessDeniedError;
 use exface\Core\Exceptions\Workflows\NodeGraphRuntimeError;
 use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
+use exface\Core\Factories\MetaObjectEffectFactory;
 use exface\Core\Factories\UiPageFactory;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
 use exface\Core\Widgets\NodeEditor;
@@ -36,7 +38,8 @@ use Psr\Http\Server\RequestHandlerInterface;
  * - `workflow/load` - loads the graph with the given `selector` (or the fixed graph of the widget).
  * Without a selector an empty graph of the widget's prototype is returned.
  * - `workflow/save` - saves the graph in `data` and returns the canonical graph with new UIDs and
- * system attributes.
+ *  system attributes. The response also contains `effects` - all objects changed while saving (including
+ * changes made by behaviors) in the same format as action effects, so the front-end can refresh affected widgets.
  * - `workflow/import` - replaces the contents of the graph in `data` by the exported graph in `import` (e.g.
  * copied from another workflow or installation) and returns the result without saving it. The identity of
  * the graph is kept, nodes and edges become new records on the next save.
@@ -45,7 +48,7 @@ use Psr\Http\Server\RequestHandlerInterface;
  * - `edge/render` - same for `edge`
  * - `library/load` - returns the node template groups for the graph in `data`
  * - `library/save` - adds the `node` as template to the group `group_name` of the graph in `data` and
- * returns the graph (without saving it)
+ * returns the graph (without saving it) with `effects` like `workflow/save`
  * 
  * ## Security
  * 
@@ -117,7 +120,9 @@ class NodeEditorApi implements MiddlewareInterface
             case self::ROUTE_WORKFLOW_SAVE:
                 $this->checkWritable($widget);
                 $graph = $this->getGraphFromParams($widget, $params, true);
-                $result = $graph->save()->exportUxonObject();
+                $result = $this->trackEffects(function() use ($graph) {
+                    return $graph->save()->exportUxonObject();
+                });
                 break;
             case self::ROUTE_WORKFLOW_IMPORT:
                 $this->checkWritable($widget);
@@ -150,7 +155,9 @@ class NodeEditorApi implements MiddlewareInterface
                 if ($groupName === null) {
                     $groupName = $workbench->getCoreApp()->getTranslator()->translate('WORKFLOWS.LIBRARY.GROUP_USER_DEFAULT');
                 }
-                $result = $graph->addNodeTemplate($node, $groupName)->exportUxonObject();
+                $result = $this->trackEffects(function() use ($graph, $node, $groupName) {
+                    return $graph->addNodeTemplate($node, $groupName)->exportUxonObject();
+                });
                 break;
             case self::ROUTE_WORKFLOW_EXPAND:
                 throw new NodeGraphRuntimeError(null, 'Expanding nested graphs is not supported yet!');
@@ -161,6 +168,37 @@ class NodeEditorApi implements MiddlewareInterface
         $headers = $this->responseHeaders;
         $headers['Content-Type'] = 'application/json';
         return new Response(200, $headers, $this->facade->encodeData($result->toArray()));
+    }
+    
+    /**
+     * Runs the callback remembering all objects changed in the meantime and adds them as `effects` to the result
+     * 
+     * Effects use the same format as those of actions (`effected_object`, `handles_changes`), so the front-end
+     * can refresh affected widgets just like after an action. This includes objects changed indirectly - e.g.
+     * by behaviors triggered when saving the graph. The editor handles changes of the graph itself, so effects are
+     * not marked as `handles_changes` to let other widgets decide for themselves.
+     * 
+     * If the callback fails, the exception is thrown as is and no effects are returned.
+     * 
+     * @param callable $saveCallback
+     * @return UxonObject
+     */
+    protected function trackEffects(callable $saveCallback) : UxonObject
+    {
+        $counter = new CrudCounter($this->facade->getWorkbench());
+        $counter->start([], true, [CrudCounter::COUNT_READS], true);
+        try {
+            $result = $saveCallback();
+        } finally {
+            $counter->stop();
+        }
+        
+        $effects = [];
+        foreach ($counter->getChangedObjects() as $object) {
+            $effects[] = MetaObjectEffectFactory::createForEffectedObject($object, null, false)->exportUxonObject()->toArray();
+        }
+        $result->setProperty('effects', new UxonObject($effects));
+        return $result;
     }
     
     /**

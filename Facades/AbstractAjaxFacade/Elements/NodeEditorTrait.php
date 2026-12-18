@@ -69,6 +69,7 @@ trait NodeEditorTrait
         $apiUrlJs = json_encode(rtrim($this->getFacade()->buildUrlToFacade(), '/') . '/nodegraph/');
         $pageJs = json_encode($widget->getPage()->getAliasWithNamespace() ?? $widget->getPage()->getUid());
         $widgetIdJs = json_encode($widget->getId());
+        $actionPerformedJs = json_encode(AbstractJqueryElement::EVENT_NAME_ACTIONPERFORMED);
         $readOnlyJs = $widget->isReadOnly() ? 'true' : 'false';
         $translationsJs = json_encode($this->getNodeEditorTranslations(), JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT);
         
@@ -146,6 +147,16 @@ trait NodeEditorTrait
         },
         onChange: function(oEditor) {
             {$this->buildJsNodeEditorOnChange()}
+        },
+        onEffects: function(aEffects) {
+            $(document).trigger({$actionPerformedJs}, [{
+                trigger_widget_id: {$widgetIdJs},
+                page_alias: {$pageJs},
+                effects: aEffects,
+                refresh_widgets: [],
+                refresh_not_widgets: [],
+                reset_widgets: []
+            }]);
         },
         confirm: {$this->buildJsNodeEditorConfirm()}
     });

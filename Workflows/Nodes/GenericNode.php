@@ -17,7 +17,8 @@ use exface\Core\Workflows\Ports\GenericPort;
  * 
  * Configure the look of the node via `icon`, `color` and `type_name`. Use `ports` to define, where
  * edges can connect to the node. If no ports are defined, the node gets one in-port `in` on the left
- * and one out-port `out` on the right.
+ * and one out-port `out` on the right. Ports are small dots on the border, that can only be connected
+ * from the outside - see `GenericPort`. Groups and loops use gates instead - see `GenericGate`.
  * 
  * Generic nodes accept any other UXON property too, even if it has no effect. This allows to draft
  * the UXON model of a future node prototype right in the placeholder: unknown properties are kept
@@ -187,7 +188,7 @@ class GenericNode extends AbstractGraphNode
             $portsUxon = $this->portsUxon ?? $this->getPortsDefaultUxon();
             $ports = [];
             foreach ($portsUxon->getPropertiesAll() as $portUxon) {
-                $port = new GenericPort($this, $portUxon);
+                $port = $this->createPort($portUxon);
                 if (array_key_exists($port->getAlias(), $ports)) {
                     throw new NodeGraphValidationError($this->getGraph(), $this->getWorkbench()->getCoreApp()->getTranslator()->translate('WORKFLOWS.ERROR.DUPLICATE_PORT_ALIAS', [
                         '%node%' => $this->getName(),
@@ -199,6 +200,40 @@ class GenericNode extends AbstractGraphNode
             $this->ports = $ports;
         }
         return array_values($this->ports);
+    }
+    
+    /**
+     * Creates a port from its UXON: simple nodes use ports, groups use gates
+     * 
+     * @param UxonObject $uxon
+     * @return GraphPortInterface
+     */
+    protected function createPort(UxonObject $uxon) : GraphPortInterface
+    {
+        return new GenericPort($this, $uxon);
+    }
+    
+    /**
+     * Returns the name of the UXON property, that holds the ports of this node: `ports` or `gates`
+     * 
+     * @return string
+     */
+    protected function getPortsUxonPropertyName() : string
+    {
+        return 'ports';
+    }
+    
+    /**
+     * Sets the UXON of the ports or gates of this node
+     * 
+     * @param UxonObject|NULL $uxon
+     * @return GenericNode
+     */
+    protected function setPortsUxon(?UxonObject $uxon) : GenericNode
+    {
+        $this->portsUxon = $uxon;
+        $this->ports = null;
+        return $this;
     }
     
     /**
@@ -220,6 +255,9 @@ class GenericNode extends AbstractGraphNode
      * Each port needs an `alias`, that is unique within this node. Use `direction` to define, if edges
      * lead to the port (`in`) or start from it (`out`), and `position` to place it on a side of the node.
      * 
+     * Ports are small dots, that can only be connected from the outside. Groups and loops have `gates` 
+     * instead.
+     * 
      * @uxon-property ports
      * @uxon-type \exface\Core\Workflows\Ports\GenericPort[]
      * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "out", "direction": "out", "position": "right"}]
@@ -229,9 +267,7 @@ class GenericNode extends AbstractGraphNode
      */
     public function setPorts(?UxonObject $arrayOfPorts) : GenericNode
     {
-        $this->portsUxon = $arrayOfPorts;
-        $this->ports = null;
-        return $this;
+        return $this->setPortsUxon($arrayOfPorts);
     }
     
     /**
@@ -269,7 +305,7 @@ class GenericNode extends AbstractGraphNode
         foreach ($this->getPorts() as $port) {
             $ports[] = $port->exportUxonObject()->toArray();
         }
-        $uxon->setProperty('ports', $ports);
+        $uxon->setProperty($this->getPortsUxonPropertyName(), $ports);
         return $this->exportCustomUxonProperties($uxon);
     }
 }

@@ -9,8 +9,16 @@ The NodeEditor is a special widget to visualize and edit [Workflows and node gra
 ## Group sizes and edge handles
 
 - A group grows automatically to fit its members, but it **never shrinks by itself**: the size it has reached is saved in the `diagram` of the group and is its minimum size from then on. Moving a member back does not shrink the group.
-- Selecting a group shows resize handles on its borders and corners. A group cannot be made smaller than its members (and the pinned nodes of loops) require - it snaps back to that size.
+- Selecting a group shows resize handles on its borders and corners. A group cannot be made smaller than its members (and the gates of loops) require - it snaps back to that size.
 - Waypoint handles are only shown for selected edges, that are long enough (150 px) or already have waypoints. Short edges always use the automatic route.
+
+## Ports and gates
+
+Simple nodes have small `ports`, groups and loops have big `gates` with an icon - see [ports and gates](../../Workflows/index.md#ports-and-gates).
+
+- Hovering a port or gate shows its name, alias and description as tooltip. The name is also printed next to it if it has one (or if there are multiple regular ports on the same side).
+- Right-clicking a port or gate opens a menu to move it to another side of its node. The change is applied to the `ports` or `gates` of the node (and its stored configuration) and passed through `node/render` like every other node change, so it can be undone.
+- The icon inside a gate is its `icon`, the default of its group (`gate_icons` in the node data) or the first letter of its name.
 
 ## Copying and pasting entire graphs
 

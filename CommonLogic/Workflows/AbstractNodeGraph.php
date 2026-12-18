@@ -9,6 +9,7 @@ use exface\Core\Factories\WorkflowFactory;
 use exface\Core\Interfaces\Selectors\WorkflowSelectorInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
+use exface\Core\Interfaces\Workflows\GraphGateInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
 use exface\Core\Uxon\NodeGraphSchema;
@@ -554,7 +555,11 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
             }
             $fromPort = $fromNode->getPort($edge->getFromPortAlias());
             $toPort = $toNode->getPort($edge->getToPortAlias());
-            if (! $fromPort->isOut() || ! $toPort->isIn()) {
+            // Gates of groups are also connectable from inside the group (see `GraphGateInterface`):
+            // an in-gate is a start for the members, an out-gate is an end for them. Regular ports are not.
+            $fromOk = $fromPort->isOut() || ($fromPort->isIn() && $fromPort instanceof GraphGateInterface && static::isInsideGroup($toNode, $fromNode, $nodesByAlias));
+            $toOk = $toPort->isIn() || ($toPort->isOut() && $toPort instanceof GraphGateInterface && static::isInsideGroup($fromNode, $toNode, $nodesByAlias));
+            if (! $fromOk || ! $toOk) {
                 throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.EDGE_PORT_DIRECTION', [
                     '%from%' => $fromNode->getName() . ':' . $fromPort->getAlias(),
                     '%to%' => $toNode->getName() . ':' . $toPort->getAlias()
@@ -563,6 +568,31 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
         }
         
         return $this;
+    }
+    
+    /**
+     * Returns TRUE if the node is a (direct or indirect) member of the given group
+     * 
+     * @param GraphNodeInterface $node
+     * @param GraphNodeInterface $group
+     * @param GraphNodeInterface[] $nodesByAlias
+     * @return bool
+     */
+    protected static function isInsideGroup(GraphNodeInterface $node, GraphNodeInterface $group, array $nodesByAlias) : bool
+    {
+        if (! $group->isGroup()) {
+            return false;
+        }
+        $parentAlias = $node->getGroupParentAlias();
+        $guard = 0;
+        while ($parentAlias !== null && $guard++ < 100) {
+            if ($parentAlias === $group->getAlias()) {
+                return true;
+            }
+            $parent = $nodesByAlias[$parentAlias] ?? null;
+            $parentAlias = $parent !== null ? $parent->getGroupParentAlias() : null;
+        }
+        return false;
     }
     
     /**
