@@ -1,0 +1,111 @@
+{
+    "object_alias": "exface.Core.OBJECT_BEHAVIORS",
+    "columns": [
+        {
+            "name": "_EXPORT_SUMMARY",
+            "hidden": true,
+            "attribute_alias": "NAME"
+        },
+        {
+            "name": "CREATED_ON",
+            "attribute_alias": "CREATED_ON"
+        },
+        {
+            "name": "MODIFIED_ON",
+            "attribute_alias": "MODIFIED_ON"
+        },
+        {
+            "name": "CREATED_BY_USER",
+            "attribute_alias": "CREATED_BY_USER"
+        },
+        {
+            "name": "MODIFIED_BY_USER",
+            "attribute_alias": "MODIFIED_BY_USER"
+        },
+        {
+            "name": "UID",
+            "attribute_alias": "UID"
+        },
+        {
+            "name": "BEHAVIOR",
+            "attribute_alias": "BEHAVIOR"
+        },
+        {
+            "name": "CONFIG_UXON",
+            "attribute_alias": "CONFIG_UXON"
+        },
+        {
+            "name": "OBJECT",
+            "attribute_alias": "OBJECT"
+        },
+        {
+            "name": "APP",
+            "attribute_alias": "APP"
+        },
+        {
+            "name": "NAME",
+            "attribute_alias": "NAME"
+        },
+        {
+            "name": "DESCRIPTION",
+            "attribute_alias": "DESCRIPTION"
+        },
+        {
+            "name": "DISABLED_FLAG",
+            "attribute_alias": "DISABLED_FLAG"
+        },
+        {
+            "name": "PRIORITY",
+            "attribute_alias": "PRIORITY"
+        }
+    ],
+    "rows": [
+        {
+            "_EXPORT_SUMMARY": "Generate workflow alias from name",
+            "CREATED_ON": "2026-12-16 09:16:33",
+            "MODIFIED_ON": "2026-12-16 09:16:33",
+            "CREATED_BY_USER": "0x00000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x00000000000000000000000000000000",
+            "UID": "0x11f192e201643b1c92e2025041000001",
+            "BEHAVIOR": "exface/core/Behaviors/AliasGeneratingBehavior.php",
+            "CONFIG_UXON": {
+                "source_attribute_alias": "NAME",
+                "target_attribute_alias": "ALIAS",
+                "replace_characters": {
+                    "/[^a-zA-Z0-9_]/": ""
+                }
+            },
+            "OBJECT": "0x11f18b13a88ce7968b13025041000001",
+            "APP": "0x31000000000000000000000000000000",
+            "NAME": "Generate workflow alias from name",
+            "DESCRIPTION": null,
+            "DISABLED_FLAG": 0,
+            "PRIORITY": null
+        }
+    ],
+    "totals_rows": [],
+    "filters": {
+        "operator": "AND",
+        "base_object_alias": "exface.Core.OBJECT_BEHAVIORS",
+        "conditions": [
+            {
+                "expression": "APP",
+                "comparator": "=",
+                "value": "0x31000000000000000000000000000000",
+                "object_alias": "exface.Core.OBJECT_BEHAVIORS"
+            }
+        ]
+    },
+    "rows_limit": null,
+    "rows_offset": 0,
+    "sorters": [
+        {
+            "attribute_alias": "CREATED_ON",
+            "direction": "ASC"
+        },
+        {
+            "attribute_alias": "UID",
+            "direction": "ASC"
+        }
+    ]
+}

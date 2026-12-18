@@ -120,7 +120,27 @@
                 return oTag;
             });
         },
-        mount: function (domHost, oOptions, bViewer, sMermaidSource, bAllowImages) {
+        /**
+         * Mounts a Markian editor or viewer into a host element and returns a handle owning its lifecycle.
+         *
+         * The adapter destroys the mount automatically as soon as the host element leaves the document.
+         * Hosts that keep their own reference to the handle beyond that point (e.g. UI5 controls in a
+         * closed dialog) can use `fnOnDetach` to take over the last document state.
+         *
+         * @param {HTMLElement} domHost Element receiving the editor or viewer.
+         * @param {Object} oOptions Markian options. `markdown` is the initial document.
+         * @param {boolean} bViewer True to mount the read-only viewer instead of the editor.
+         * @param {string} [sMermaidSource] URL of the Pele runtime if Mermaid fences should be rendered.
+         * @param {boolean} [bAllowImages] False to disable image insertion in the editor.
+         * @param {function(string, Object)} [fnOnDetach] Called once when the host leaves the document,
+         * before the handle is destroyed. Receives the current Markdown (the initial or last queued value
+         * if the instance cannot be read) and the handle being destroyed.
+         * It runs asynchronously (MutationObserver) and is not called by an explicit `destroy()` or by
+         * mounting again on the same host. The handle is destroyed even if the callback throws.
+         * @returns {Object} Handle with `get()`, `set()`, `setDisabled()`, `resize()`, `focus()`,
+         * `destroy()`, the Markian `instance` and the `ready` promise.
+         */
+        mount: function (domHost, oOptions, bViewer, sMermaidSource, bAllowImages, fnOnDetach) {
             if (!domHost) throw new Error('Markian mount is missing.');
             if (domHost._exfMarkian) domHost._exfMarkian.destroy();
             var sValue = oOptions.markdown || '';
@@ -215,7 +235,22 @@
                 });
             }
             oRemoval = new MutationObserver(function () {
-                if (!domHost.isConnected) oHandle.destroy();
+                if (domHost.isConnected || bDestroyed) return;
+                // Cached controls can outlive their DOM. Give them the draft before releasing the mount.
+                try {
+                    if (fnOnDetach) {
+                        var sDraft;
+                        try {
+                            sDraft = oHandle.get();
+                        } catch (oError) {
+                            // A broken instance must not leave the owner with a dead handle: fall back to the last known value
+                            sDraft = sValue;
+                        }
+                        fnOnDetach(sDraft, oHandle);
+                    }
+                } finally {
+                    oHandle.destroy();
+                }
             });
             oRemoval.observe(domHost.ownerDocument.documentElement, {childList: true, subtree: true});
             oHandle.ready = oInstance.ready.then(function () {

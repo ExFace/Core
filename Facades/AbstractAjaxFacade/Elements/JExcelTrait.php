@@ -1,10 +1,17 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
+use exface\Core\Factories\WidgetLinkFactory;
+use exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface;
+use exface\Core\Exceptions\Widgets\WidgetCoordinateUnresolvableError;
+
 use exface\Core\DataTypes\NumberEnumDataType;
+use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
 use exface\Core\Widgets\ButtonGroup;
+use exface\Core\Widgets\Data;
 use exface\Core\Widgets\DataColumn;
 use exface\Core\Interfaces\Actions\ActionInterface;
+use exface\Core\Interfaces\Actions\iReplaceData;
 use exface\Core\Widgets\InputSelect;
 use exface\Core\Widgets\InputCombo;
 use exface\Core\Exceptions\Facades\FacadeLogicError;
@@ -38,6 +45,7 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Widgets\ColorIndicator;
 use exface\Core\Widgets\ProgressBar;
 use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsBooleanFormatter;
+use exface\Core\DataTypes\SortingDirectionsDataType;
 
 /**
  * Common methods for facade elements based on the jExcel library.
@@ -61,6 +69,10 @@ use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsBooleanFormatter;
  * - restoreInitValue(iCol, iRow) : void
  * - hasChanged(iCol, iRow, mValue) : bool
  * - hasChanges() : bool
+ * - rememberUserInput() : void - remembers the changed cells per row key to merge them into the next loaded data (only with `lazy_loading_merges_user_data`)
+ * - mergeUserInput(aRows, oDataWithUserInput) : Object - returns the remembered cells to set in refreshed rows and the number of changed rows, that are gone
+ * - rememberSentRows(aRows, bPartial) : void - remembers the row keys of rows an action got if it got only some (`input_rows: selected`)
+ * - markSentRowsHandled() : bool - leaves the remembered rows out when the unsaved changes are merged into refreshed data; FALSE if nothing was remembered
  * - validateValue(iCol, iRow, mValue) : mixed
  * - validateCell(cell, iCol, iRow, mValue, bParseValue) : mixed
  * - validateAll() : void
@@ -79,6 +91,7 @@ use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsBooleanFormatter;
  * - success(data, textStatus, jqXHR)
  * - error(jqXHR, textStatus, errorThrown)
  * - bLoaded: bool // true after all constructors ran
+ * - bDataLoaded: bool // true if the current data was set from server data or a data getter (rows array), false after reset/empty
  * - _autoColumnWidth: bool 
  * 
  * ### ColumnModel
@@ -141,6 +154,8 @@ use exface\Core\Facades\AbstractAjaxFacade\Formatters\JsBooleanFormatter;
  */
 trait JExcelTrait 
 {
+    use JsDataValueTrait;
+
     use JsConditionalPropertyTrait;
     
     private $onInitScripts = [];
@@ -183,7 +198,7 @@ trait JExcelTrait
         }
         
         var oFirstRow = {$this->buildJsDataGetter()}.rows[0] || {};
-        oFirstRow["{$columnName}"] = {$linked_element->buildJsValueGetter($link->getTargetColumnId())};
+        oFirstRow["{$columnName}"] = {$linked_element->buildJsValueGetter($link->getTargetCoordinate())};
         {$this->buildJsDataSetter('{rows: [oFirstRow]}')};
         {$this->buildJsFixedFootersSpread()}
     }();
@@ -220,7 +235,7 @@ JS;
         var oData = {
             footer: [
                 {
-                    {$col->getDataColumnName()}: {$linked_element->buildJsValueGetter($link->getTargetColumnId())}
+                    {$col->getDataColumnName()}: {$linked_element->buildJsValueGetter($link->getTargetCoordinate())}
                 }
             ]
         }
@@ -291,6 +306,52 @@ JS;
 
     
     /**
+     * {@inheritDoc}
+     * 
+     * Supported areas:
+     * 
+     * - `column.<data_column_name>` - the header and all cells of a column
+     * - `column.<data_column_name>$<n>` - the cell of a column in the n-th row from the top of the data (1-based)
+     * - `table` - the entire sheet
+     * 
+     * Unknown areas and columns resolve to the whole widget.
+     * 
+     * @see AbstractJqueryElement::buildCssFocusAreaSelector()
+     */
+    public function buildCssFocusAreaSelector(?string $areaId = null) : string
+    {
+        $sheetSelector = '#' . $this->getId();
+        if ($areaId === null || $areaId === 'table') {
+            return $sheetSelector;
+        }
+        if (! StringDataType::startsWith($areaId, 'column.')) {
+            return $sheetSelector;
+        }
+        $columnName = StringDataType::substringAfter($areaId, 'column.');
+        $rowNumber = null;
+        if (strpos($columnName, '$') !== false) {
+            $rowNumber = StringDataType::substringAfter($columnName, '$', false, false, true);
+            $columnName = StringDataType::substringBefore($columnName, '$', false, false, true);
+        }
+        // jExcel cells have the index of the column in `data-x`. jExcel columns are rendered for all
+        // widget columns in the same order (hidden columns included) - see buildJsJExcelColumns()
+        $colIdx = null;
+        foreach (array_values($this->getWidget()->getColumns()) as $idx => $col) {
+            if ($col->getDataColumnName() === $columnName) {
+                $colIdx = $idx;
+                break;
+            }
+        }
+        if ($colIdx === null) {
+            return $sheetSelector;
+        }
+        if ($rowNumber !== null && is_numeric($rowNumber) && intval($rowNumber) > 0) {
+            return "{$sheetSelector} tbody > tr:nth-child(" . intval($rowNumber) . ") > td[data-x=\"{$colIdx}\"]";
+        }
+        return "{$sheetSelector} thead > tr:first-child > td[data-x=\"{$colIdx}\"], {$sheetSelector} tbody > tr > td[data-x=\"{$colIdx}\"]";
+    }
+    
+    /**
      * Returns the jQuery element for jExcel - e.g. $('#element_id') in most cases.
      * @return string
      */
@@ -329,6 +390,13 @@ JS;
         $autoColumnWidth = $this->escapeBool($widget->getAutoColumnWidth());
         $stripeTable = $this->escapeBool($widget->getStriped());
         $disabledJs = $widget->isDisabled() ? 'true' : 'false';
+        // The ID is part of a jQuery event namespace (see the ajaxError listener in the JS below), which makes the
+        // listener unique per spreadsheet: `.off()` removes only the listener of this widget, so it is not
+        // registered twice if the widget is initialized again and does not affect other spreadsheets.
+        // jQuery splits namespaces at dots (`ajaxError.a.b` means the two namespaces `a` and `b`), but widget IDs
+        // may contain dots and other special characters. Replacing every non-word character by `_` keeps the
+        // whole ID in one namespace.
+        $ajaxErrorNamespace = preg_replace('/\W/', '_', $this->getId());
 
         $translator = $widget->getWorkbench()->getCoreApp()->getTranslator();
         
@@ -984,7 +1052,7 @@ JS;
             // https://github.com/jspreadsheet/ce/issues/1139
             // https://github.com/jspreadsheet/ce/issues/176 (exactly the same use case/issue)
             // this works as a workaround, but might cause other issues?
-            //  data = data.replace(/"{1,3}/g, '″');
+            //  data = data.replace(/"{1,3}/g, 'â€³');
 
             // OLD PARSING
             // el.jspreadsheet.parseCSV(data, "\\n").forEach(function(aRow){
@@ -1148,11 +1216,15 @@ JS;
         _cols: {$columnsJson},
         _rowNumberColName: $rowNumberColNameJs,
         _initData: [],
+        bDataLoaded: false,
+        _rowKeyColNames: {$this->buildJsRowMatchingColumnNamesJson()},
+        _dataWithUserInput: null,
+        _sentRowKeys: null,
+        _handledRowKeys: null,
         _disabled: $disabledJs,
         _autoColumnWidth: {$autoColumnWidth},
         _dropdownColWidthLocks: {},
         _valueGetterRow: null,
-        _jsColsCfgCache: null,
         _doNotValidate: {$this->escapeBool($this->getWidget()->getDoNotValidateDynamically())}, 
         getDoNotValidate: function(){
             return this._doNotValidate;
@@ -1172,6 +1244,12 @@ JS;
         },
         getDataChanged: function() {
             return this.convertArrayToData(this.getJExcel().getData(false, true), true);
+        },
+        getDataSelected: function() {
+            return this.convertArrayToData(this.getJExcel().getData(false, true), false, this.getJExcel().getSelectedRows(true));
+        },
+        getDataSelected: function() {
+            return this.convertArrayToData(this.getJExcel().getData(false), false, this.getJExcel().getSelectedRows(true));
         },
         getChangedRowIndexes: function() {
             // Rows are earmarked cell-wise with the `exf-spreadsheet-change` class in validateCell().
@@ -1210,11 +1288,7 @@ JS;
             return (this._cols[this.getColumnName(iColIdx)] || {});
         },
         getJExcelColumnConfig: function(iColIdx) {
-            // getConfig() is expensive; the returned columns config is stable, so cache it
-            if (this._jsColsCfgCache === null) {
-                this._jsColsCfgCache = this.getJExcel().getConfig().columns;
-            }
-            return (this._jsColsCfgCache[iColIdx] || {});
+            return (this.getJExcel().options.columns[iColIdx] || {});
         },
         lockDropdownColumnWidth: function(iColIdx, domCell) {
             // only needed in auto column width mode
@@ -1367,6 +1441,116 @@ JS;
             }
             return bChanged;
         },
+        // Returns a string key for a row object (column name => value) or null if a key value is missing
+        getRowKey: function(oRow) {
+            var aVals = [];
+            var mVal;
+            if (this._rowKeyColNames.length === 0) {
+                return null;
+            }
+            for (var i = 0; i < this._rowKeyColNames.length; i++) {
+                mVal = oRow[this._rowKeyColNames[i]];
+                if (mVal === undefined || mVal === null || mVal === '') {
+                    return null;
+                }
+                aVals.push(String(mVal));
+            }
+            return JSON.stringify(aVals);
+        },
+        // Keeps the unsaved user input in the widget: only the rows the user changed and in each of them only the
+        // changed cells as raw cell values - identified by the row key. Rows an action handled (see markSentRowsHandled())
+        // are left out. The data setter merges the remembered input into the data returned by the server.
+        // Always drops previously remembered input first: if an earlier request failed, its data would be stale.
+        rememberUserInput: function() {
+            var oWidget = this;
+            this._dataWithUserInput = null;
+            if (! this.hasChanges()) {
+                return;
+            }
+            var aData = this.getJExcel().getData() || [];
+            var oDataWithUserInput = {rows: {}, unidentified: 0};
+            for (var iRow = 0; iRow < aData.length - {$this->getMinSpareRows()}; iRow++) {
+                var oChanges = {};
+                var bChanged = false;
+                var oRow = {};
+                aData[iRow].forEach(function(mVal, iCol) {
+                    var sColName = oWidget.getColumnName(iCol);
+                    var oCol = oWidget.getColumnModel(iCol);
+                    if (! sColName || oCol.subsheet) {
+                        return;
+                    }
+                    oRow[sColName] = oCol.parser ? oCol.parser(mVal) : mVal;
+                    if (oWidget.hasChanged(iCol, iRow, mVal)) {
+                        oChanges[sColName] = mVal;
+                        bChanged = true;
+                    }
+                });
+                if (! bChanged) {
+                    continue;
+                }
+                var sKey = this.getRowKey(oRow);
+                if (sKey === null) {
+                    oDataWithUserInput.unidentified++;
+                } else if (this._handledRowKeys === null || this._handledRowKeys[sKey] !== true) {
+                    oDataWithUserInput.rows[sKey] = {changes: oChanges};
+                }
+            }
+            this._dataWithUserInput = oDataWithUserInput;
+        },
+        // Remembers the row keys of the rows an action gets as input if it gets only some of them (input_rows: selected).
+        // Every call replaces the previous ones - an action getting all or the changed rows leaves nothing to remember.
+        // Without row matching columns there are no row keys, so everything counts as processed (see markSentRowsHandled()).
+        rememberSentRows: function(aRows, bPartial) {
+            var oWidget = this;
+            this._handledRowKeys = null;
+            if (bPartial !== true || this._rowKeyColNames.length === 0) {
+                this._sentRowKeys = null;
+                return;
+            }
+            this._sentRowKeys = {};
+            aRows.forEach(function(oRow) {
+                var sKey = oWidget.getRowKey(oRow);
+                if (sKey !== null) {
+                    oWidget._sentRowKeys[sKey] = true;
+                }
+            });
+        },
+        // Marks the remembered rows as handled by the action: their changes are not kept when the data is refreshed
+        // (see rememberUserInput()) - the refreshed data replaces them. The changes of all other rows stay.
+        // Returns FALSE if no rows were remembered - the caller must then reset all changes.
+        markSentRowsHandled: function() {
+            this._handledRowKeys = this._sentRowKeys;
+            this._sentRowKeys = null;
+            return this._handledRowKeys !== null;
+        },
+        // Merges the remembered user input into the rows returned by the server. The server data stays the 
+        // initial data and wins for rows and cells, that were not changed by the user. Changed cells always take the
+        // value of the user - even if the server value changed meanwhile. Rows, that are only in the user input
+        // (e.g. their parent was removed), are dropped on purpose: the refreshed data decides, which rows exist.
+        // Returns the cells to set as [iRow, sColName, mValue] and the number of changed rows, that are not 
+        // in the server data anymore. See Docs/Roadmap/Lazy_refresh_with_user_data/index.md
+        mergeUserInput: function(aRows, oDataWithUserInput) {
+            var oWidget = this;
+            var aChangedCells = [];
+            var oFound = {};
+            aRows.forEach(function(oRow, iRow) {
+                var sKey = oWidget.getRowKey(oRow);
+                var oUserRow = sKey === null ? undefined : oDataWithUserInput.rows[sKey];
+                if (oUserRow === undefined) {
+                    return;
+                }
+                oFound[sKey] = true;
+                for (var sColName in oUserRow.changes) {
+                    aChangedCells.push([iRow, sColName, oUserRow.changes[sColName]]);
+                }
+            });
+            return {
+                changedCells: aChangedCells,
+                lost: Object.keys(oDataWithUserInput.rows).filter(function(sKey){
+                    return oFound[sKey] !== true;
+                }).length
+            };
+        },
         validateValue: function(iCol, iRow, mValue) {
             if (this.getDoNotValidate() === true) {
                 return true;
@@ -1511,7 +1695,7 @@ JS;
 
             // if a dropdown source has filters, check if the set value is in the filtered source (jexcel by default just consideres the unfiltered source array)
             // if not, set to empty
-            for (i = 0; i < oJExcel.getConfig().columns.length; i++) {
+            for (i = 0; i < oJExcel.options.columns.length; i++) {
                 if (!this.getColumnModel(i).subsheet && oJExcel.getColumnOptions(i).type == 'autocomplete' && typeof(oJExcel.getColumnOptions(i).filter) == 'function' ) {
                     for (let rowIndex = 0; rowIndex < numRows; rowIndex++) {
                         
@@ -1547,6 +1731,10 @@ JS;
 
             // value is invalid if it does not match any id or name in the filtered source 
             // (check name, in case inital value is passed as parameter (label))
+            // values that were loaded but are not selectable (see _exfKeep) stay valid
+            if (oJExcel.getColumnOptions(iCol).source.some(entry => entry._exfKeep && entry.id == mCellValue)) {
+                return true;
+            }
             if (!aFilteredSrc.some(entry => entry.id == mCellValue || entry.name == mCellValue)) {
                 return false;
             }
@@ -1667,7 +1855,7 @@ JS;
             // Never carry read filters/pagination into the authoritative replacement.
             return {object_alias: oBinding.object, rows: aRows};
         },
-        convertArrayToData: function(aDataArray, bChangedOnly) {
+        convertArrayToData: function(aDataArray, bChangedOnly, aOnlyRowIdxs) {
             var aData = [];
             var iDataCnt = aDataArray.length;
             var jExcel = $(this._dom);
@@ -1686,6 +1874,12 @@ JS;
                 }
 
                 if (bChangedOnly === true && oChangedRows[i] !== true) {
+                    return;
+                }
+
+                // Filter by original spreadsheet row indexes here - skipped empty rows would shift
+                // the indexes of the resulting data rows.
+                if (Array.isArray(aOnlyRowIdxs) && aOnlyRowIdxs.indexOf(i) === -1) {
                     return;
                 }
 
@@ -1777,7 +1971,7 @@ JS;
             var oJExcel = oWidget.getJExcel();
             var iColNo = 1;
             oWidget._disabled = bDisable;
-            oJExcel.getConfig().columns.forEach(function(oColCfg, iColIdx){
+            oJExcel.options.columns.forEach(function(oColCfg, iColIdx){
                 var fnDisabler;
                 var aCells = [];
                 if (oColCfg.type === 'hidden') {
@@ -1869,7 +2063,7 @@ JS;
                                 });
                                 //overwrite dropdown source array and resolve promise
                                 if (newData != null){
-                                    oJExcel.getConfig().columns[iColIdx].source =  newData; 
+                                    oJExcel.options.columns[iColIdx].source = newData;
                                 }
                                 resolve();
                             }
@@ -1952,6 +2146,16 @@ JS;
     
     // set loaded flag to allow onclick lazy loading for dropdowns
     {$this->buildJsJqueryElement()}[0].exfWidget.bLoaded = true;
+
+    // A failed request means, the action did not process the rows remembered by rememberSentRows(). Forget them,
+    // so a later action effect does not treat them as handled. Without remembered rows, all changes are reset
+    // as for any other action - a safe fallback.
+    $(document).off('ajaxError.exfSentRows{$ajaxErrorNamespace}').on('ajaxError.exfSentRows{$ajaxErrorNamespace}', function() {
+        var oEl = {$this->buildJsJqueryElement()}[0];
+        if (oEl && oEl.exfWidget) {
+            oEl.exfWidget._sentRowKeys = null;
+        }
+    });
 
 JS;
     }
@@ -2347,7 +2551,7 @@ JS;
                         if ($linked_element) {
                             $js .= <<<JS
                     
-             jqFooter.find('td[data-x="{$colIdx}"]').text({$linked_element->buildJsValueGetter($link->getTargetColumnId())});
+             jqFooter.find('td[data-x="{$colIdx}"]').text({$linked_element->buildJsValueGetter($link->getTargetCoordinate())});
     
 JS;
                     }
@@ -2791,6 +2995,7 @@ JS;
             throw new FacadeLogicError('Dropdowns that are used in a DataSpreadSheet must be bound to an attribute.');
         }
         $filterJs = '';
+        $keepUnknownJs = '';
 
         // only use lazy loading is it is explicitly set (e.g. in uxon)
         if (! ($cellWidget instanceof InputCombo) || $cellWidget->getLazyLoading(null) !== true) {
@@ -2903,7 +3108,14 @@ JS;
                     foreach ($cellWidget->getSelectableOptions() as $key => $val) {
                         $srcData[] = ['id' => $key, 'name' => $val]; 
                     } 
-                }         
+                }
+                $keepUnknownJs = 'exfKeepUnknownValues: true,';
+                $valueType = $cellWidget->getValueDataType();
+                if ($valueType instanceof EnumDataTypeInterface) {
+                    // Labels of all enum values: used to display loaded values, that are not selectable
+                    $keepUnknownJs .= 'exfAllLabels: ' . json_encode((object) $valueType->getLabels()) . ',';
+                }
+                $filterJs = 'filter: function(instance, cell, x, y, source) { return source.filter(function(oOpt) { return ! oOpt._exfKeep; }); },';
             }
             $srcJson = json_encode($srcData);
         } else {
@@ -2979,7 +3191,7 @@ JS;
             $this->addOnInitScript($refreshDropdownJs);
         }
         
-        return "options: {newOptions: false}, source: {$srcJson}, {$filterJs}";
+        return "options: {newOptions: false}, source: {$srcJson}, {$keepUnknownJs} {$filterJs}";
     }
     
     /**
@@ -3090,6 +3302,26 @@ JS;
         $dataGetterFn = 'getData';
         
         switch (true) {
+            // Actions replacing data by filters (e.g. ReplaceData) need ALL rows and the filters of the configurator:
+            // rows matching the filters, that are not in the data anymore, will be deleted. This must be
+            // checked before all other cases as sending only selected or changed rows would delete all other rows!
+            case $action instanceof iReplaceData:
+                $data = $this->buildJsReplaceDataInput($action, $customMode);
+                break;
+                
+            // If the button explicitly asks for only selected rows. This must be checked before the
+            // automatic modes below as they would pass all rows to actions modifying data.
+            case $customMode === DataButton::INPUT_ROWS_SELECTED:
+                $dataGetterFn = 'getDataSelected';
+                $data = <<<JS
+    {
+        oId: '{$widgetObj->getId()}',
+        rows: aRows
+    }
+    
+JS;
+                break;
+                
             // If the button explicitly asks for only changed rows
             case $customMode === DataButton::INPUT_ROWS_CHANGED:
                 $dataGetterFn = 'getDataChanged';
@@ -3189,16 +3421,17 @@ JS;
             
             // In all other cases, get the selected rows as a regular table would do
             default:
+                $dataGetterFn = 'getDataSelected';
                 $data = <<<JS
     {
         oId: '{$widgetObj->getId()}',
-        rows: (aRows || []).filter(function(oRow, i){
-            return {$this->buildJsJqueryElement()}.jspreadsheet('getSelectedRows', true).indexOf(i) >= 0;
-        })
+        rows: aRows
     }
 
 JS;         
         }
+        
+        $partialRowsJs = $dataGetterFn === 'getDataSelected' ? 'true' : 'false';
             
         return <<<JS
         (function(){ 
@@ -3218,6 +3451,9 @@ JS;
             var aRows;            
             aRows = jqEl[0].exfWidget.{$dataGetterFn}();
             
+            // Remember which rows the action is going to commit so they can be marked as handled later
+            jqEl[0].exfWidget.rememberSentRows(aRows, {$partialRowsJs});
+            
             // Remove any keys, that are not in the columns of the widget
             aRows = aRows.map(function(oRow) {
                 var oResult = {};
@@ -3231,6 +3467,52 @@ JS;
 
             return {$data} 
         })()
+JS;
+    }
+     
+    /**
+     * Returns the JS expression for the data of a button with an action replacing data by filters (e.g. ReplaceData)
+     * 
+     * Actions replacing data delete all rows matching the filters, that are not part of the input data. Thus, they
+     * need all rows of the spreadsheet and the filters of its configurator.
+     * 
+     * **NOTE:** these are the filter values at the time of saving. If a filter changes after the data was loaded 
+     * (e.g. a hidden filter linked to another widget) without the spreadsheet being reloaded, the shown rows and 
+     * the filters sent to the server do not match anymore. The filters are not remembered at loading time.
+     * 
+     * The filters are omitted if the spreadsheet did not load data (or was emptied or is hidden and empty). The 
+     * action will refuse to replace anything then instead of deleting rows by wrong filters.
+     * 
+     * The code is based on the variables `aRows` and `jqEl` of `buildJsDataGetter()`.
+     * 
+     * @param iReplaceData $action
+     * @param string|null $customMode value of `input_rows` of the trigger button
+     * 
+     * @throws WidgetConfigurationError if the widget cannot be replaced safely
+     * @return string
+     */
+    protected function buildJsReplaceDataInput(iReplaceData $action, ?string $customMode) : string
+    {
+        $widget = $this->getWidget();
+        // Fails with a widget configuration error if the widget cannot be replaced safely. The same check 
+        // is performed by the action on the server every time it is called.
+        $action->validateInputWidget($widget, $customMode);
+        $configuratorElement = $this->getFacade()->getElement($widget->getConfiguratorWidget());
+        return <<<JS
+    (function(oWidget, oConfig){
+        var oData = {
+            oId: '{$widget->getMetaObject()->getId()}',
+            rows: aRows
+        };
+        if (oWidget.bDataLoaded !== true || (aRows.length === 0 && {$this->buildJsCheckHidden('jqEl')})) {
+            return oData;
+        }
+        if (oConfig.filters) {
+            oData.filters = oConfig.filters;
+        }
+        return oData;
+    })(jqEl[0].exfWidget, {$configuratorElement->buildJsDataGetter()})
+    
 JS;
     }
      
@@ -3255,27 +3537,78 @@ JS;
     // when re-setting data (e.g. zwischenspeichern), the element doesnt get destroyed, 
     // so we need to set the loading flag again
     jqCtrl[0].exfWidget.bLoaded = false;
-    jqCtrl[0].exfWidget._jsColsCfgCache = null;
+    var oDataWithUserInput = jqCtrl[0].exfWidget._dataWithUserInput;
+    var oMerged = null;
+    jqCtrl[0].exfWidget._dataWithUserInput = null;
+    if (oDataWithUserInput) {
+        // The refreshed data replaces the rows handled by the action - see markSentRowsHandled()
+        jqCtrl[0].exfWidget._handledRowKeys = null;
+    }
 
     if (oData !== undefined && Array.isArray(oData.rows)) {
-        aData = {$this->buildJsConvertDataToArray('oData.rows')}
+        aData = {$this->buildJsConvertDataToArray('oData.rows')};
+        // The server data is the initial data - cells with user input differ from it and thus count as changed
         jqCtrl[0].exfWidget._initData = oData.rows;
+        jqCtrl[0].exfWidget.bDataLoaded = true;
+        if (oDataWithUserInput) {
+            // Merge the remembered user input into the server data here in the browser. The cells with user input
+            // are set after rendering (see below), so they are marked as changed and validated like manual input.
+            if (oDataWithUserInput.unidentified > 0) {
+                // Details for app designers - the user only gets a hint to check the entries
+                console.warn('DataSpreadSheet: ' + oDataWithUserInput.unidentified + ' changed rows have no values in the row matching columns ' + JSON.stringify(jqCtrl[0].exfWidget._rowKeyColNames) + '. Their changes cannot be restored after refreshing. Check lazy_row_matching_attribute_aliases of the spreadsheet.');
+                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROW_MATCHING_MISSING', 'oDataWithUserInput.unidentified'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
+            }
+            oMerged = jqCtrl[0].exfWidget.mergeUserInput(oData.rows, oDataWithUserInput);
+            if (oMerged.lost > 0) {
+                {$this->buildJsShowMessageError($this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_ROWS_LOST', 'oMerged.lost'), $this->buildJsUserInputMessage('WIDGET.DATASPREADSHEET.USER_INPUT_TITLE'))}
+            }
+        }
     } else {
         jqCtrl[0].exfWidget._initData = [];
+        jqCtrl[0].exfWidget.bDataLoaded = false;
     }
     if (aData.length === 0) {
         for (var i = 0; i < {$this->getMinSpareRows()}; i++) {
             aData.push([]);
         }
     }
+    // Make sure values missing in the static dropdown options are still displayed.
+    // They are marked as `_exfKeep` and hidden from the dropdown list by the column filter.
+    jqCtrl[0].exfWidget.getJExcel().options.columns.forEach(function(oColCfg, iColIdx) {
+        if (! oColCfg.exfKeepUnknownValues || ! Array.isArray(oColCfg.source)) {
+            return;
+        }
+        var aKnown = {};
+        oColCfg.source.forEach(function(oOpt) { aKnown[String(oOpt.id)] = true; });
+        aData.forEach(function(aRow) {
+            var mVal = aRow[iColIdx];
+            if (mVal === undefined || mVal === null || mVal === '' || aKnown[String(mVal)]) {
+                return;
+            }
+            aKnown[String(mVal)] = true;
+            var sLabel = (oColCfg.exfAllLabels || {})[String(mVal)];
+            oColCfg.source.push({id: String(mVal), name: sLabel !== undefined && sLabel !== null ? String(sLabel) : String(mVal), _exfKeep: true});
+        });
+    });
     exfJExcelDisplayRenderers.setData(jqCtrl[0].exfWidget, aData, oData ? oData.rows : null);
+    {$this->buildJsJExcelSortIndicators('jqCtrl[0].exfWidget.getJExcel()')};
     jqCtrl[0].exfWidget.refreshConditionalColumnVisibility(true);
     {$this->buildJsResetSelection('jqCtrl')};
 
     // Wait for setData to finish rendering before setting loaded and refreshing
     setTimeout(function() {
-        jqCtrl[0].exfWidget.bLoaded = true;
-        jqCtrl[0].exfWidget.refreshConditionalProperties();
+        var oWidget = jqCtrl[0].exfWidget;
+        oWidget.bLoaded = true;
+        // Set the cells with user input like a manual edit: this marks them as changed and validates them
+        if (oMerged !== null) {
+            oMerged.changedCells.forEach(function(aCell) {
+                var iCol = oWidget.getColumnIndex(aCell[1]);
+                if (iCol !== undefined) {
+                    oWidget.getJExcel().setValueFromCoords(iCol, aCell[0], aCell[2], true);
+                }
+            });
+        }
+        oWidget.refreshConditionalProperties();
     },0);
 
     /*
@@ -3293,6 +3626,30 @@ JS;
 JS;
     }
        
+    /**
+     * Returns JS code, that handles the unsaved changes after an action saved them - to be run before refreshing the data
+     * 
+     * If the action got only some of the rows (`input_rows: selected`) and the widget has row matching columns
+     * (see `lazy_row_matching_attribute_aliases`), only these rows are marked as handled: their changes are not
+     * merged into the refreshed data, while the changes of all other rows stay untouched and are merged as usual.
+     * Otherwise, the current data becomes the initial data of the spreadsheet, so all changes are reset.
+     * 
+     * @return string
+     */
+    public function buildJsCommitChangesHandledByAction() : string
+    {
+        return <<<JS
+
+(function(oWidget) {
+    if (oWidget && oWidget.markSentRowsHandled() === true) {
+        return;
+    }
+    {$this->buildJsDataSetter($this->buildJsDataGetter())}
+})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget);
+
+JS;
+    }
+    
     /**
      * 
      * @param string $arrayOfArraysJs
@@ -3344,7 +3701,74 @@ JS;
      */
     public function buildJsDataResetter() : string
     {
-        return "(function(jqEl){ if (jqEl.length > 0) { jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
+        return "(function(jqEl){ if (jqEl.length > 0) { jqEl[0].exfWidget._initData = []; jqEl[0].exfWidget._dataWithUserInput = null; jqEl[0].exfWidget.bDataLoaded = false; jqEl[0].exfWidget._sentRowKeys = null; jqEl[0].exfWidget._handledRowKeys = null; jqEl.jspreadsheet('setData', [ [] ]); jqEl[0].exfWidget.refreshConditionalColumnVisibility(true); {$this->buildJsResetSelection('jqEl')} } })({$this->buildJsJqueryElement()});";
+    }
+
+    /**
+     * Returns JS code, that remembers the current rows including unsaved changes to merge them into the next loaded data
+     * 
+     * The code does nothing if the widget has `lazy_loading_merges_user_data` disabled. Otherwise it replaces
+     * any previously remembered rows - by the current rows if there are unsaved changes or by nothing if not.
+     * Facades call this right before a lazy loading data request is sent. The data setter merges the 
+     * remembered rows into the response (see `rememberUserInput()` and `mergeUserInput()` in the widget JS), so 
+     * call it only for requests, that are really sent.
+     * 
+     * @return string
+     */
+    public function buildJsUserInputRemember() : string
+    {
+        if (! $this->getWidget()->getLazyLoadingMergesUserData()) {
+            return '';
+        }
+        return <<<JS
+
+(function(oWidget) {
+    if (oWidget) {
+        oWidget.rememberUserInput();
+    }
+})(({$this->buildJsJqueryElement()}[0] || {}).exfWidget);
+JS;
+    }
+
+    /**
+     * Returns a JSON array with the data column names, that match rows of the refreshed data with unsaved rows
+     * 
+     * Empty if `lazy_loading_merges_user_data` is disabled - see `DataSpreadSheet::getLazyRowMatchingColumns()`.
+     * 
+     * @return string
+     */
+    protected function buildJsRowMatchingColumnNamesJson() : string
+    {
+        $names = [];
+        if ($this->getWidget()->getLazyLoadingMergesUserData()) {
+            foreach ($this->getWidget()->getLazyRowMatchingColumns() as $col) {
+                $names[] = $col->getDataColumnName();
+            }
+        }
+        return json_encode($names);
+    }
+
+    /**
+     * Returns a JS string with a translated message for end users about unsaved changes after a refresh
+     * 
+     * The placeholder `%table%` is replaced by the caption of the spreadsheet (or its object name), so users
+     * know which table the message is about if a dialog contains multiple spreadsheets. `%count%` is replaced
+     * by the given JS expression.
+     * 
+     * @param string $translationKey
+     * @param string|null $countJs
+     * @return string
+     */
+    protected function buildJsUserInputMessage(string $translationKey, ?string $countJs = null) : string
+    {
+        $widget = $this->getWidget();
+        $table = $widget->getCaption() ?: $widget->getMetaObject()->getName();
+        $text = $this->getWorkbench()->getCoreApp()->getTranslator()->translate($translationKey, ['%table%' => $table]);
+        $js = $this->escapeString($text);
+        if ($countJs !== null) {
+            $js .= ".replace('%count%', {$countJs})";
+        }
+        return $js;
     }
     
     /**
@@ -3446,7 +3870,7 @@ JS;
                 $link = $valueExpr->getWidgetLink($cellWidget);
                 $linkedEl = $this->getFacade()->getElement($link->getTargetWidget());
                 $addLocalValuesToRowJs .= <<<JS
-                $oExcelElJs.jspreadsheet.setValueFromCoords({$colIdx}, parseInt({$iRowJs}), {$linkedEl->buildJsValueGetter($link->getTargetColumnId())}, true);
+                $oExcelElJs.jspreadsheet.setValueFromCoords({$colIdx}, parseInt({$iRowJs}), {$linkedEl->buildJsValueGetter($link->getTargetCoordinate())}, true);
 
 JS;
             } 
@@ -3463,33 +3887,75 @@ JS;
     }
     
     /**
+     * Supports the spreadsheet row-count coordinate and standard data coordinates.
      *
+     * {@inheritDoc}
+     * @see AbstractJqueryElement::validateValueGetterCoordinate()
+     */
+    protected function validateValueGetterCoordinate(WidgetLinkCoordinateInterface $coord) : void
+    {
+        $column = $coord->getColumnCoordinate();
+        if ($column !== null && mb_strtolower($column) === Data::COORDINATE_ROWCOUNT) {
+            return;
+        }
+        $this->validateDataValueGetterCoordinate($coord);
+    }
+
+    /**
+     * {@inheritDoc}
      * @see AbstractJqueryElement::buildJsValueGetter()
      */
-    public function buildJsValueGetter($columnName = null, $row = null, bool $filterTargetIsSpreadsheet = false) : string
+    public function buildJsValueGetter(string|WidgetLinkCoordinateInterface|null $coord = null) : string
     {
-        if (is_null($columnName)) {
-            if ($this->getWidget()->hasUidColumn() === true) {
-                $col = $this->getWidget()->getUidColumn();
-            } else {
-                throw new FacadeRuntimeError('Cannot create a value getter for a data widget without a UID column: either specify a column to get the value from or a UID column for the table.');
-            }
-        } else {
-            if (! $col = $this->getWidget()->getColumnByDataColumnName($columnName)) {
-                $col = $this->getWidget()->getColumnByAttributeAlias($columnName);
-            }
-        }
+        return $this->buildJsSpreadsheetValueGetter(WidgetLinkFactory::createCoordinateFromAnything($coord));
+    }
 
+    /**
+     * Keeps current-row spreadsheet filter evaluation separate from explicit link coordinates.
+     *
+     * @param \exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface $coord
+     * @param bool $filterTargetIsSpreadsheet
+     * @return string
+     */
+    protected function buildJsSpreadsheetValueGetter(WidgetLinkCoordinateInterface $coord, bool $filterTargetIsSpreadsheet = false) : string
+    {
+        $this->validateValueGetterCoordinate($coord);
+        $columnName = $coord->getColumnCoordinate();
         // handle rowcount col for ui5 facade
-        if (mb_strtolower($columnName) === '~rowcount') {
+        if ($columnName !== null && mb_strtolower($columnName) === Data::COORDINATE_ROWCOUNT) {
                 return $this->buildJsCountRows();
         }
-
+        $col = $coord->findColumn($this->getWidget());
         if ($col === null) {
-            throw new WidgetConfigurationError($this->getWidget(), 'Cannot create a filter for column "' . $columnName . '" in the spreadsheet widget "' . $this->getWidget()->getId() . '": column does not exist!');
+            throw new WidgetCoordinateUnresolvableError($this->getWidget(), $coord, 'Cannot create a filter for column "' . $columnName . '" in the spreadsheet widget "' . $this->getWidget()->getId() . '": column does not exist!');
         }
 
         $delimiter = $col->isBoundToAttribute() ? $col->getAttribute()->getValueListDelimiter() : EXF_LIST_SEPARATOR;
+        $row = $coord->getRowCoordinate();
+        if ($row !== null) {
+            if ($coord->isTargetingRowNumber()) {
+                $rowsJs = "rows[{$row}] === undefined ? [] : [rows[{$row}]]";
+            } elseif ($coord->isTargetingLoadedRows() === true) {
+                $rowsJs = 'rows';
+            } else {
+                $rowsJs = "jqEl.jspreadsheet('getSelectedRows', true).map(function(index){ return rows[index]; }).filter(function(row){ return row !== undefined; })";
+            }
+            $nameJs = json_encode($col->getDataColumnName(), JSON_THROW_ON_ERROR);
+            $valueJs = $coord->isTargetingRowNumber() && ! $coord->hasAggregator()
+                ? "(selected[0] === undefined ? '' : (selected[0][{$nameJs}] ?? ''))"
+                : $this->buildJsAggregateColumnValues('selected', $col, $coord);
+            return <<<JS
+(function(jqEl){
+    var widget = jqEl[0]?.exfWidget;
+    if (! widget || widget.bLoaded !== true) {
+        return '';
+    }
+    var rows = widget.getData() || [];
+    var selected = {$rowsJs};
+    return {$valueJs};
+})({$this->buildJsJqueryElement()})
+JS;
+        }
 
         // check if requested data is for filter, or conditionize (disabled if/required if)
         // -> if it is for a self-referencing filter, use value from the current row
@@ -3736,7 +4202,9 @@ JS;
                     $targetWidget = $expr->getWidgetLink($cellWidget)->getTargetWidget()->getId(); 
                     $isTargetWidget = ($targetWidget === $this->getWidget()->getId(true)) ? true : false;
 
-                    $valueJs = $linked_element->buildJsValueGetter($link->getTargetColumnId(), null, $isTargetWidget);
+                    $valueJs = $isTargetWidget
+                        ? $this->buildJsSpreadsheetValueGetter(WidgetLinkFactory::createCoordinateFromAnything($link->getTargetCoordinate()), true)
+                        : $linked_element->buildJsValueGetter($link->getTargetCoordinate());
                 }
                 break;
             case $expr->isFormula() === false && $expr->isMetaAttribute() === false:
@@ -3882,6 +4350,36 @@ JS;
     {
         $scripts = array_unique($this->onInitScripts);
         return implode("\n", $scripts);
+    }
+
+        /**
+     * Reflect server-side sorting without reordering rows or creating edit history.
+     */
+    protected function buildJsJExcelSortIndicators(string $jExcelJs) : string
+    {
+        $sorters = [];
+        foreach ($this->getWidget()->getSorters() as $sorter) {
+            $sorters[$sorter->getProperty('attribute_alias')] =
+                strtoupper($sorter->getProperty('direction') ?? '') === SortingDirectionsDataType::DESC
+                    ? 'arrow-up'
+                    : 'arrow-down';
+        }
+        $classes = [];
+        foreach ($this->getWidget()->getColumns() as $column) {
+            $classes[] = $sorters[$column->getAttributeAlias()] ?? null;
+        }
+        $classesJs = json_encode($classes);
+        return <<<JS
+    (function(oJExcel) {
+        var aSortClasses = {$classesJs};
+        oJExcel.headers.forEach(function(oHeader, iCol) {
+            oHeader.classList.remove('arrow-up', 'arrow-down');
+            if (aSortClasses[iCol] !== null && aSortClasses[iCol] !== undefined) {
+                oHeader.classList.add(aSortClasses[iCol]);
+            }
+        });
+    })({$jExcelJs});
+JS;
     }
 
 }

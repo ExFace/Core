@@ -507,10 +507,12 @@ MD);
      */
     public function findPrevious(string $classOrInterface) : ?\Throwable
     {
-        while ($prev = $this->getPrevious()) {
+        $prev = $this->getPrevious();
+        while ($prev !== null) {
             if ($prev instanceof $classOrInterface) {
                 return $prev;
             }
+            $prev = $prev->getPrevious();
         }
         return null;
     }

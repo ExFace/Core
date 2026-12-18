@@ -1,7 +1,13 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
+use exface\Core\Factories\WidgetLinkFactory;
+
+use exface\Core\Interfaces\Widgets\WidgetLinkCoordinateInterface;
+
 use exface\Core\DataTypes\ColorDataType;
+use exface\Core\DataTypes\FilePathDataType;
+use exface\Core\DataTypes\LocaleDataType;
 use exface\Core\DataTypes\MarkdownDataType;
 use exface\Core\DataTypes\NumberDataType;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
@@ -10,7 +16,7 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
  * Shared value and lifecycle contract for independently adopted Markian editors.
  * 
  * Facades own asset loading, framework bindings and layout. This trait never
- * changes the legacy Toast UI integration or constructs a display viewer.
+ * constructs a display viewer.
  * 
  * ## How to use
  * 
@@ -24,6 +30,7 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
  * {
  *     "LIBS.MARKIAN.EDITOR.JS": "axenox/markian/dist/markian.min.js",
  *     "LIBS.MARKIAN.EDITOR.CSS": "axenox/markian/dist/markian.css",
+ *     "LIBS.MARKIAN.TRANSLATIONS": "axenox/markian/Translations/",
  *     "LIBS.MARKIAN.MARKDOWN.CSS": "npm-asset/github-markdown-css/github-markdown-light.css",
  *     "LIBS.MARKIAN.MARKDOWN.CSS_CLASSES": ["markdown-body"],
  *     "LIBS.MARKIAN.CODE.JS": "axenox/markian/dist/extensions/code.min.js",
@@ -54,8 +61,8 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
  * 
  * If the widget enables Mermaid, configure `LIBS.MARKIAN.MERMAID.JS` and
  * `LIBS.MARKIAN.MERMAID.CSS` as `axenox/markian/dist/extensions/mermaid.min.js` and
- * `axenox/markian/dist/extensions/mermaid.css`. Configure `LIBS.MERMAID.JS` with the
- * host's Mermaid runtime URL. The adapter passes that URL as a `source` string;
+ * `axenox/markian/dist/extensions/mermaid.css`. Configure `LIBS.PELE.JS` with the
+ * host's Pele global runtime URL. The adapter passes that URL as a `source` string;
  * no runtime version setting or former `asset` object is required.
  * 
  * ## Adapter ownership and display widgets
@@ -66,6 +73,12 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
  * resize observation and disposal. Do not initialize Markian separately on the
  * same host. A different host value intentionally discards pending drafts and
  * resets editor history; identical projected values are left unchanged.
+ * 
+ * The adapter destroys its handle as soon as the host element leaves the document
+ * (e.g. a closed dialog). Elements that keep their own reference to the handle must
+ * pass `fnOnDetach` to `MarkianAdapter.mount()`; elements that look it up via
+ * `_exfMarkian` on every access need nothing, but lose their draft. See
+ * https://github.com/exface/core/blob/1.x-dev/Docs/developer_docs/Facades/Common_JS_libraries/Markian_adapter_lifecycle.md
  * 
  * `buildJsMarkdownInitEditor()` always creates an editor, even if its compatibility
  * argument is true. Display elements must initialize `MarkianViewer` through
@@ -103,8 +116,10 @@ trait MarkianTrait
      *
      * @return string
      */
-    public function buildJsValueGetter()
+    public function buildJsValueGetter(string|WidgetLinkCoordinateInterface|null $coord = null) : string
     {
+        $coord = WidgetLinkFactory::createCoordinateFromAnything($coord);
+        $this->validateValueGetterCoordinate($coord);
         return '(function(){var e = ' . $this->buildJsMarkdownVar() . '; return e ? e.get() : "";})()';
     }
 
@@ -144,25 +159,65 @@ JS;
     protected function buildJsMarkdownInitEditor(bool $isViewer = false) : string
     {
         $widget = $this->getWidget();
+        $optionsJs = $this->buildJsMarkdownEditorOptions();
+        $mermaidJs = $widget->hasRenderMermaidDiagrams()
+            ? $this->escapeMarkdownForInlineJavaScript($this->getFacade()->buildUrlToSource('LIBS.PELE.JS'))
+            : 'null';
+        $allowImagesJs = $widget->getAllowImages() ? 'true' : 'false';
+        return 'MarkianAdapter.mount(document.getElementById(' . json_encode($this->getId()) . '), ' . $optionsJs . ', false, ' . $mermaidJs . ', ' . $allowImagesJs . ')';
+    }
+
+    /**
+     * Shares widget configuration with facades that mount through a native control.
+     *
+     * @return string
+     */
+    protected function buildJsMarkdownEditorOptions() : string
+    {
+        $widget = $this->getWidget();
         $type = $widget->getValueDataType();
+        $facade = $this->getFacade();
+        $translationsPath = $facade->getConfig()->getOption('LIBS.MARKIAN.TRANSLATIONS');
+        $translationsFolder = FilePathDataType::join([$facade->getWorkbench()->filemanager()->getPathToVendorFolder(), $translationsPath]);
+        $translations = [];
+        foreach ($this->findMarkdownTranslationFiles($this->getWorkbench()->getContext()->getScopeSession()->getSessionLocale(), $translationsFolder) as $filename) {
+            $translations[] = $facade->buildUrlToVendorFile(rtrim($translationsPath, '/\\') . '/' . $filename);
+        }
         $options = [
             'markdown' => (string) ($widget->getValueWithDefaults() ?? ''),
+            'translations' => $translations,
             'markdownCssUrls' => [$this->getFacade()->buildUrlToSource('LIBS.MARKIAN.MARKDOWN.CSS')],
             'markdownCssClasses' => $this->getFacade()->getConfig()->getOption('LIBS.MARKIAN.MARKDOWN.CSS_CLASSES')->toArray(),
             'initialMode' => 'visual',
             'disabled' => $widget->isDisabled(),
             'readOnly' => $widget->isReadonly(),
-            'label' => $widget->getCaption() ?: 'Markdown editor',
+            'label' => $widget->getCaption() ?: 'EDITOR.LABEL',
             'softbreaks' => $type instanceof MarkdownDataType ? $type->getEnableNewlines() : true,
             'sidebarVisible' => false
         ];
         $optionsJs = json_encode($options, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
         $optionsJs = 'Object.assign(' . $optionsJs . ', {tags: MarkianAdapter.buildTags(' . $this->buildJsMarkdownMentions() . '), extensions: {code: {enabled: true, config: MarkianAdapter.buildCodeConfig(' . $this->buildJsMarkdownCodeSettings() . ')}}})';
-        $mermaidJs = $widget->hasRenderMermaidDiagrams()
-            ? $this->escapeMarkdownForInlineJavaScript($this->getFacade()->buildUrlToSource('LIBS.MERMAID.JS'))
-            : 'null';
-        $allowImagesJs = $widget->getAllowImages() ? 'true' : 'false';
-        return 'MarkianAdapter.mount(document.getElementById(' . json_encode($this->getId()) . '), ' . $optionsJs . ', false, ' . $mermaidJs . ', ' . $allowImagesJs . ')';
+        return $optionsJs;
+    }
+
+    /**
+     * Selects only the installed dictionary for the session language.
+     *
+     * English is embedded in Markian. Unsupported locales retain that base without
+     * requesting missing files; failures loading selected files remain visible.
+     *
+     * @param string $locale
+     * @param string $folder Local translation directory.
+     * @return string[]
+     */
+    protected function findMarkdownTranslationFiles(string $locale, string $folder) : array
+    {
+        $language = LocaleDataType::findLanguage($locale);
+        if ($language === 'en' || ! preg_match('/^[a-z]{2,3}$/D', $language ?? '')) {
+            return [];
+        }
+        $filename = $language . '.json';
+        return is_file(FilePathDataType::join([$folder, $filename])) ? [$filename] : [];
     }
 
     /**

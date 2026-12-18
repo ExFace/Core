@@ -4,6 +4,7 @@ namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 use exface\Core\Facades\AbstractAjaxFacade\Interfaces\JsValueDecoratingInterface;
 use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
+use exface\Core\DataTypes\ColorDataType;
 
 /**
  *
@@ -17,15 +18,13 @@ trait HtmlColorIndicatorTrait
     use JqueryAlignmentTrait;
     use JsValueScaleTrait;
 
-    /**
-     * {@inheritDoc}
-     * @see AbstractJqueryElement::buildHtmlHeadTags()
-     */
     public function buildHtmlHeadTags()
     {
-        $includes = parent::buildHtmlHeadTags();
-        $includes[] = '<script src="' . $this->getFacade()->buildUrlToVendorFile('exface/core/Facades/AbstractAjaxFacade/js/exfColorTools.js') . '"></script>';
-        return $includes;
+        $headers = parent::buildHtmlHeadTags();
+        if ($this->getWidget()->getFill() && !$this->getWidget()->getColorOnly()) {
+            $headers[] = '<script src="' . $this->getFacade()->buildUrlToVendorFile('exface/core/Facades/AbstractAjaxFacade/js/exfColorTools.js') . '"></script>';
+        }
+        return $headers;
     }
     
     /**
@@ -38,8 +37,7 @@ trait HtmlColorIndicatorTrait
         $value = null,
         string $text = null,
         string $hint = null,
-        string $color = null,
-        string $textColor = null
+        string $color = null
     ) : string
     {
         $widget = $this->getWidget();
@@ -68,8 +66,13 @@ trait HtmlColorIndicatorTrait
         }
         
         if ($widget->getFill()) {
-            $textColor = $textColor ?? 'inherit';
-            $style .= " padding: 0 3px; background-color: {$color} !important; color: {$textColor} !important;";
+            $style .= " padding: 0 3px; background-color: {$color} !important;";
+            if (!$widget->getColorOnly()) {
+                $textColor = $color === 'exfph-color'
+                    ? 'exfph-foreground'
+                    : (!$color || $color === 'transparent' ? 'inherit' : ColorDataType::pickTextColorForBackgroundColor($color));
+                $style .= " color: {$textColor} !important;";
+            }
         } else {
             $style .= " font-weight: bold; color: {$color} !important;";
         }
@@ -99,22 +102,24 @@ HTML;
     /**
      * {@inheritdoc}
      * @see JsValueDecoratingInterface::buildJsValueDecorator
+     * @param string|null $rowJs Row data for color bindings to a different column.
      */
-    public function buildJsValueDecorator($value_js)
+    public function buildJsValueDecorator($value_js, ?string $rowJs = null)
     {
         $tpl = json_encode(
-            $this->buildHtmlIndicator('exfph-val', 'exfph-text', 'exfph-hint', 'exfph-color', 'exfph-foreground')
+            $this->buildHtmlIndicator('exfph-val', 'exfph-text', 'exfph-hint', 'exfph-color')
         );
         $config = $this->getFacade()->getConfig();
         $preference = $config->hasOption('WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE')
             ? (float) $config->getOption('WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE') : 0.5;
-        $textColorJs = $this->getWidget()->getFill()
-            ? "exfColorTools.pickTextColorForBackgroundColor(sColor, {$preference})" : '""';
         $semanticColors = ($this->getFacade() instanceof AbstractAjaxFacade) ? $this->getFacade()->getSemanticColors() : [];
         $semanticColorsJs = json_encode(empty($semanticColors) ? new \stdClass() : $semanticColors);
         $dataType = $this->getWidget()->getValueDataType();
         $jsEmptyText = $this->getFacade()->getDataTypeFormatter($dataType)->getJsEmptyText('null');
         $hintsJson = "{}";
+        $textColorJs = $this->getWidget()->getFill() && !$this->getWidget()->getColorOnly()
+            ? "(!sColor || sColor === 'transparent' ? 'inherit' : exfColorTools.pickTextColorForBackgroundColor(sColor, {$preference}))"
+            : "'inherit'";
 
         if ($dataType instanceof EnumDataTypeInterface) {
             $hints = $dataType->getValueHints();
@@ -139,7 +144,7 @@ function() {
         sText = {$jsEmptyText} !== null ? {$jsEmptyText} : '&nbsp;';
     }
     
-    var sColor = {$this->buildJsColorResolver('mValue')};
+    var sColor = {$this->buildJsColorResolver('mValue', $rowJs)};
     
     if (oSemanticColors[sColor] !== undefined) {
        sColor = oSemanticColors[sColor];
@@ -158,14 +163,28 @@ JS;
     /**
      * 
      * @param string $valueJs
+     * @param string|null $rowJs
      * @return string
      */
-    protected function buildJsColorResolver(string $valueJs) : string
+    protected function buildJsColorResolver(string $valueJs, ?string $rowJs = null) : string
     {
         $widget = $this->getWidget();
+        $binding = $widget->getColorBinding();
+        $colorValueJs = null;
+        if ($binding->isBoundToDataColumn()) {
+            if ($binding->getDataColumnName() === $widget->getDataColumnName()) {
+                $colorValueJs = $valueJs;
+            } elseif ($rowJs !== null) {
+                $columnJs = json_encode($binding->getDataColumnName());
+                $colorValueJs = "({$rowJs} == null ? null : {$rowJs}[{$columnJs}])";
+            }
+        }
+        if ($colorValueJs === null && !$binding->isBoundToDataColumn() && $binding->hasValue()) {
+            $colorValueJs = json_encode($binding->getValue());
+        }
         if ($widget->hasColorScale()) {
-            return $this->buildJsScaleResolver('mValue', $widget->getColorScale(), $widget->isColorScaleRangeBased());
-        }        
-        return 'transparent';
+            return $this->buildJsScaleResolver($colorValueJs ?? $valueJs, $widget->getColorScale(), $widget->isColorScaleRangeBased());
+        }
+        return $colorValueJs !== null ? "({$colorValueJs} || 'transparent')" : "'transparent'";
     }
 }

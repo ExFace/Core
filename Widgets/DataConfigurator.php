@@ -16,6 +16,9 @@ use exface\Core\Interfaces\Model\MetaRelationInterface;
 use exface\Core\Interfaces\Model\MetaAttributeInterface;
 use exface\Core\Exceptions\Model\MetaAttributeNotFoundError;
 use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
+use exface\Core\Exceptions\Widgets\WidgetPropertyInvalidValueError;
+use exface\Core\Exceptions\UnexpectedValueException;
+use exface\Core\CommonLogic\Model\Condition;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\WidgetVisibilityDataType;
 use exface\Core\Interfaces\Exceptions\WidgetExceptionInterface;
@@ -358,6 +361,164 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
     }
     
     /**
+     * Returns the filters, that filter over the same attribute as the given alias - regardless of their comparators.
+     * 
+     * Attributes are compared by their identity in the metamodel and not by their alias strings: `LABEL` and 
+     * the actual label attribute are the same. The relation path is part of the identity - `ORDER` and
+     * `ORDER__UID` are different filters because they get different input widgets. Aggregators are part of the 
+     * identity too - `VALUE` and `VALUE:SUM` are different filters.
+     * 
+     * Filters without an attribute and filters with a custom `condition_group` are never found: they filter by 
+     * their own conditions and not by their attribute.
+     * 
+     * NOTE: this only reads the configured attribute of the filters and does not create their input widgets.
+     * 
+     * @param string $attributeAlias
+     * @return Filter[]
+     */
+    protected function findFiltersOverSameAttribute(string $attributeAlias) : array
+    {
+        $identity = $this->getAttributeIdentity($attributeAlias);
+        if ($identity === null) {
+            return [];
+        }
+        $result = [];
+        foreach ($this->getFilters() as $filter) {
+            if (! $filter instanceof Filter || $filter->hasCustomConditionGroup()) {
+                continue;
+            }
+            $filterAlias = $filter->getAttributeAlias();
+            if ($filterAlias !== null && $this->getAttributeIdentity($filterAlias) === $identity) {
+                $result[] = $filter;
+            }
+        }
+        return $result;
+    }
+    
+    /**
+     * Resolves a list of filter definitions to single filter definitions, that can be passed to `addFilterUnlessExists()`
+     * 
+     * This expands `attribute_group_alias` into one definition per attribute of the group - the same way
+     * the `filters` of a data widget are handled. The given UXON is not modified.
+     * 
+     * NOTE: this is meant for configurators, that own their filters - i.e. `DataConfigurator` and
+     * `DataTableConfigurator`. The configurators of charts delegate to the configurator of their data widget, 
+     * the configurators of maps do not support it - see `MapConfigurator`.
+     * 
+     * @param UxonObject $filtersUxon
+     * @return UxonObject[]
+     */
+    public function resolveFilterDefinitions(UxonObject $filtersUxon) : array
+    {
+        // Work on a copy because the resolved UXON is specific for this configurator's object
+        $copy = $filtersUxon->copy();
+        self::addAttributeGroupSnippet($copy, $this);
+        return array_values($copy->getPropertiesAll());
+    }
+    
+    /**
+     * Adds a filter from UXON unless there already is a filter over the same attribute.
+     * 
+     * Filters, that already exist, always win: if there is a filter over the same attribute (see
+     * `findFiltersOverSameAttribute()`), nothing is added and NULL is returned - regardless of the
+     * comparators of both filters. Whoever defined the existing filter decided explicitly, how this
+     * attribute is to be filtered here. Adding another filter with a different comparator would be confusing.
+     * Filters without an attribute or with a custom `condition_group` filter by their own conditions, so they 
+     * are always added.
+     * 
+     * The decision is made before the filter widget is created, so duplicates cost nothing and no widget ids
+     * are used up. The definition is still validated completely - including the comparator - even if the filter
+     * is skipped. This makes sure, mistakes are reported on every table.
+     * 
+     * NOTE: this is meant for configurators, that own their filters - i.e. `DataConfigurator` and
+     * `DataTableConfigurator`. The configurators of charts delegate to the configurator of their data widget, 
+     * the configurators of maps do not support it - see `MapConfigurator`.
+     * 
+     * NOTE: if the configurator belongs to a data widget, call `getFilters()` of that widget before to make
+     * sure the filters required by the data address of its object are added first.
+     * 
+     * @param UxonObject $filterUxon definition of a single filter - see `resolveFilterDefinitions()` for `attribute_group_alias`
+     * 
+     * @throws WidgetConfigurationError if the definition is invalid: e.g. an empty filter
+     * @throws WidgetPropertyInvalidValueError if the comparator is invalid
+     * @throws MetaAttributeNotFoundError if the attribute does not exist
+     * 
+     * @return Filter|null the added filter or NULL if it was skipped because it already exists
+     */
+    public function addFilterUnlessExists(UxonObject $filterUxon) : ?Filter
+    {
+        $alias = $this->getAttributeAliasOfFilterUxon($filterUxon);
+        $hasConditionGroup = $filterUxon->hasProperty('condition_group');
+        if ($alias === null && ! $hasConditionGroup && ! $filterUxon->hasProperty('input_widget')) {
+            throw new WidgetConfigurationError($this, 'Invalid filter definition: a filter needs at least one of `attribute_alias`, `attribute_group_alias`, `condition_group` or `input_widget`!');
+        }
+        
+        // Resolve the attribute right away: filters are lazy and would not complain about an invalid alias
+        // until they are rendered - far away from the code, that tried to add them.
+        if ($alias !== null) {
+            $this->getMetaObject()->getAttribute($alias);
+        }
+        
+        // Validate the comparator for the same reason
+        $comparator = $filterUxon->getProperty('comparator');
+        if ($comparator) {
+            try {
+                Condition::sanitizeComparator($comparator);
+            } catch (UnexpectedValueException $e) {
+                throw new WidgetPropertyInvalidValueError($this, 'Invalid comparator "' . $comparator . '" used for filter' . ($alias !== null ? ' over `' . $alias . '`' : '') . '!', '6W1SD52', $e);
+            }
+        }
+        
+        if ($alias !== null && ! $hasConditionGroup && ! empty($this->findFiltersOverSameAttribute($alias))) {
+            return null;
+        }
+        
+        // Copy the UXON as creating the filter modifies it
+        $filter = $this->createFilterForAttributeAlias(null, $filterUxon->copy());
+        $this->addFilter($filter);
+        return $filter;
+    }
+    
+    /**
+     * Returns the attribute alias of a filter definition - even if it is defined in its `input_widget`
+     * or NULL if there is none.
+     * 
+     * @param UxonObject $filterUxon
+     * @return string|null
+     */
+    protected function getAttributeAliasOfFilterUxon(UxonObject $filterUxon) : ?string
+    {
+        $alias = $filterUxon->getProperty('attribute_alias');
+        if ($alias === null && ($inputUxon = $filterUxon->getProperty('input_widget')) instanceof UxonObject) {
+            $alias = $inputUxon->getProperty('attribute_alias');
+        }
+        return $alias === null || $alias === '' ? null : $alias;
+    }
+    
+    /**
+     * Returns a string, that is the same for all aliases pointing to the same attribute via the same
+     * relation path and with the same aggregator - or NULL if the alias cannot be resolved.
+     * 
+     * This is used wherever aliases need to be compared by what they refer to and not by their text: to find
+     * filters over the same attribute and to remove duplicate options of the sorting and advanced search tabs.
+     *
+     * @param string $attributeAlias
+     * @return string|null
+     */
+    protected function getAttributeIdentity(string $attributeAlias) : ?string
+    {
+        try {
+            $attribute = $this->getMetaObject()->getAttribute($attributeAlias);
+        } catch (MetaAttributeNotFoundError $e) {
+            return null;
+        }
+        $aggregator = strtoupper(substr($attributeAlias, strlen(DataAggregation::stripAggregator($attributeAlias))));
+        $path = $attribute->getRelationPath();
+        
+        return $path->toString() . '|' . $attribute->getId() . '|' . $aggregator;
+    }
+    
+    /**
      * TODO Make the method return an array like find_filters_by_attribute() does
      *
      * @param MetaRelationInterface $relation
@@ -552,67 +713,275 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
     }
 
     /**
-     * @return string[]
+     * Returns sortable attribute aliases mapped to their captions, sorted by caption.
+     *
+     * Captions may occur more than once for different attributes, so consumers must use the alias
+     * as key and never the caption. Before 1.44 this method returned `caption => alias`.
+     *
+     * Use `getSortableAttributeHints()` to get the hints of these attributes.
+     *
+     * @return array<string, string>
      */
     public function getSortableAttributes() : array
     {
-        $attrs = [];
+        return array_map(fn(array $option) => $option['caption'], $this->getSortableAttributeOptions());
+    }
+
+    /**
+     * Returns the hints for the sortable attributes of `getSortableAttributes()`: `alias => hint`.
+     *
+     * The hints are the same as in the columns: taken from the column showing the attribute or
+     * from the metamodel. These are the plain hints without debug information. Aliases without any
+     * hint are omitted.
+     *
+     * @return array<string, string>
+     */
+    public function getSortableAttributeHints() : array
+    {
+        return $this->getHintsForOptions($this->getSortableAttributeOptions());
+    }
+
+    /**
+     * Collects sortable attributes with their caption and the column or attribute they come from.
+     *
+     * This is the single source for `getSortableAttributes()` and `getSortableAttributeHints()`.
+     *
+     * @return array<string, array{caption: string, source: DataColumn|MetaAttributeInterface}>
+     */
+    protected function getSortableAttributeOptions() : array
+    {
+        $attributesByAlias = [];
         $table = $this->getDataWidget();
         $tableObj = $table->getMetaObject();
         $cols = $table->getColumns();
         $sorters = ($table instanceof iHaveSorters) ? $table->getSorters() : [];
+        // Sorters of the data widget come first - they are sortable even if there is no column for them
         foreach ($sorters as $sorter) {
             $attrAlias = $sorter->getProperty('attribute_alias');
-            $attrs[$this->getAttributeMenuTitle($attrAlias, $cols)] = $sorter->getProperty('attribute_alias');
+            $column = current(array_filter($cols, fn($c) => $c->getAttributeAlias() === $attrAlias));
+            $attributesByAlias[$attrAlias] = [
+                'caption' => $this->getAttributeMenuTitle($attrAlias, $cols),
+                'source' => $column ?: $tableObj->getAttribute($attrAlias)
+            ];
         }
         // Also add all optional columns from the configurator - if they are sortable, of course.
-        if ($this instanceof DataTableConfigurator && $this->hasOptionalColumns()) {
-            $cols = array_merge($cols, $this->getOptionalColumns());
-        }
+        $cols = $this->getColumnsIncludingOptional();
         foreach ($cols as $col) {
             switch (true) {
+                // Calculated columns can be sorted over the attributes required by their formula
                 case $col->isCalculated():
                     $expr = $col->getCalculationExpression();
                     if ($expr->isFormula()) {
                         foreach ($expr->getRequiredAttributes() as $attrAlias) {
                             $attr = $tableObj->getAttribute($attrAlias);
-                            if (! $attr->isSortable() || $attr->isHidden() || in_array($attrAlias, $attrs, true)) {
+                            $sortableAlias = $attr->getAliasWithRelationPath();
+                            if (! $attr->isSortable() || $attr->isHidden() || array_key_exists($sortableAlias, $attributesByAlias)) {
                                 continue;
                             }
-                            $attrs[$attr->getName()] = $attr->getAliasWithRelationPath();
+                            $attributesByAlias[$sortableAlias] = ['caption' => $attr->getName(), 'source' => $attr];
                         }
                     }
                     break;
+                // Columns explicitly marked as not sortable are skipped
                 case !$col->isSortable():
                     continue 2;
+                // Attribute columns are sorted over their attribute alias including the aggregator (e.g. `:COUNT`),
+                // so aggregated columns over the same attribute remain separate options. If multiple columns
+                // show the same attribute alias, the first one wins - the same as in the advanced search.
                 case $col->isBoundToAttribute():
-                    $attrs[$col->getCaption()] = $col->getAttribute()->getAliasWithRelationPath();
+                    $sortableAlias = $col->getAttributeAlias();
+                    // Only catches the exact same alias text. Without it, a later column would overwrite the
+                    // option of the first one. Different aliases for the same attribute (e.g. `X__LABEL` and
+                    // `X__NAME`) are removed afterwards by `removeOptionsForSameAttribute()`.
+                    if (array_key_exists($sortableAlias, $attributesByAlias)) {
+                        continue 2;
+                    }
+                    $attributesByAlias[$sortableAlias] = [
+                        'caption' => $col->getCaption() ?? $col->getAttribute()->getName(),
+                        'source' => $col
+                    ];
                     break;
             }
         }
-        ksort($attrs);
-        return $attrs;
+        // The checks above only compare alias texts. Different aliases may still point to the same attribute
+        // (e.g. `LABEL` and the original label attribute) - remove those duplicates, keeping the first option.
+        $attributesByAlias = $this->removeOptionsForSameAttribute($attributesByAlias);
+        uasort($attributesByAlias, fn(array $a, array $b) => strcmp($a['caption'], $b['caption']));
+        return $attributesByAlias;
     }
 
     /**
+     * Removes options, that point to the same attribute as a previous option - e.g. `LABEL` and the original
+     * label attribute or the same attribute via different aliases.
+     *
+     * This is needed in addition to the `array_key_exists()` checks when collecting the options: those only
+     * compare alias texts, so `ORDER__CREATOR__LABEL` (from a column) and `ORDER__CREATOR__FULL_NAME` (from a
+     * relation filter turned into a filter over the label) would both be kept although they are the same
+     * attribute. Users would see the same caption twice and might pick the wrong option. Here aliases are
+     * compared by their identity (see `getAttributeIdentity()`) instead.
+     *
+     * The first option wins, so options of columns, which are added first, are kept. Aliases with different
+     * relation paths or aggregators are different options. Aliases, that cannot be resolved, are kept as-is.
+     *
+     * @param array<string, array{caption: string, source: mixed}> $options
+     * @return array<string, array{caption: string, source: mixed}>
+     */
+    protected function removeOptionsForSameAttribute(array $options) : array
+    {
+        $seen = [];
+        foreach ($options as $alias => $option) {
+            $identity = $this->getAttributeIdentity($alias);
+            if ($identity === null) {
+                continue;
+            }
+            if (isset($seen[$identity])) {
+                unset($options[$alias]);
+            } else {
+                $seen[$identity] = true;
+            }
+        }
+        return $options;
+    }
+
+    /**
+     * Returns searchable attribute aliases mapped to their captions, sorted by caption.
+     *
+     * Captions may occur more than once for different attributes, so consumers must use the alias
+     * as key and never the caption. Before 1.44 this method returned `caption => alias`.
+     *
+     * Use `getFilterableAttributeHints()` to get the hints of these attributes.
+     *
      * @param string[] $excludeAttributeAliases
-     * @return string[]
+     * @return array<string, string>
      */
     public function getFilterableAttributes(array $excludeAttributeAliases = []) : array
     {
-        $attrs = [];
+        return array_map(
+            fn(array $option) => $option['caption'],
+            $this->getFilterableAttributeOptions($excludeAttributeAliases)
+        );
+    }
+
+    /**
+     * Returns the hints for the searchable attributes of `getFilterableAttributes()`: `alias => hint`.
+     *
+     * The hint is taken from the column or filter, that made the attribute searchable. Attributes
+     * required by formulas of calculated columns use the hint from the metamodel. These are the plain
+     * hints without debug information.
+     *
+     * @param string[] $excludeAttributeAliases
+     * @return array<string, string>
+     */
+    public function getFilterableAttributeHints(array $excludeAttributeAliases = []) : array
+    {
+        return $this->getHintsForOptions($this->getFilterableAttributeOptions($excludeAttributeAliases));
+    }
+
+    /**
+     * Resolves the hints for options of `getFilterableAttributeOptions()` or `getSortableAttributeOptions()`.
+     *
+     * Every tab of the configurator thus shows the same hint for the same attribute.
+     *
+     * @param array<string, array{caption: string, source: DataColumn|Filter|MetaAttributeInterface}> $options
+     * @return array<string, string>
+     */
+    protected function getHintsForOptions(array $options) : array
+    {
+        $hints = [];
+        foreach ($options as $alias => $option) {
+            $source = $option['source'];
+            switch (true) {
+                // Attributes without a column (e.g. required by formulas) have no widget of their own
+                case $source instanceof MetaAttributeInterface:
+                    $hint = $source->getHint();
+                    break;
+                // Filters describe their attribute via their input widget
+                case $source instanceof Filter:
+                    $hint = $source->getInputWidget()->getHint(false);
+                    break;
+                // Columns have a custom hint or one generated from their attribute
+                default:
+                    $hint = $source->getHint(false);
+                    break;
+            }
+            // Fall back to the metamodel if the widget does not describe the attribute
+            if (($hint === null || trim($hint) === '') && $this->getMetaObject()->hasAttribute($alias)) {
+                $hint = $this->getMetaObject()->getAttribute($alias)->getHint();
+            }
+            $hint = trim($hint ?? '');
+            if ($hint !== '') {
+                $hints[$alias] = $hint;
+            }
+        }
+        return $hints;
+    }
+
+    /**
+     * Returns the hints for the columns of the data widget and its optional columns: `column widget id => hint`.
+     *
+     * The keys are the widget ids of the columns, because they are unique. Data column names are not: they
+     * are derived from the attribute alias, so multiple columns showing the same attribute would share the
+     * same key and overwrite each others hints. Calculated columns may even have no data column name at all.
+     * These are the plain hints without debug information. Columns without any hint are omitted.
+     *
+     * @return array<string, string>
+     */
+    public function getColumnHints() : array
+    {
+        $hints = [];
+        foreach ($this->getColumnsIncludingOptional() as $col) {
+            $hint = trim($col->getHint(false) ?? '');
+            if ($hint !== '') {
+                $hints[$col->getId()] = $hint;
+            }
+        }
+        return $hints;
+    }
+
+    /**
+     * Returns the columns of the data widget followed by the optional columns of the configurator.
+     *
+     * Optional columns are not part of the data widget when rendering, but users can enable them in the
+     * columns tab, sort and filter over them and see their hints. Everything in the configurator, that
+     * deals with columns, must use this list to see the same columns.
+     *
+     * Only `DataTableConfigurator` has optional columns. For all other configurators (e.g. of charts or maps)
+     * this returns just the columns of the data widget.
+     *
+     * @return DataColumn[]
+     */
+    public function getColumnsIncludingOptional() : array
+    {
+        $cols = $this->getDataWidget()->getColumns();
+        if (($this instanceof DataTableConfigurator) && $this->hasOptionalColumns()) {
+            $cols = array_merge($cols, $this->getOptionalColumns());
+        }
+        return $cols;
+    }
+
+    /**
+     * Collects searchable attributes with their caption and the widget or attribute they come from.
+     *
+     * This is the single source for `getFilterableAttributes()` and `getFilterableAttributeHints()`, so
+     * captions and hints always refer to the same options.
+     *
+     * @param string[] $excludeAttributeAliases
+     * @return array<string, array{caption: string, source: DataColumn|Filter|MetaAttributeInterface}>
+     */
+    protected function getFilterableAttributeOptions(array $excludeAttributeAliases = []) : array
+    {
+        $attributesByAlias = [];
         $table = $this->getDataWidget();
         $tableObj = $table->getMetaObject();
 
         // Allow filtering over all columns - directly visible or optional column selectable on-demand
-        $cols = $table->getColumns();
-        if (($this instanceof DataTableConfigurator) && $this->hasOptionalColumns()) {
-            // Add all optional columns from the configurator here
-            $cols = array_merge($cols, $this->getOptionalColumns());
-        }
+        $cols = $this->getColumnsIncludingOptional();
         foreach ($cols as $col) {
+            $columnAlias = $col->getAttributeAlias();
             switch (true) {
-                case in_array($col->getAttributeAlias(), $attrs):
+                // Only catches the exact same alias text, so a later column does not overwrite the first one.
+                // Different aliases for the same attribute are removed by `removeOptionsForSameAttribute()` below.
+                case $columnAlias !== null && array_key_exists($columnAlias, $attributesByAlias):
                     continue 2;
                 case ($col->isHidden() && ! ($col->isBoundToAttribute() && $col->getAttribute()->isUidForObject())):
                     continue 2;
@@ -621,10 +990,11 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
                     if ($expr->isFormula()) {
                         foreach ($expr->getRequiredAttributes() as $attrAlias) {
                             $attr = $tableObj->getAttribute($attrAlias);
-                            if (! $attr->isFilterable() || $attr->isHidden() || in_array($attrAlias, $attrs, true)) {
+                            $searchableAlias = $attr->getAliasWithRelationPath();
+                            if (! $attr->isFilterable() || $attr->isHidden() || array_key_exists($searchableAlias, $attributesByAlias)) {
                                 continue;
                             }
-                            $attrs[$attr->getName()] = $attr->getAliasWithRelationPath();
+                            $attributesByAlias[$searchableAlias] = ['caption' => $attr->getName(), 'source' => $attr];
                         }
                     }
                     break;
@@ -633,8 +1003,7 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
                 case ($col->isHidden() && !$col->getAttribute()->isUidForObject()):
                     continue 2;
                 default:
-                    // Use captions as keys avoid duplicates
-                    $attrs[$this->getAttributeMenuTitle($col->getAttributeAlias(), $cols)] = $col->getAttributeAlias();
+                    $attributesByAlias[$columnAlias] = ['caption' => $this->getAttributeMenuTitle($columnAlias, $cols), 'source' => $col];
             }
         }
 
@@ -650,10 +1019,8 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
             switch (true) {
                 // Exclude explicitly excluded attributes
                 case in_array($filter->getAttributeAlias(), $excludeAttributeAliases, true):
-                // If this caption is already in the list (same caption simply is useless even if the aliases are different)
-                case array_key_exists($filter->getCaption(), $attrs):
                 // If this alias is already in the list
-                case in_array($filterAttrAlias, $attrs, true):
+                case $filterAttrAlias !== null && array_key_exists($filterAttrAlias, $attributesByAlias):
                 // Skip hidden filters in general
                 case $filter->isHidden() || $filter->getInputWidget() instanceof InputHidden:
                 // Also skip filters, that are based on other objects (e.g. for subsheets)
@@ -664,7 +1031,13 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
                 case $filterAttr->isRelation() && ! DataAggregation::hasAggregation($filterAttrAlias):
                     $filterRightObj = $filterAttr->getRelation()->getRightObject();
                     if ($filterRightObj->hasLabelAttribute()) {
-                        $attrs[$filter->getCaption()] = RelationPath::join($filterAttr->getAliasWithRelationPath(), $filterRightObj->getLabelAttributeAlias());
+                        $searchableAlias = RelationPath::join($filterAttr->getAliasWithRelationPath(), $filterRightObj->getLabelAttributeAlias());
+                        if (! array_key_exists($searchableAlias, $attributesByAlias)) {
+                            $attributesByAlias[$searchableAlias] = [
+                                'caption' => $filter->getCaption() ?? $this->getAttributeMenuTitle($filterAttrAlias, $cols),
+                                'source' => $filter
+                            ];
+                        }
                     } else {
                         // If we do not have a LABEL - what should we filter over? The UID?
                         // Skip this case for now
@@ -673,12 +1046,16 @@ class DataConfigurator extends WidgetConfigurator implements iHaveFilters
                     break;
                 // Regular filters can be added as-is
                 default:
-                    $attrs[$this->getAttributeMenuTitle($filter->getAttributeAlias(), $cols)] = $filterAttrAlias;
+                    $attributesByAlias[$filterAttrAlias] = ['caption' => $this->getAttributeMenuTitle($filterAttrAlias, $cols), 'source' => $filter];
                     break;
             }
         }
-        // Sort sortables by caption
-        ksort($attrs);
-        return $attrs;
+        // The checks above only compare alias texts. A column showing `X__LABEL` and a relation filter turned into
+        // `X__FULL_NAME` have different aliases, but are the same attribute - remove those duplicates, keeping the
+        // first (column) option, so header filters and the advanced search use the same alias.
+        $attributesByAlias = $this->removeOptionsForSameAttribute($attributesByAlias);
+
+        uasort($attributesByAlias, fn(array $a, array $b) => strcmp($a['caption'], $b['caption']));
+        return $attributesByAlias;
     }
 }

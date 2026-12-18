@@ -563,6 +563,7 @@ class Condition implements ConditionInterface
         $expression = null;
         $expressionStr = null;
         $expressionUnknownAsString = true;
+        $value = null;
         switch (true) {
             case $uxon->hasProperty('expression') === true:
                 $expressionStr = $uxon->getProperty('expression');
@@ -937,5 +938,29 @@ class Condition implements ConditionInterface
         $new_condition = ConditionFactory::createFromExpression($this->exface, $new_expression, $this->getValue(), $this->getComparator(), $this->willIgnoreEmptyValues());
         $new_condition->setApplyToAggregates($this->willApplyToAggregatedValues());
         return $new_condition;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see ConditionInterface::rebaseOnChild()
+     */
+    public function rebaseOnChild(MetaObjectInterface $childObject) : ConditionInterface
+    {
+        $newExpression = $this->getExpression()->rebaseOnChild($childObject);
+        $newCondition = ConditionFactory::createFromExpression($this->exface, $newExpression, $this->getValue(), $this->getComparator(), $this->willIgnoreEmptyValues());
+        $newCondition->setApplyToAggregates($this->willApplyToAggregatedValues());
+        return $newCondition;
+    }
+    
+    /**
+     * {@inheritDoc}
+     * @see ConditionInterface::rebaseOnParent()
+     */
+    public function rebaseOnParent(MetaObjectInterface $parentObject) : ConditionInterface
+    {
+        $newExpression = $this->getExpression()->rebaseOnParent($parentObject);
+        $newCondition = ConditionFactory::createFromExpression($this->exface, $newExpression, $this->getValue(), $this->getComparator(), $this->willIgnoreEmptyValues());
+        $newCondition->setApplyToAggregates($this->willApplyToAggregatedValues());
+        return $newCondition;
     }
 }

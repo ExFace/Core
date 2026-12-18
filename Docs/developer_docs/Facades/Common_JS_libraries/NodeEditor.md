@@ -1,0 +1,40 @@
+# NodeEditor widget
+
+The NodeEditor is a special widget to visualize and edit [Workflows and node graphs](../../Workflows/index.md)
+
+## Architecture
+
+## Files
+
+## Group sizes and edge handles
+
+- A group grows automatically to fit its members, but it **never shrinks by itself**: the size it has reached is saved in the `diagram` of the group and is its minimum size from then on. Moving a member back does not shrink the group.
+- Selecting a group shows resize handles on its borders and corners. A group cannot be made smaller than its members (and the pinned nodes of loops) require - it snaps back to that size.
+- Waypoint handles are only shown for selected edges, that are long enough (150 px) or already have waypoints. Short edges always use the automatic route.
+
+## Copying and pasting entire graphs
+
+The toolbar has two buttons to share a whole graph as JSON:
+
+- **Copy** puts the JSON of the graph - including unsaved changes - on the clipboard. It also works in read-only editors.
+- **Paste** opens a dialog for the copied JSON and replaces all nodes, connections and the configuration (e.g. node templates) of the open graph. Nothing is saved yet - the result can be undone and becomes permanent with the regular save button.
+
+The identity of the open graph (record, alias, version, name) is kept. The server (`workflow/import` route of the `NodeEditorApi`, `NodeGraphInterface::replaceContents()`) drops the storage attributes (UIDs, timestamps) of the pasted nodes and edges, so they are created as new records on save and the old ones are deleted. The pasted graph must be of the same prototype as the open one (or of a parent prototype).
+
+## Facade integration
+
+### Busy indicators (spinners)
+
+The editor does not use the global busy icon of the facade, because most facades have only one shared instance, which gets closed by whatever else finishes loading at the same time (e.g. the dialog containing the editor). Instead, it shows local spinners, that only block the part of the UI, that is actually waiting for the server:
+
+| Spinner | What is blocked | Created by | CSS classes |
+| --- | --- | --- | --- |
+| Editor | the entire editor while a graph is loaded or saved | `NodeEditorTrait::buildJsBusyIconShow()` / `buildJsBusyIconHide()` | `.exf-ne-busy`, `.exf-ne-busy-spinner` |
+| Library | only the node library while the templates are (re)loaded | `exfNodeEditor.loadLibrary()` | `.exf-ne-busy-library` (in addition to the editor classes) |
+| Node | a single node while the server renders it after editing - it cannot be edited or moved meanwhile | `exfNodeEditor._setNodeBusy()` | `.exf-ne-node-busy`, `.exf-ne-node-busy-spinner` |
+
+All spinners are styled in `exfNodeEditor.css`, so a facade can adjust their look by overriding these classes in its own stylesheet - e.g. to use its own colors, sizes or animation. The CSS must not change the position or size of the overlays: they are placed by the editor.
+
+- The editor spinner is an HTML overlay inside the editor. Facades can also override `buildJsBusyIconShow()` and `buildJsBusyIconHide()` in their element class to render something completely different. Calls are counted, so the spinner is removed only after every `show` was followed by a `hide`.
+- The library spinner is an HTML overlay, whose width is set by the JS to the width of the library column.
+- The node spinner is an SVG group (a `rect` for the dimmed background and a `circle` for the spinning arc) inside the SVG of the node, so it scales with the zoom of the graph. Style it via SVG properties (`fill`, `stroke`, `stroke-dasharray`), not via `width`/`height`.

@@ -1,0 +1,275 @@
+<?php
+namespace exface\Core\Workflows\Nodes;
+
+use exface\Core\CommonLogic\UxonObject;
+use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
+use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
+use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
+use exface\Core\Interfaces\Workflows\GraphPortInterface;
+use exface\Core\Workflows\Ports\GenericPort;
+
+/**
+ * A freely configurable node for visualization only - with any name, icon, color and ports.
+ * 
+ * Generic nodes do not perform any logic. Use them to sketch node graphs and workflows - e.g. as
+ * placeholders for nodes, that will be implemented later. When a real node prototype is implemented,
+ * it should look like the generic node used as its placeholder.
+ * 
+ * Configure the look of the node via `icon`, `color` and `type_name`. Use `ports` to define, where
+ * edges can connect to the node. If no ports are defined, the node gets one in-port `in` on the left
+ * and one out-port `out` on the right.
+ * 
+ * Generic nodes accept any other UXON property too, even if it has no effect. This allows to draft
+ * the UXON model of a future node prototype right in the placeholder: unknown properties are kept
+ * and saved, but not interpreted.
+ * 
+ * ## Examples
+ * 
+ * ### Approval step with two outcomes
+ * 
+ * ```json
+ * {
+ *     "name": "Review",
+ *     "description": "A human reviews the ticket",
+ *     "type_name": "Approval",
+ *     "icon": "user-check",
+ *     "color": "#8873a8",
+ *     "ports": [
+ *         {"alias": "in", "direction": "in", "position": "left"},
+ *         {"alias": "approved", "name": "Approved", "direction": "out", "position": "right"},
+ *         {"alias": "rejected", "name": "Rejected", "direction": "out", "position": "bottom"}
+ *     ]
+ * }
+ *  
+ * ```
+ * 
+ * @author Andrej Kabachnik
+ *
+ */
+class GenericNode extends AbstractGraphNode
+{
+    use AcceptsAnyUxonPropertyTrait;
+    
+    private ?string $typeName = null;
+    
+    private ?string $icon = null;
+    
+    private ?string $iconSet = null;
+    
+    private ?string $color = null;
+    
+    private ?UxonObject $portsUxon = null;
+    
+    private ?array $ports = null;
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getTypeName()
+     */
+    public function getTypeName() : string
+    {
+        return $this->typeName ?? $this->getTypeNameDefault();
+    }
+    
+    /**
+     * Returns the type name used if none is configured explicitly
+     * 
+     * @return string
+     */
+    protected function getTypeNameDefault() : string
+    {
+        return 'Generic node';
+    }
+    
+    /**
+     * Name of the node type shown in the sidebar of the editor - e.g. `Approval`.
+     * 
+     * @uxon-property type_name
+     * @uxon-type string
+     * @uxon-default Generic node
+     * 
+     * @param string $value
+     * @return GenericNode
+     */
+    public function setTypeName(?string $value) : GenericNode
+    {
+        $this->typeName = $value;
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getIcon()
+     */
+    public function getIcon() : ?string
+    {
+        return $this->icon;
+    }
+    
+    /**
+     * Icon to show in the node
+     * 
+     * @uxon-property icon
+     * @uxon-type icon
+     * 
+     * @param string $value
+     * @return GenericNode
+     */
+    public function setIcon(?string $value) : GenericNode
+    {
+        $this->icon = $value;
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getIconSet()
+     */
+    public function getIconSet() : ?string
+    {
+        return $this->iconSet;
+    }
+    
+    /**
+     * Icon set of the `icon` if it is not from the default icon set
+     * 
+     * Use `svg` if the `icon` is SVG markup, that should take the color of the node, or `svg_colored` to
+     * keep the colors of the SVG. SVG markup in `icon` is also detected without an icon set (monochrome).
+     * 
+     * @uxon-property icon_set
+     * @uxon-type string
+     * 
+     * @param string $value
+     * @return GenericNode
+     */
+    public function setIconSet(?string $value) : GenericNode
+    {
+        $this->iconSet = $value;
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getColor()
+     */
+    public function getColor() : ?string
+    {
+        return $this->color;
+    }
+    
+    /**
+     * Color of the node - e.g. `#8873a8`
+     * 
+     * @uxon-property color
+     * @uxon-type color
+     * 
+     * @param string $value
+     * @return GenericNode
+     */
+    public function setColor(?string $value) : GenericNode
+    {
+        $this->color = $value;
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getPorts()
+     */
+    public function getPorts() : array
+    {
+        if ($this->ports === null) {
+            $portsUxon = $this->portsUxon ?? $this->getPortsDefaultUxon();
+            $ports = [];
+            foreach ($portsUxon->getPropertiesAll() as $portUxon) {
+                $port = new GenericPort($this, $portUxon);
+                if (array_key_exists($port->getAlias(), $ports)) {
+                    throw new NodeGraphValidationError($this->getGraph(), $this->getWorkbench()->getCoreApp()->getTranslator()->translate('WORKFLOWS.ERROR.DUPLICATE_PORT_ALIAS', [
+                        '%node%' => $this->getName(),
+                        '%port%' => $port->getAlias()
+                    ]));
+                }
+                $ports[$port->getAlias()] = $port;
+            }
+            $this->ports = $ports;
+        }
+        return array_values($this->ports);
+    }
+    
+    /**
+     * Returns the UXON of the ports used if none are configured explicitly
+     * 
+     * @return UxonObject
+     */
+    protected function getPortsDefaultUxon() : UxonObject
+    {
+        return new UxonObject([
+            ['alias' => 'in', 'direction' => GraphPortInterface::DIRECTION_IN, 'position' => GraphPortInterface::POSITION_LEFT],
+            ['alias' => 'out', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_RIGHT]
+        ]);
+    }
+    
+    /**
+     * Ports, that edges can connect to. Defaults to an in-port `in` on the left and an out-port `out` on the right.
+     * 
+     * Each port needs an `alias`, that is unique within this node. Use `direction` to define, if edges
+     * lead to the port (`in`) or start from it (`out`), and `position` to place it on a side of the node.
+     * 
+     * @uxon-property ports
+     * @uxon-type \exface\Core\Workflows\Ports\GenericPort[]
+     * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "out", "direction": "out", "position": "right"}]
+     * 
+     * @param UxonObject $arrayOfPorts
+     * @return GenericNode
+     */
+    public function setPorts(?UxonObject $arrayOfPorts) : GenericNode
+    {
+        $this->portsUxon = $arrayOfPorts;
+        $this->ports = null;
+        return $this;
+    }
+    
+    /**
+     * Generic nodes are no groups - use the GroupNode or GenericGroupNode for groups
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::isGroup()
+     */
+    public function isGroup() : bool
+    {
+        return false;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::exportUxonConfig()
+     */
+    public function exportUxonConfig() : UxonObject
+    {
+        $uxon = new UxonObject();
+        if ($this->typeName !== null) {
+            $uxon->setProperty('type_name', $this->typeName);
+        }
+        if ($this->icon !== null) {
+            $uxon->setProperty('icon', $this->icon);
+        }
+        if ($this->iconSet !== null) {
+            $uxon->setProperty('icon_set', $this->iconSet);
+        }
+        if ($this->color !== null) {
+            $uxon->setProperty('color', $this->color);
+        }
+        $ports = [];
+        foreach ($this->getPorts() as $port) {
+            $ports[] = $port->exportUxonObject()->toArray();
+        }
+        $uxon->setProperty('ports', $ports);
+        return $this->exportCustomUxonProperties($uxon);
+    }
+}

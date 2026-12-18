@@ -19,6 +19,7 @@ use exface\Core\Interfaces\Debug\DataLogBookInterface;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Exceptions\DataSheets\DataSheetMergeError;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Factories\QueryBuilderFactory;
 use exface\Core\QueryBuilders\AbstractSqlBuilder;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
@@ -75,6 +76,8 @@ use exface\Core\DataTypes\AggregatorFunctionsDataType;
 use exface\Core\Exceptions\Contexts\ContextAccessDeniedError;
 use exface\Core\DataTypes\BooleanDataType;
 use exface\Core\Exceptions\DataSheets\DataNotFoundError;
+use exface\Core\Exceptions\UxonParserError;
+use exface\Core\Uxon\DataSheetSchema;
 
 /**
  * Default implementation of DataSheetInterface
@@ -349,19 +352,69 @@ class DataSheet implements DataSheetInterface
         DataSheetJoinRules $joinRules = null
     ) : DataSheetInterface
     {
-        if($joinRules !== null) {
-            $leftKeyColName = $joinRules->getLeftKeyColumnName() ?? $leftKeyColName;
-            $rightKeyColName = $joinRules->getRightKeyColumnName() ?? $rightKeyColName;
-            $relationPath = $joinRules->getRelationPathFromLeftSheet()?->toString() ?? $relationPath;
+        $rules = $joinRules === null ? new DataSheetJoinRules($leftKeyColName, $rightKeyColName) : clone $joinRules;
+        if ($rules->getJoinType() !== DataSheetJoinRules::JOIN_LEFT) {
+            throw new DataSheetJoinError($this, 'joinLeft() requires left retention; use join() for right or inner joins.');
         }
-        
-        // If the left key column is aggregated and the right key column isn't, we need to aggregate like.
-        $leftKeyColumn = $this->getColumns()->getByExpression($leftKeyColName);
-        $rightKeyColumn = $otherSheet->getColumns()->getByExpression($rightKeyColName);
-        if( $leftKeyColumn !== null && $leftKeyColumn->hasAggregator() &&
-            $rightKeyColumn !== null && !$rightKeyColumn->hasAggregator()
-        ) {
-            $aggregatorsPerColumn = $joinRules?->getAggregatorsPerColumn();
+        if ($rules->getKeyPairs() === []) {
+            $rules->setLeftKeyColumnName($rules->getLeftKeyColumnName() ?? $leftKeyColName);
+            $rules->setRightKeyColumnName($rules->getRightKeyColumnName() ?? $rightKeyColName);
+        }
+        if ($rules->getRelationPathFromLeftSheet() === null && $relationPath !== '') {
+            $rules->setRelationPathFromLeftSheet(RelationPathFactory::createFromString($this->getMetaObject(), $relationPath));
+        }
+        return $this->join($otherSheet, $rules);
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see DataSheetInterface::join()
+     */
+    public function join(DataSheetInterface $rightSheet, DataSheetJoinRules $rules) : DataSheetInterface
+    {
+        $pairs = $rules->getKeyPairs();
+        $relationPath = $rules->getRelationPathFromLeftSheet()?->toString() ?? '';
+        if ($rules->getRequireSameObject() && ! $this->getMetaObject()->isExactly($rightSheet->getMetaObject())) {
+            throw new DataSheetJoinError($this, 'These join rules require both sheets to use the same object.', '89375QJ');
+        }
+        if (($pairs === [] && $rules->getRequireKeyPair())
+            || (($rules->getLeftKeyColumnName() === null) !== ($rules->getRightKeyColumnName() === null))) {
+            throw new DataSheetJoinError($this, 'At least one complete join key pair is required.', '6T5V0GU');
+        }
+        if ($relationPath !== '' && $rules->getJoinType() === DataSheetJoinRules::JOIN_RIGHT) {
+            throw new DataSheetJoinError($this, 'Right joins through a relation path are not supported.');
+        }
+        if ($pairs === [] && ($relationPath !== '' || $rules->getJoinType() !== DataSheetJoinRules::JOIN_LEFT)) {
+            throw new DataSheetJoinError($this, 'Row-index joins require left retention without a relation path.', '89375QL');
+        }
+        $leftColumns = [];
+        $rightColumns = [];
+        // Aggregate-like processing must not silently use only the first part of a composite key.
+        $aggregate = false;
+        foreach ($pairs as $pair) {
+            $left = $this->getColumns()->get($pair['left']) ?? $this->getColumns()->getByExpression($pair['left']);
+            $right = $rightSheet->getColumns()->get($pair['right']) ?? $rightSheet->getColumns()->getByExpression($pair['right']);
+            if (! $left || ! $right) {
+                throw new DataSheetJoinError($this, 'Missing join key column "' . $pair['left'] . '" or "' . $pair['right'] . '".', '6T5V6WE');
+            }
+            $leftColumns[] = $left;
+            $rightColumns[] = $right;
+            $aggregate = $aggregate || ($left->hasAggregator() && ! $right->hasAggregator());
+        }
+        $leftKeyColumn = $leftColumns[0] ?? null;
+        $rightKeyColumn = $rightColumns[0] ?? null;
+        foreach ($pairs as $i => $pair) {
+            $pairs[$i] = ['left' => $leftColumns[$i]->getName(), 'right' => $rightColumns[$i]->getName()];
+        }
+        if (($aggregate || $rules->getAggregatorsPerColumn() !== []) && count($pairs) !== 1) {
+            throw new DataSheetJoinError($this, 'Aggregate-like joins require exactly one key pair.');
+        }
+        if ($rules->getAggregatorsPerColumn() !== [] && ! $aggregate) {
+            throw new DataSheetJoinError($this, 'Column aggregators require an aggregated left key and a non-aggregated right key.');
+        }
+        if ($aggregate) {
+            $rightKeyColName = $rightKeyColumn->getName();
+            $aggregatorsPerColumn = $rules->getAggregatorsPerColumn();
             // If no aggregators per column were specified, we aggregate the key column.
             if(empty($aggregatorsPerColumn)) {
                 $alias = DataAggregation::addAggregatorToAlias(
@@ -377,99 +430,108 @@ class DataSheet implements DataSheetInterface
                 $aggregatorsPerColumn[$rightKeyColName][$aggregation->exportString()] = $aggregation;
             }
             
-            $otherSheet = $otherSheet->aggregateLike(
+            $rightSheet = $rightSheet->aggregateLike(
                 $this,
                 $leftKeyColumn,
                 $rightKeyColumn,
                 $aggregatorsPerColumn
             );
+            // aggregateLike() replaces the right sheet but keeps its key column name.
+            $rightColumns = [$rightSheet->getColumns()->get($rightKeyColName)];
         }
-
-        // First copy the columns of the right data sheet ot the left one
-        $right_cols = array();
-        foreach ($otherSheet->getColumns() as $col) {
-            $right_cols[] = $col->copy();
+        $leftRows = $this->getRows();
+        $rightRows = $rightSheet->getRows();
+        $leftEmptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
+        $rightColumnNames = [];
+        foreach ($rightSheet->getColumns() as $column) {
+            $rightColumnNames[$column->getName()] = RelationPath::join($relationPath, $column->getName());
+            $definition = $column->copy();
+            $definition->setFresh(false);
+            $this->getColumns()->addMultiple([$definition], $rules->getRelationPathFromLeftSheet());
         }
-        $this->getColumns()->addMultiple($right_cols, RelationPathFactory::createFromString($this->getMetaObject(), $relationPath));
-        $leftColNamesUpdated = [];
-        // Now process the data and join rows
-        if (! is_null($leftKeyColName) && ! is_null($rightKeyColName)) {
-            $addedRowsCnt = 0;
-            foreach ($this->rows as $left_row_nr => $row) {
-                // foreach() iterates over a COPY of the array, so $left_row_nr will always
-                // be the number of the original left row! If rows are added while joining,
-                // it must be increasead in order to match the index of that row in the new
-                // data.
-                $left_row_nr += $addedRowsCnt;
-                // Check if the right column is really present in the data to be joined
-                if (! $rightKeyCol = $otherSheet->getColumns()->get($rightKeyColName)) {
-                    throw new DataSheetMergeError($this, 'Cannot find right key column "' . $rightKeyColName . '" for a left join!', '6T5E849');
+        $emptyRow = array_fill_keys(array_keys($this->getColumns()->getAll()), null);
+        $rightEmptyRow = array_fill_keys(array_values($rightColumnNames), null);
+        $index = [];
+        foreach ($rightRows as $rowIndex => $row) {
+            $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $rightColumns, $leftColumns, $rules);
+            if ($key !== null) {
+                $index[$key][] = $rowIndex;
+            }
+        }
+        $matched = [];
+        $updated = [];
+        $joinedRows = [];
+        foreach ($leftRows as $rowIndex => $row) {
+            $key = $pairs === [] ? (string) $rowIndex : $this->buildCompositeJoinKey($row, $leftColumns, $leftColumns, $rules);
+            $matches = $key === null ? [] : ($index[$key] ?? []);
+            if ($matches === [] && $rules->getJoinType() === DataSheetJoinRules::JOIN_LEFT) {
+                if ($relationPath !== '') {
+                    $row = array_replace($row, $rightEmptyRow);
+                    $updated += $rightEmptyRow;
                 }
-                // Find rows in the other sheet, that match the currently processed key
-                $right_row_nrs = $rightKeyCol->findRowsByValue($row[$leftKeyColName]);
-                // If corresponding rows are found in the right sheet, apply their values
-                if (false === empty($right_row_nrs)) {
-                    // Since we do an OUTER JOIN, there may be multiple matching rows, so we need
-                    // to loop through them. The first row is simply joined to the current left row
-                    // (i.e. the columns of the other sheet are appended). For subsequent rows a
-                    // copy of the left row is created and appended right next to it, than the
-                    // right columns are appended to this row copy.
-                    $needRowCopy = false;
-                    $left_row_new_nr = null;
-                    // Make sure to get the current state of the left row instead of using $row
-                    // because theoretically it may have been changed already
-                    $left_row = $row;
-                    foreach ($right_row_nrs as $right_row_nr) {
-                        if ($needRowCopy === true) {
-                            $left_row_new_nr = ($left_row_new_nr ?? $left_row_nr) + 1;
-                            $this->addRow($left_row, false, false, $left_row_new_nr);
-                            $addedRowsCnt++;
-                        }
-                        $right_row = $otherSheet->getRow($right_row_nr);
-                        foreach ($right_row as $col_name => $val) {
-                            $leftColName = RelationPath::join($relationPath, $col_name);
-                            $leftColNamesUpdated[] = $leftColName;
-                            $this->setCellValue($leftColName, ($left_row_new_nr ?? $left_row_nr), $val);
-                        }
-                        $needRowCopy = true;
-                    }                    
-                } else {
-                    // If the right sheet does not have corresponding rows, treat them as empty.
-                    // BUT only if we are JOINing with a relation. If JOINing the same object,
-                    // do not empty its values just because the right sheet did not has less data!
-                    if ($relationPath !== '') {
-                        foreach ($right_cols as $col) {
-                            $leftColName = RelationPath::join($relationPath, $col->getName());
-                            $leftColNamesUpdated[] = $leftColName;
-                            $this->setCellValue($leftColName, $left_row_nr, null);
-                        }
-                    }
+                $joinedRows[] = $rules->getFillMissingCells() ? $row + $emptyRow : $row;
+            }
+            foreach ($matches as $rightIndex) {
+                $rightRow = [];
+                foreach ($rightRows[$rightIndex] as $name => $value) {
+                    $rightRow[$rightColumnNames[$name]] = $value;
                 }
-            }
-        } elseif (is_null($leftKeyColName) && is_null($rightKeyColName)) {
-            // TODO this only joins the first other sheet row. A real LEFT OUT JOIN would
-            // need to dublicate rows as in the case above - but it's unclear, what should
-            // happen if there are actually no key columns...
-            foreach ($this->rows as $left_row_nr => $row) {
-                $rightRow = $otherSheet->getRow($left_row_nr);
-                $rightColNames = array_keys($rightRow);
-                $leftColNamesUpdated = array_merge($leftColNamesUpdated, $rightColNames);
-                $this->rows[$left_row_nr] = array_merge($row, $rightRow);
-            }
-        } else {
-            throw new DataSheetJoinError($this, 'Cannot join data sheets, if only one key column specified!', '6T5V0GU');
-        }
-
-        // Mark all columns of this sheet, that were updated while JOINing as fresh
-        $leftColNamesUpdated = array_unique($leftColNamesUpdated);
-        foreach ($leftColNamesUpdated as $leftColName) {
-            $leftCol = $this->getColumns()->get($leftColName);
-            if ($leftCol) {
-                $leftCol->setFresh(true);
+                $updated += $rightRow;
+                $joined = $rules->getOverwriteLeftValues() ? array_replace($row, $rightRow) : ($row + $leftEmptyRow + $rightRow);
+                $joinedRows[] = $rules->getFillMissingCells() ? $joined + $emptyRow : $joined;
+                $matched[$rightIndex] = true;
             }
         }
-
+        if ($rules->getJoinType() === DataSheetJoinRules::JOIN_RIGHT) {
+            foreach ($rightRows as $rowIndex => $row) {
+                if (isset($matched[$rowIndex])) {
+                    continue;
+                }
+                $rightRow = $row;
+                foreach ($pairs as $pair) {
+                    $row[$pair['left']] = $rightRow[$pair['right']] ?? null;
+                }
+                $updated += $row;
+                $joinedRows[] = $row + $emptyRow;
+            }
+        }
+        // Rows are already projected; avoid addRow() marking untouched legacy columns fresh.
+        $this->rows = $joinedRows;
+        foreach (array_keys($updated) as $name) {
+            $this->getColumns()->get($name)->setFresh(true);
+        }
         return $this;
+    }
+
+    /**
+     * Applies configured key comparison and encodes tuples without delimiter collisions.
+     *
+     * @param array $row
+     * @param DataColumnInterface[] $columns
+     * @param DataColumnInterface[] $typeColumns
+     * @param DataSheetJoinRules $rules
+     * @return string|null
+     */
+    private function buildCompositeJoinKey(array $row, array $columns, array $typeColumns, DataSheetJoinRules $rules) : ?string
+    {
+        $values = [];
+        foreach ($columns as $i => $column) {
+            $value = $row[$column->getName()] ?? null;
+            if ($value === null && ! $rules->getMatchNullKeys()) {
+                return null;
+            }
+            if ($rules->getNormalizeKeys()) {
+                $value = $typeColumns[$i]->getDataType()->parse($value);
+            }
+            if ($value === null && ! $rules->getMatchNullKeys()) {
+                return null;
+            }
+            if ($value !== null && ! is_scalar($value)) {
+                throw new DataSheetJoinError($this, 'Join keys must contain scalar values.');
+            }
+            $values[] = $rules->getCaseSensitive() ? (string) $value : strtolower((string) $value);
+        }
+        return serialize($values);
     }
 
     /**
@@ -1327,6 +1389,8 @@ class DataSheet implements DataSheetInterface
         
         // Check if the data source already contains rows with matching UIDs
         $update_ds = null;
+        // Rows created here are counted separately to avoid counting them again as updates below
+        $createdCnt = 0;
         /* @var int[] $rowIdxsToCreate array of row indexes of $this, that are to be created instead of an update */
         $rowIdxsToCreate = [];
         if ($create_if_uid_not_found === true) {
@@ -1364,7 +1428,7 @@ class DataSheet implements DataSheetInterface
                         $create_ds->addRow($this->getRow($emptyUidIdx), false, false);
                     }
                     try {
-                        $counter += $create_ds->dataCreate(false, $transaction);
+                        $createdCnt = $create_ds->dataCreate(false, $transaction);
                         // Now update the columns of the original sheet with values from the create-sheet
                         // on all rows, that previously did not have a UID value. Doing this for all
                         // mutual columns instead of just the UID ensures, that default values and
@@ -1446,10 +1510,9 @@ class DataSheet implements DataSheetInterface
         // FIXME #update-create-separation currently $update_ds is not created, so it will always be $this
         if($update_ds === null ) {
             $update_ds = $this;
-            $rowIdxsToUpdate = array_keys($this->getRows());
-        } else {
-            $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         }
+        // Rows, that existed before and are really updated (not just created above)
+        $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         
         // Fire OnBeforeUpdateDataEvent to allow additional checks, manipulations or custom update logic
         // Fire it after the create to be sure every row has UIDs now and are actually updates
@@ -1464,7 +1527,7 @@ class DataSheet implements DataSheetInterface
         
         // After all preparation is done, check to see if there are any rows to update left
         if ($update_ds->isEmpty()) {
-            return 0;
+            return $createdCnt;
         }
         
         // Create a query
@@ -1678,7 +1741,7 @@ class DataSheet implements DataSheetInterface
         $transaction->addDataConnection($connection);
         try {
             $result = $query->update($connection);
-            $counter += $result->getAffectedRowsCounter();
+            $updatedCnt = $result->getAffectedRowsCounter() ?? 0;
         } catch (\Throwable $e) {
             $transaction->rollback();
             $commit = false;
@@ -1709,7 +1772,7 @@ class DataSheet implements DataSheetInterface
         // Fire after events BEFORE commit - @see \exface\Core\Interfaces\DataSheets\DataSheetInterface
         // IDEA prevent commit or even roll back here if the event default is prevented?
         $update_ds->getWorkbench()->eventManager()->dispatch(
-            new OnUpdateDataEvent($update_ds, $transaction, $counter)
+            new OnUpdateDataEvent($update_ds, $transaction, $updatedCnt)
         );
         $this->getWorkbench()->eventManager()->dispatch(
             new OnSaveDataEvent($this, $transaction, OnBeforeSaveDataEvent::OPERATION_UPDATE)
@@ -1738,6 +1801,13 @@ class DataSheet implements DataSheetInterface
             }
         }
         */
+        
+        // Freshly created rows are also updated above, so they must not be counted twice: only rows
+        // that existed before can add to the update count.
+        if ($createdCnt > 0) {
+            $updatedCnt = min($updatedCnt, count($rowIdxsToUpdate));
+        }
+        $counter = $createdCnt + $updatedCnt;
         
         return $counter;
     }
@@ -3057,13 +3127,17 @@ class DataSheet implements DataSheetInterface
      */
     public function importUxonObject(UxonObject $uxon)
     {
-        
         // Columns
         if ($uxon->hasProperty('columns')) {
             foreach ($uxon->getProperty('columns') as $col) {
                 if ($col instanceof UxonObject) {
-                    $column = DataColumnFactory::createFromUxon($this, $col);
-                    $this->getColumns()->add($column);
+                    $definitions = $col->hasProperty('attribute_group_alias')
+                        ? $this->expandColumnAttributeGroup($col)
+                        : [$col];
+                    foreach ($definitions as $definition) {
+                        $column = DataColumnFactory::createFromUxon($this, $definition);
+                        $this->getColumns()->add($column);
+                    }
                 } else {
                     $this->getColumns()->addFromExpression($col);
                 }
@@ -3131,6 +3205,68 @@ class DataSheet implements DataSheetInterface
             $val = BooleanDataType::cast($val);
             $this->setAutoCount($val);
         }
+    }
+
+    /**
+     * Expands a sheet column template without modifying its source UXON or model group.
+     *
+     * @param UxonObject $uxon
+     * @return UxonObject[]
+     */
+    private function expandColumnAttributeGroup(UxonObject $uxon) : array
+    {
+        // Require an explicit group selector before resolving attributes.
+        $groupAlias = $uxon->getProperty('attribute_group_alias');
+        if (! is_string($groupAlias) || trim($groupAlias) === '') {
+            throw new UxonParserError($uxon, 'Data sheet column attribute_group_alias must be a non-empty string');
+        }
+        // A group selects multiple attributes, so single-column identities would be ambiguous.
+        foreach (['attribute_alias', 'expression', 'name'] as $property) {
+            if ($uxon->hasProperty($property)) {
+                throw new UxonParserError($uxon, 'Cannot combine attribute_group_alias with "' . $property . '" in a data sheet column');
+            }
+        }
+
+        // Only a colon outside group modifiers and relation brackets starts an aggregator.
+        $bracketDepth = 0;
+        $aggregatorStart = false;
+        for ($i = 0, $length = strlen($groupAlias); $i < $length; $i++) {
+            if ($groupAlias[$i] === '[') {
+                // Ignore separators inside sort modifiers or qualified relation segments.
+                $bracketDepth++;
+            } elseif ($groupAlias[$i] === ']') {
+                // Resume looking for an aggregator after leaving the brackets.
+                $bracketDepth--;
+            } elseif ($groupAlias[$i] === DataAggregation::AGGREGATION_SEPARATOR && $bracketDepth === 0) {
+                // The first unbracketed separator starts the suffix for every generated column.
+                $aggregatorStart = $i;
+                break;
+            }
+        }
+        // Resolve the group without its aggregator; apply the suffix to individual attributes later.
+        $aggregator = null;
+        if ($aggregatorStart !== false) {
+            $aggregator = substr($groupAlias, $aggregatorStart + 1);
+            $groupAlias = substr($groupAlias, 0, $aggregatorStart);
+        }
+
+        // Let the metamodel resolve built-in, named, combined and related groups in their own order.
+        $group = $this->getMetaObject()->getAttributeGroup($groupAlias);
+        // Keep shared column properties, but remove the shorthand rejected by ordinary columns.
+        $template = $uxon->copy()->unsetProperty('attribute_group_alias');
+        $definitions = [];
+        foreach ($group->getAttributes() as $attribute) {
+            // Preserve full relation paths and raw attribute identities rather than display labels.
+            $alias = $attribute->getAliasWithRelationPath();
+            if ($aggregator !== null) {
+                // Aggregate each attribute separately, not the group selector.
+                $alias = DataAggregation::addAggregatorToAlias($alias, $aggregator);
+            }
+            // Give each column its own template copy without changing the caller's UXON.
+            $definitions[] = $template->copy()->setProperty('attribute_alias', $alias);
+        }
+        // A valid empty group naturally yields no column definitions.
+        return $definitions;
     }
 
     /**
@@ -3386,7 +3522,16 @@ class DataSheet implements DataSheetInterface
         // to dublicate them!
         
         // Merge columns
+        // Rows are matched by UID. If both sheets have the same UIDs in the same order (e.g. because one
+        // of them was calculated from the other one), the rows are matched by their position instead. This
+        // also allows to merge rows, that do not have a UID yet - e.g. new rows about to be created. If that
+        // is not possible and several rows have no UID, the rows may be duplicated: this is logged as a warning.
         $joinKey = $this->getMetaObject()->getUidAttributeAlias();
+        if ($this->hasSameUidsInSameOrder($other_sheet)) {
+            $joinKey = null;
+        } else {
+            $this->logMergeUidsAmbiguous($other_sheet);
+        }
         if ($overwriteValues) {
             $this->joinLeft($other_sheet, $joinKey, $joinKey);
         } else {
@@ -3403,6 +3548,52 @@ class DataSheet implements DataSheetInterface
         }
 
         return $this;
+    }
+
+    /**
+     * Returns TRUE if both sheets have UID columns with exactly the same values in the same row order
+     * 
+     * Empty UIDs are compared too, so rows without UIDs are only matched with rows at the same position.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return bool
+     */
+    protected function hasSameUidsInSameOrder(DataSheetInterface $otherSheet) : bool
+    {
+        $thisUidCol = $this->getUidColumn();
+        $otherUidCol = $otherSheet->getUidColumn();
+        if (! $thisUidCol || ! $otherUidCol || $this->countRows() !== $otherSheet->countRows()) {
+            return false;
+        }
+        $otherUids = array_values($otherUidCol->getValues(false));
+        foreach (array_values($thisUidCol->getValues(false)) as $i => $uid) {
+            if ((string) $uid !== (string) $otherUids[$i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Logs a warning if rows without UIDs cannot be matched unambiguously while merging
+     * 
+     * Joining over empty UIDs matches every empty row of one sheet with every empty row of the
+     * other sheet and multiplies the rows. These new rows may then be created multiple times when saving.
+     * The merge is still performed to keep existing logic working - the log entry helps to find the cause.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return void
+     */
+    protected function logMergeUidsAmbiguous(DataSheetInterface $otherSheet) : void
+    {
+        $thisEmptyCnt = count($this->getUidColumn()?->findRowsByValue('') ?? []);
+        $otherEmptyCnt = count($otherSheet->getUidColumn()?->findRowsByValue('') ?? []);
+        if ($thisEmptyCnt > 0 && $otherEmptyCnt > 0 && ($thisEmptyCnt > 1 || $otherEmptyCnt > 1)) {
+            $this->getWorkbench()->getLogger()->logException(
+                new DataSheetMergeError($this, 'Merging data sheets with ' . $thisEmptyCnt . ' and ' . $otherEmptyCnt . ' rows without UID values: these rows cannot be matched unambiguously and may be duplicated!'),
+                LoggerInterface::WARNING
+            );
+        }
     }
 
     public function getMetaObjectRelationPath(MetaObjectInterface $related_object)
@@ -3681,12 +3872,17 @@ class DataSheet implements DataSheetInterface
      * {@inheritDoc}
      * @see DataSheetInterface::extractSystemColumns()
      */
-    public function extractSystemColumns() : DataSheetInterface
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface
     {
         $copy = $this->copy();
         foreach ($copy->getColumns() as $col) {
-            if (! $col->isAttribute() || ! $col->getAttribute()->isSystem()) {
-                $copy->getColumns()->remove($col);
+            switch (true) {
+                case ! $col->isAttribute():
+                case ! $col->getAttribute()->isSystem():
+                case $keepAggregated === false && $col->hasAggregator():
+                case $keepRelated === false && $col->getAttribute()->isRelated():
+                    $copy->getColumns()->remove($col);
+                    break;
             }
         }
         return $copy;
@@ -3764,7 +3960,7 @@ class DataSheet implements DataSheetInterface
      */
     public static function getUxonSchemaClass() : ?string
     {
-        return null;
+        return DataSheetSchema::class;
     }
     
     /**

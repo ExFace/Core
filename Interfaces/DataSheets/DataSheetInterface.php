@@ -136,11 +136,14 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
     public function setRowValues(int $rowNr, array $values, bool $auto_add_columns = true, bool $overwrite = true) : DataSheetInterface;
 
     /**
-     * Makes this data sheet LEFT OUTER JOIN the other data sheet ON $this.$left_key_column = $data_sheet.$right_key_column
-     * All joined columns are prefixed with the $column_prefix.
+     * Joins the other sheet into this one in place, retaining every left row.
      *
-     * IDEA improve performance by checking, which data sheet has less rows and iterating through that one instead of alwasy the left one.
-     * This would be especially effective if there is nothing to join...
+     * Translates positional arguments into DataSheetJoinRules and delegates to join().
+     * With default rules, matched right cells
+     * overwrite left cells and keys compare as case-insensitive strings (null equals empty string).
+     * Without keys, rows are combined by index. Relation paths prefix right columns; aggregated
+     * left keys support aggregateLike(). Explicit rules may customize matching and precedence,
+     * including composite keys, but must retain join type left.
      *
      * See `merge()` for more details on different approaches to combining data sheets.
      *
@@ -158,6 +161,26 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
         string $relationPath = '',
         DataSheetJoinRules $joinRules = null
     ) : DataSheetInterface;
+
+    /**
+     * Joins the right sheet into this one in place and returns this sheet.
+     *
+     * The right sheet is not modified. To preserve this sheet as well, call copy()->join().
+     * Preserves this sheet's freshness stamp and data-source row counter, as joinLeft() does.
+     * Columns receiving joined values are marked fresh; untouched columns keep their freshness.
+     * The data-source counter is not the joined row count; use countRows() for the latter.
+     *
+     * Default rules preserve legacy key comparison and right-value precedence. Rules can require the same
+     * object, normalize keys using the left data types, compare case-sensitively, reject null matches and
+     * preserve original cells, including nulls - see `DataJoinMapping::map()` for the rules of `join_on_columns`.
+     * Multiple matches produce multiple rows. Left, right and inner retention are supported; right retention
+     * through a relation path is rejected.
+     *
+     * @param DataSheetInterface $rightSheet
+     * @param DataSheetJoinRules $rules
+     * @return DataSheetInterface
+     */
+    public function join(DataSheetInterface $rightSheet, DataSheetJoinRules $rules) : DataSheetInterface;
 
     /**
      * Replaces values of this sheet with values in same columns of the other sheet for every row.
@@ -940,19 +963,26 @@ interface DataSheetInterface extends WorkbenchDependantInterface, iCanBeCopied, 
      * @return int[]
      */
     public function findRows(ConditionalExpressionInterface $conditionOrGroup, bool $readMissingData = false, ?DataLogBookInterface $logbook = null) : array;
-    
+
     /**
-     * Returns a copy of this data sheet, that only contains system columns
+     * Returns a copy of this data sheet, that only contains system columns.
      * 
+     * The optional arguments allow to further control what column stay:
+     * 
+     * - `$keepAggregated` will keep MODIFIED_ON:MAX by default, but will remove it if set to FALSE.
+     * - `$keepRelated` will remove system columns of related attributes by default - unless set to TRUE.
+     *
+     * @param bool $keepAggregated
+     * @param bool $keepRelated
      * @return DataSheetInterface
      */
-    public function extractSystemColumns() : DataSheetInterface;
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface;
     
     /**
      * Sorts the current rows using the sorters defined in the sheet or a given sorter list.
      * 
      * By default, all values of the sorted columns are normalized before sorting. This is
-     * important for ceratain data types like dates or numbers. This behavior can be explicitly
+     * important for certain data types like dates or numbers. This behavior can be explicitly
      * disabled by passing `$normalizeValues = false` to the method.
      * 
      * @param DataSorterListInterface|null $sorters

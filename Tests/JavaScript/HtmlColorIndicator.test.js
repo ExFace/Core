@@ -18,6 +18,8 @@ $element = new class {
 
     public function getWidget() { return $this; }
     public function getFacade() { return $this; }
+    public function getConfig() { return $this; }
+    public function hasOption($key) { return false; }
     public function getValueDataType() { return null; }
     public function getDataTypeFormatter($type) { return $this; }
     public function getJsEmptyText($fallback) { return 'null'; }

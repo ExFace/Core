@@ -156,7 +156,7 @@ class CliTask extends GenericTask implements CliTaskInterface
      */
     public function getParameter($name)
     {
-        return $this->getParameters()[$name];
+        return $this->getParameters()[$name] ?? null;
     }
     
     /**

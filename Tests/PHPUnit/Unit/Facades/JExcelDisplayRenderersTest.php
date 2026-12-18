@@ -13,14 +13,15 @@ use exface\Core\Widgets\ColorIndicator;
 use exface\Core\Widgets\DataColumn;
 use exface\Core\Widgets\Display;
 use exface\Core\Widgets\ProgressBar;
+use PHPUnit\Framework\Attributes\PreserveGlobalStateDisabled;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Exercises display-column configuration without a Workbench or persisted metamodel.
- *
- * @runTestsInSeparateProcesses
- * @preserveGlobalState disabled
  */
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalStateDisabled]
 class JExcelDisplayRenderersTest extends TestCase
 {
     /**

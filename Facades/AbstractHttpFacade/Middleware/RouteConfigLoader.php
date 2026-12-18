@@ -25,6 +25,9 @@ use exface\Core\DataTypes\SemanticVersionDataType;
  * the DataFlowFacade (object `axenox.ETL.webservice`). One of the most important use 
  * cases is the configuration of available authentication options - see 
  * `AbstractHttpFacade::setAuthentication()`
+ *
+ * A URL version can be an exact version or a wildcard such as `3.*` or `3.1.*`.
+ * Wildcards select the highest matching configured version; omitted versions select the latest.
  * 
  * @author Andrej Kabachnik
  *
@@ -129,12 +132,13 @@ class RouteConfigLoader implements MiddlewareInterface
 
     /**
      * Extracts all important components from the given url into an array.
-     * Expected format: 'domain.com/api/dataflow/webservice/(version)/route'.
+     * Expected format: 'domain.com/api/dataflow/webservice/(version)/route[/subroute...]'.
+     * Version segments may be exact versions or wildcards such as `3.*`, `3.1.*`, or `*`.
      *
      * @param $url
      * @param $basePath
      * @throws \exface\Core\Exceptions\Facades\FacadeRoutingError
-     * @return array{webservice: string, version: string, route: string}
+     * @return array{route_name: string, route_version: string|null, route_path: string}
      */
     public static function extractUrlComponents($url, $basePath): array
     {
@@ -151,13 +155,14 @@ class RouteConfigLoader implements MiddlewareInterface
         $routeStartIndex = 1;
 
         // Check if path contains version
-        if (SemanticVersionDataType::isValueVersion($components[1])) {
+        if (SemanticVersionDataType::isValueVersion($components[1])
+            || preg_match('/\A(?:[0-9]+\.){0,2}\*\z/', $components[1]) === 1) {
             $version = $components[1];
             $routeStartIndex = 2;
         }
 
-        // TODO: any sub path parameter like /{id} are not yet possible, we need the API to specify its path components without their values
-        $route = $components[$routeStartIndex];
+        // Static nested routes are supported; matching /{id} templates still requires the API schema.
+        $route = implode('/', array_slice($components, $routeStartIndex));
 
         return [
             self::ROUTE_NAME_ATTRIBUTE => $webservice,

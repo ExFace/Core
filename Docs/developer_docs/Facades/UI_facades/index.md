@@ -71,6 +71,83 @@ in their head tags, so the table itself needs no special handling. HTML progress
 bars overlay two identically aligned, full-width labels and clip the fill's label
 with `clip-path`; the decorative copy is hidden from assistive technology.
 
+### Colored backgrounds and readable text
+
+Every new or changed colored renderer must preserve the existing ColorIndicator/
+ObjectStatus contrast behavior, including integrations with third-party grids.
+After resolving bindings, color scales and semantic colors, use
+`exfColorTools.pickTextColorForBackgroundColor(background, preference, backdrop)`
+from `AbstractAjaxFacade/js/exfColorTools.js` to choose black or white text.
+Register the helper in each consuming facade's asset/module loader; do not copy
+its luminance calculation or hard-code a foreground color.
+
+Use the facade's `WIDGET.OBJECT_STATUS.TEXT_COLOR_PREFERENCE` when configured.
+Both JEasyUI and UI5 ship with `0.35`, favoring white; installations can override
+this key in the respective facade configuration. Do not hard-code that preference
+in a renderer. If a facade does not define the option, the helper's neutral default
+is `0.5`. The helper supports CSS color names and alpha blending, defaulting
+to the theme background (or white). Unfilled, colored text must retain its configured
+foreground color. For partially filled progress bars, render separately clipped
+foregrounds for the filled and remaining portions so both stay readable.
+
+Check dark/light and transparent backgrounds, semantic and row-bound color changes,
+and zero/partial/full progress. Keep labels safely text-based, respect cell padding
+and wrapping, and use facade-scoped styling for native corner shapes. Rendering
+must never change the underlying value or its type.
+
+The shared `HtmlColorIndicatorTrait` and `HtmlProgressBarTrait` apply this policy
+to EasyUI DataTable cells and standalone displays as well. They register the helper
+in their head tags, so the table itself needs no special handling. HTML progress
+bars overlay two identically aligned, full-width labels and clip the fill's label
+with `clip-path`; the decorative copy is hidden from assistive technology.
+
+### Shared JSON and UXON editor
+
+`JsonEditorTrait` configures the facade-independent `exfJsonEditor` adapter.
+The adapter owns JSONEditor, UXON autosuggest, templates, presets, property
+details, the model browser, clipboard tools and validation indicators.
+It evaluates schema, prototype and object getters for each request, so widget
+links remain live. Values are JSON text; empty objects and arrays read as an
+empty widget value. Invalid text remains editable in code mode.
+Model-browser request errors appear inside the search dialog, including server
+messages, hints and log IDs when available. A new search clears the previous
+error and retries the request. HTML error widgets are also passed intact to the
+facade's `onAjaxError` callback for its native error dialog. jEasyUI uses
+`buildJsShowErrorAjax()` and places this dialog above the editor popup; UI5 uses
+its component's error-dialog renderer.
+Object responses without `ATTRIBUTES` are valid empty suggestion lists.
+Model-search and UXON-preset dialogs show an inline information message when
+there are no results, including when the current search filters out all entries.
+Custom editor requests require an online browser and respect the launcher's
+forced-offline state when present. UI5 additionally requires a configured
+`UI5FacadeServerAdapter` backend (or subclass), including behind a PWA's offline
+wrapper. A small warning badge explains when server assistance is unavailable;
+local JSON editing and syntax checks still work. Availability is checked again
+for every server operation, so reconnecting does not require recreating the editor.
+
+HTML facades use `buildHtmlJsonEditor()` and `buildJsJsonEditor()`, and merge
+`buildHtmlHeadTagsForJsonEditor()` into their head tags. The adapter is stored on
+the editor host as `exfJsonEditor`, not in generated global variables.
+Call its `destroy()` method before removing or replacing the host; it releases
+editor instances, handlers, timers, requests and popups.
+
+UI5 uses `exface.ui5Custom.JsonEditor` with a native `value` property. Standard
+UI5 binding modes, named models and relative contexts apply. Model changes do
+not fire user change events; edits update the property and fire `change`.
+The control recreates its editor from the current property on rerender and
+destroys it on exit. UXON popups participate in UI5 dialog focus handling.
+
+Browser regressions can be run on a local static server with `vendor/` as its
+document root (do not expose this server publicly):
+
+- Open [the shared editor fixture](../../../../Tests/JavaScript/Fixtures/JsonEditor.html)
+  and run `await (await import('../JsonEditor.mjs')).runJsonEditorRegression()`
+  in the browser console. Connectivity and backend gating are covered by
+  `await (await import('../JsonEditorAvailability.mjs')).runJsonEditorAvailabilityRegression()`.
+- UI5Facade has a corresponding `Tests/JavaScript/JsonEditor.html` fixture;
+  run `await (await import('./UI5JsonEditor.mjs')).runUI5JsonEditorRegression()`
+  and `await (await import('./UI5JsonEditorAvailability.mjs')).runUI5JsonEditorAvailabilityRegression()`.
+
 ### Common AJAX facade principles
 
 <!-- BEGIN SubPageList:depth=2 -->

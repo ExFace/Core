@@ -93,9 +93,9 @@ class Chart extends AbstractWidget implements
 
     const AXIS_Y = 'y';
 
-    const VALUE_LEGEND_ACTIVE = '~legend_active';
+    const COORDINATE_LEGEND_ACTIVE = '~legend_active';
     
-    const VALUE_LEGEND_INACTIVE = '~legend_disabled';
+    const COORDINATE_LEGEND_INACTIVE = '~legend_disabled';
     
     /**
      * @var ChartAxis[]
@@ -1130,5 +1130,15 @@ class Chart extends AbstractWidget implements
         // This method is just here for its annotations: otherwise the uxon-type would
         // be Button[] instead of DataButton[]
         return $this->setButtonsViaTrait($buttons);
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see AbstractWidget::getLinkCoordinates()
+     */
+    public function getLinkCoordinates() : array
+    {
+        $coordinates = parent::getLinkCoordinates();
+        return array_merge($coordinates, $this->getData()->getLinkCoordinates());
     }
 }

@@ -28,6 +28,15 @@ class LocaleDataType extends StringDataType implements EnumDataTypeInterface
     }
     
     /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataTypes\EnumDataTypeInterface::getValueOfLabel()
+     */
+    public function getValueOfLabel(string $label) : string|int|float|null
+    {
+        return ArrayDataType::findKey($this->getLabels(), trim($label), false);
+    }
+
+    /**
      * Returns the localized name of the locale - e.g. "German" for "de" if $inLocal is "en".
      * 
      * @param string $locale

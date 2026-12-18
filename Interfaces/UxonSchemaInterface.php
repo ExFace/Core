@@ -166,4 +166,26 @@ interface UxonSchemaInterface extends WorkbenchDependantInterface
      * @return array
      */
     public function getPresets(UxonObject $uxon, array $path, string $rootPrototypeClass = null) : array;
+    
+    /**
+     * Returns the documentation of the prototype at the end of the path for the property overview of the UXON editor.
+     * 
+     * The result must have the following structure:
+     * [
+     *  alias: "" // Short name of the prototype
+     *  prototype: "" // Prototype class
+     *  prototype_schema: "" // Name of the schema (see getSchemaName())
+     *  properties: [] // Rows with PROPERTY, TYPE, TEMPLATE, DEFAULT, TITLE, REQUIRED and DESCRIPTION
+     *  title: ""
+     *  description: "" // HTML
+     * ]
+     * 
+     * Properties, that are not meant to be edited by designers, must not be included.
+     * 
+     * @param UxonObject $uxon
+     * @param array $path
+     * @param string $rootPrototypeClass
+     * @return array
+     */
+    public function getPrototypeDetails(UxonObject $uxon, array $path, string $rootPrototypeClass = null) : array;
 }

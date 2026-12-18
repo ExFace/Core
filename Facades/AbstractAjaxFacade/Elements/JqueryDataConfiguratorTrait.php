@@ -95,75 +95,7 @@ trait JqueryDataConfiguratorTrait
     public function buildJsDataGetter(ActionInterface $action = null, bool $unrendered = false)
     {
         $widget = $this->getWidget();
-        $relatedGroupFilters = [];
-        $directFilters = [];
-        
-        // See if any filters belong into a separate condition group because they are based on a related object.
-        foreach ($widget->getFilters() as $filter) {
-            $filterRelPath = $filter->getObjectRelationPathToParent();
-            if ($filterRelPath !== null && ! $filterRelPath->isEmpty()) {
-                $relatedGroupFilters[$filterRelPath->toString()][] = $filter;
-            } else {
-                $directFilters[] = $filter;
-            }
-        }
-
-        // Prepare a reusable function to render condition and nested group JS for an array of filter widgets.
-        // Did not extract this into a separate method because it would produce an ugly array return value, and it is
-        // not really required anywhere except for this method here.
-        $buildConditionsAndGroups = function(array $filters) use ($unrendered) {
-            $conditions = [];
-            $nestedGroups = [];
-            // Turn direct filters into first-level conditions and nested groups (if they have a custom condition group)
-            foreach ($filters as $filter) {
-                $filterElement = $this->getFacade()->getElement($filter);
-                $filter_value = null;
-                if ($unrendered === true) {
-                    if ($link = $filter->getValueWidgetLink()) {
-                        $linked_element = $this->getFacade()->getElement($link->getTargetWidget());
-                        $filter_value = $linked_element->buildJsValueGetter($link->getTargetColumnId());
-                    } else {
-                        // RangeFilter needs special handling in unrendered mode:
-                        // getValue() concatenates "from..to", resulting in ".." when both are empty,
-                        // so if the from/to values are not set (and theres no widget link), we need to pass an empty string instead
-                        if ($filter instanceof \exface\Core\Widgets\RangeFilter && $filter->hasValue() === false) {
-                            $filter_value = '""';
-                        } else {
-                            $filter_value = '"' . $filter->getValue() . '"';
-                        }
-                    }
-                }
-
-                if ($filter->hasCustomConditionGroup() === true) {
-                    $nestedGroups[] = $filterElement->buildJsCustomConditionGroup($filter_value);
-                } else {
-                    $conditions[] = $filterElement->buildJsConditionGetter($filter_value, $filter->getMetaObject());
-                }
-            }
-            // Remove empty values
-            $conditions = array_filter($conditions);
-            return [$conditions, $nestedGroups];
-        };
-        
-        // No use the function to build an array of JS for conditions and nested groups.
-        // First - direct filters (those that are not based on a related object) as first-level conditions and nested groups.
-        list($conditions, $nestedGroups) = $buildConditionsAndGroups($directFilters);
-        // Then add nested groups for filters based on related objects.
-        foreach ($relatedGroupFilters as $relPath => $filters) {
-            list($relConditions, $relNestedGroups) = $buildConditionsAndGroups($filters);
-            // All filters have the same metaobject, so we can use the first one as condition group base.
-            $baseObject = $filters[0]->getMetaObject();
-            $nestedGroups[] = '{operator: "AND", ignore_empty_values: true, object_alias: "' . $baseObject->getAliasWithNamespace() . '", object_relation_path_to_outside: "' . $relPath . '", conditions: [' . implode(",\n", $relConditions) . '], nested_groups: [' . implode(",\n", $relNestedGroups) . ']}';
-        }
-        
-        // Put conditions and nested groups together in a single JS snippet.
-        $conditionsJs = '[' . implode(",\n", $conditions) . ']';
-        //$conditionsJs .= ".filter(function(oCond){return oCond.value !== null && oCond.value !== undefined && oCond.value !== '';})";
-        if (empty($conditions) === false  || empty($nestedGroups) === false) {
-            $filtersConditionGroupJs = '{operator: "AND", ignore_empty_values: true, conditions: ' . $conditionsJs . ', nested_groups: [' . implode(",\n", $nestedGroups) . ']}';
-        } else {
-            $filtersConditionGroupJs = '';
-        }
+        $filtersConditionGroupJs = $this->buildJsConditionGroupGetter($widget->getFilters(), $unrendered);
 
         // Now handle columns. When requesting data for a datatable, pass the columns to the server - e.g. for
         // export actions
@@ -194,6 +126,89 @@ trait JqueryDataConfiguratorTrait
         }
 
         return "{oId: '" . $widget->getMetaObject()->getId() . "'" . ($filtersConditionGroupJs !== '' ? ", filters: " . $filtersConditionGroupJs : "") . $columnsJs ."}";
+    }
+    
+    /**
+     * Returns a JS condition group object with the current values of the given filters or an empty string if there are no filters.
+     * 
+     * Filters based on related objects are placed in separate nested groups with `object_relation_path_to_outside`.
+     * Pass a subset of the configurator's filters to get only some of them - e.g. only those, the user cannot change.
+     * 
+     * @see buildJsDataGetter() for the meaning of $unrendered
+     * 
+     * @param \exface\Core\Widgets\Filter[] $filters
+     * @param bool $unrendered
+     * @return string
+     */
+    public function buildJsConditionGroupGetter(array $filters, bool $unrendered = false) : string
+    {
+        $relatedGroupFilters = [];
+        $directFilters = [];
+        
+        // See if any filters belong into a separate condition group because they are based on a related object.
+        foreach ($filters as $filter) {
+            $filterRelPath = $filter->getObjectRelationPathToParent();
+            if ($filterRelPath !== null && ! $filterRelPath->isEmpty()) {
+                $relatedGroupFilters[$filterRelPath->toString()][] = $filter;
+            } else {
+                $directFilters[] = $filter;
+            }
+        }
+
+        // Prepare a reusable function to render condition and nested group JS for an array of filter widgets.
+        // It is used for direct filters and for every group of filters on a related object below.
+        $buildConditionsAndGroups = function(array $filters) use ($unrendered) {
+            $conditions = [];
+            $nestedGroups = [];
+            // Turn direct filters into first-level conditions and nested groups (if they have a custom condition group)
+            foreach ($filters as $filter) {
+                $filterElement = $this->getFacade()->getElement($filter);
+                $filter_value = null;
+                if ($unrendered === true) {
+                    if ($link = $filter->getValueWidgetLink()) {
+                        $linked_element = $this->getFacade()->getElement($link->getTargetWidget());
+                        $filter_value = $linked_element->buildJsValueGetter($link->getTargetCoordinate());
+                    } else {
+                        // RangeFilter needs special handling in unrendered mode:
+                        // getValue() concatenates "from..to", resulting in ".." when both are empty,
+                        // so if the from/to values are not set (and theres no widget link), we need to pass an empty string instead
+                        if ($filter instanceof \exface\Core\Widgets\RangeFilter && $filter->hasValue() === false) {
+                            $filter_value = '""';
+                        } else {
+                            $filter_value = '"' . $filter->getValue() . '"';
+                        }
+                    }
+                }
+
+                if ($filter->hasCustomConditionGroup() === true) {
+                    $nestedGroups[] = $filterElement->buildJsCustomConditionGroup($filter_value);
+                } else {
+                    $conditions[] = $filterElement->buildJsConditionGetter($filter_value, $filter->getMetaObject());
+                }
+            }
+            // Remove empty values
+            $conditions = array_filter($conditions);
+            return [$conditions, $nestedGroups];
+        };
+        
+        // No use the function to build an array of JS for conditions and nested groups.
+        // First - direct filters (those that are not based on a related object) as first-level conditions and nested groups.
+        list($conditions, $nestedGroups) = $buildConditionsAndGroups($directFilters);
+        // Then add nested groups for filters based on related objects.
+        foreach ($relatedGroupFilters as $relPath => $relFilters) {
+            list($relConditions, $relNestedGroups) = $buildConditionsAndGroups($relFilters);
+            // All filters have the same metaobject, so we can use the first one as condition group base.
+            $baseObject = $relFilters[0]->getMetaObject();
+            $nestedGroups[] = '{operator: "AND", ignore_empty_values: true, object_alias: "' . $baseObject->getAliasWithNamespace() . '", object_relation_path_to_outside: "' . $relPath . '", conditions: [' . implode(",\n", $relConditions) . '], nested_groups: [' . implode(",\n", $relNestedGroups) . ']}';
+        }
+        
+        // Put conditions and nested groups together in a single JS snippet.
+        $conditionsJs = '[' . implode(",\n", $conditions) . ']';
+        //$conditionsJs .= ".filter(function(oCond){return oCond.value !== null && oCond.value !== undefined && oCond.value !== '';})";
+        if (empty($conditions) === false  || empty($nestedGroups) === false) {
+            return '{operator: "AND", ignore_empty_values: true, conditions: ' . $conditionsJs . ', nested_groups: [' . implode(",\n", $nestedGroups) . ']}';
+        }
+        return '';
     }
     
     /**
@@ -246,6 +261,11 @@ JS;
         }
         $effectedAliasesJs = json_encode(array_values(array_unique($effectedAliases)));
         $actionperformed = AbstractJqueryElement::EVENT_NAME_ACTIONPERFORMED;
+        // Elements, that handle only the rows processed by an action, provide their own JS. Like other optional
+        // capabilities of facade elements (e.g. addOnErrorScript()), this is detected via method_exists().
+        $commitChangesJs = method_exists($dataEl, 'buildJsCommitChangesHandledByAction') 
+            ? $dataEl->buildJsCommitChangesHandledByAction() 
+            : $dataEl->buildJsDataSetter($dataEl->buildJsDataGetter());
 
         return <<<JS
 
@@ -292,9 +312,12 @@ $( document ).on( "{$actionperformed}.{$this->getId()}", function( oEvent, oPara
     }
     // refresh immediately if directly affected or delayed if it is an indirect effect
     if (oDirectEffect !== undefined) {
-        // If a directly affecting action saves our changes, reset them before refreshing
+        // If a directly affecting action saves our changes, reset them before refreshing. If the data element
+        // can tell, that the action handled only some rows (e.g. spreadsheets with input_rows: selected), the
+        // changes of all other rows are kept.
+        // See Docs/Roadmap/Lazy_refresh_with_user_data/index.md
         if (oDirectEffect.handles_changes === true) {
-            {$dataEl->buildJsDataSetter($dataEl->buildJsDataGetter())}
+            {$commitChangesJs}
         }
         fnRefresh();
     } else if (oIndirectEffect !== undefined) {

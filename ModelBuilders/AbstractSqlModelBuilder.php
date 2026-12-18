@@ -1,7 +1,6 @@
 <?php
 namespace exface\Core\ModelBuilders;
 
-use exface\Core\CommonLogic\Model\MetaObject;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\Factories\MetaObjectFactory;
 use exface\Core\Interfaces\Debug\LogBookInterface;
@@ -507,6 +506,15 @@ abstract class AbstractSqlModelBuilder extends AbstractModelBuilder implements M
         }
 
         $found_relations = false;
+        // Collect aliases already in use to avoid collisions of relation aliases - e.g. if multiple foreign
+        // keys point to the same table
+        $usedAliases = [];
+        foreach ($object->getAttributes() as $existingAttr) {
+            $usedAliases[] = mb_strtolower($existingAttr->getAlias());
+        }
+        foreach ($attributeSheet->getRows() as $row) {
+            $usedAliases[] = mb_strtolower($row['ALIAS'] ?? '');
+        }
         foreach ($attributeSheet->getRows() as $row) {
             $address = $row['DATA_ADDRESS'];
             $relation = $foreignKeysByColumn[mb_strtolower($address)] ?? [];
@@ -514,6 +522,12 @@ abstract class AbstractSqlModelBuilder extends AbstractModelBuilder implements M
                 unset($relation['column']);
                 $matchedRelation = $this->findRelation($object->getDataAddress(), $address, $object->getDataConnection());
                 $relation['alias'] = $matchedRelation['alias'] ?? static::getTableNameFromAlias($relation['table']);
+                // If multiple foreign keys point to the same table, their table-based aliases would collide.
+                // Keep the column-based alias in this case.
+                if (in_array(mb_strtolower($relation['alias']), $usedAliases, true)) {
+                    $relation['alias'] = $row['ALIAS'];
+                }
+                $usedAliases[] = mb_strtolower($relation['alias']);
             } else {
                 $relation = $this->findRelation($object->getDataAddress(), $address, $object->getDataConnection());
             }

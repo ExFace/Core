@@ -32,6 +32,15 @@ class MimeTypeDataType extends StringDataType implements EnumDataTypeInterface
     }
     
     /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataTypes\EnumDataTypeInterface::getValueOfLabel()
+     */
+    public function getValueOfLabel(string $label) : string|int|float|null
+    {
+        return ArrayDataType::findKey($this->getLabels(), trim($label), false);
+    }
+
+    /**
      *
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\DataTypes\EnumDataTypeInterface::getLabels()

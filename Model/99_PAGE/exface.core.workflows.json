@@ -1,0 +1,89 @@
+{
+    "uid": "0x11f19ae930c37d109ae9025041000001",
+    "alias_with_namespace": "exface.core.workflows",
+    "menu_parent_page_selector": "0x8f9e3238949e11e7aa5f028037ec0200",
+    "menu_index": 13,
+    "menu_visible": true,
+    "name": "Workflows",
+    "description": "Node graphs and workflows from the generic workflow storage",
+    "intro": "",
+    "replaces_page_selector": null,
+    "created_by_user_selector": "0x00000000000000000000000000000000",
+    "created_on": "2026-12-16 09:46:31",
+    "modified_by_user_selector": "0x31000000000000000000000000000000",
+    "modified_on": "2026-12-17 16:18:20",
+    "contents": {
+        "widget_type": "DataTable",
+        "object_alias": "exface.Core.WORKFLOW",
+        "filters": [
+            {
+                "attribute_alias": "NAME"
+            },
+            {
+                "attribute_alias": "ALIAS"
+            },
+            {
+                "attribute_alias": "APP"
+            },
+            {
+                "attribute_alias": "PROTOTYPE_PATH"
+            }
+        ],
+        "columns": [
+            {
+                "attribute_alias": "NAME"
+            },
+            {
+                "attribute_alias": "APP__ALIAS"
+            },
+            {
+                "attribute_alias": "ALIAS"
+            },
+            {
+                "attribute_alias": "VERSION"
+            },
+            {
+                "attribute_alias": "PROTOTYPE_PATH"
+            },
+            {
+                "attribute_alias": "WORKFLOW_NODE__UID:COUNT",
+                "caption": "Nodes"
+            },
+            {
+                "calculation": "=Left(DESCRIPTION, 60)",
+                "caption": "Description"
+            },
+            {
+                "attribute_alias": "MODIFIED_ON"
+            },
+            {
+                "attribute_alias": "MODIFIED_BY_USER__LABEL"
+            }
+        ],
+        "sorters": [
+            {
+                "attribute_alias": "NAME",
+                "direction": "asc"
+            }
+        ],
+        "buttons": [
+            {
+                "action_alias": "exface.Core.ShowObjectCreateDialog"
+            },
+            {
+                "bind_to_double_click": true,
+                "action_alias": "exface.Core.WorkflowNodeEditorDialog"
+            },
+            {
+                "action_alias": "exface.Core.ShowObjectEditDialog",
+                "caption": "Open"
+            },
+            {
+                "action_alias": "exface.Core.ShowObjectCopyDialog"
+            },
+            {
+                "action_alias": "exface.Core.DeleteObject"
+            }
+        ]
+    }
+}

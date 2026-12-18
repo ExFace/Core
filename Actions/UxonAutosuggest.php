@@ -8,15 +8,11 @@ use exface\Core\Interfaces\DataSources\DataTransactionInterface;
 use exface\Core\Interfaces\Tasks\ResultInterface;
 use exface\Core\Factories\ResultFactory;
 use exface\Core\CommonLogic\UxonObject;
-use exface\Core\Uxon\UxonSchema;
-use exface\Core\DataTypes\StringDataType;
 use exface\Core\Exceptions\Model\MetaObjectNotFoundError;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
-use exface\Core\Factories\DataSheetFactory;
-use exface\Core\DataTypes\SortingDirectionsDataType;
-use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\Interfaces\UxonSchemaInterface;
-use exface\Core\Uxon\QueryBuilderSchema;
+use exface\Core\Interfaces\Exceptions\ExceptionInterface;
+use Throwable;
 
 /**
  * Returns autosuggest values for provided UXON objects.
@@ -48,6 +44,9 @@ use exface\Core\Uxon\QueryBuilderSchema;
  * 
  * ```
  * 
+ * Completion failures are logged and returned as a `// ERROR: ...` suggestion
+ * with a Log-ID. Preset, details and model-browser errors keep their normal handling.
+ *
  * @author Andrej Kabachnik
  *
  */
@@ -64,7 +63,38 @@ class UxonAutosuggest extends AbstractAction
     const TYPE_DETAILS = 'details';
     const TYPE_MODEL_BROWSER = 'modelbrowser';
     
+    /**
+     * {@inheritDoc}
+     * @see AbstractAction::perform()
+     */
     protected function perform(TaskInterface $task, DataTransactionInterface $transaction) : ResultInterface
+    {
+        try {
+            $options = $this->getSuggestions($task);
+        } catch (Throwable $e) {
+            $type = strtolower($task->getParameter(self::PARAM_TYPE) ?? '');
+            if (in_array($type, [self::TYPE_PRESET, self::TYPE_DETAILS, self::TYPE_MODEL_BROWSER], true)) {
+                throw $e;
+            }
+            $this->getWorkbench()->getLogger()->logException($e);
+            $logHint = $e instanceof ExceptionInterface ? ' See Log-ID ' . $e->getId() : ' See logs for details';
+            $options = [
+                'values' => ['// ERROR: ' . preg_replace('/\s+/', ' ', $e->getMessage()) . $logHint]
+            ];
+            if ($type === self::TYPE_FIELD) {
+                $options['templates'] = [];
+            }
+        }
+        return ResultFactory::createJSONResult($task, $options);
+    }
+
+    /**
+     * Resolves the requested editor assistance before formatting its task result.
+     *
+     * @param TaskInterface $task
+     * @return array
+     */
+    protected function getSuggestions(TaskInterface $task) : array
     {
         $schemaBase = new UxonObject();
         
@@ -103,7 +133,7 @@ class UxonAutosuggest extends AbstractAction
                 $options = $this->suggestPropertyValues($schema, $uxon, $path, $currentText, $rootPrototypeClass, $rootObject);
                 break;
         }
-        return ResultFactory::createJSONResult($task, $options);
+        return $options;
     }
 
     /**
@@ -177,79 +207,7 @@ class UxonAutosuggest extends AbstractAction
      */
     protected function suggestDetails(UxonSchemaInterface $schema, UxonObject $uxon, array $path, string $rootPrototypeClass = null) : array
     {
-        $rows = [];
-        if (empty($path) === false) {
-            $path[] = '';
-        }
-        $prototypeClass = $schema->getPrototypeClass($uxon, $path, $rootPrototypeClass);
-        $prototypeSchemaClass = $prototypeClass::getUxonSchemaClass() ?? '\\' . UxonSchema::class;
-        $filepathRelative = $schema->getFilenameForEntity($prototypeClass);
-        
-        if ($schema instanceof QueryBuilderSchema) {
-            $metaObject = 'exface.Core.UXON_QUERY_BUILDER_ANNOTATION';
-        } else {
-            $metaObject = 'exface.Core.UXON_PROPERTY_ANNOTATION';
-        }
-        
-        $ds = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), $metaObject);
-        $ds->getColumns()->addMultiple([
-            'PROPERTY', 
-            'TYPE', 
-            'TEMPLATE', 
-            'DEFAULT', 
-            'TITLE', 
-            'REQUIRED',
-            'DESCRIPTION'
-            
-        ]);
-        $ds->getFilters()->addConditionFromString('FILE', $filepathRelative, ComparatorDataType::EQUALS);
-        $ds->getSorters()->addFromString('PROPERTY', SortingDirectionsDataType::ASC);
-        
-        if ($schema instanceof QueryBuilderSchema) {
-            $ds->getColumns()->addFromExpression('TARGET');
-            $ds->getFilters()->addConditionFromString('TARGET', $schema->getLevel(), ComparatorDataType::EQUALS);
-        }
-        
-        try {
-            $ds->dataRead();
-        } catch (\Throwable $e) {
-            // TODO
-        }
-        
-        $rows = $ds->getRows();
-        
-        
-        //convert markdown to html, remove <a> tags 
-        foreach ($rows as &$propertyRow){
-            $propertyRow['DESCRIPTION'] = UxonSchema::buildHtmlFromMarkdown($propertyRow['DESCRIPTION'] ?? '');
-        }
-        
-        // Get class annotations
-        $dsClass = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.UXON_ENTITY_ANNOTATION');
-        $dsClass->getColumns()->addMultiple([
-            'CLASSNAME',
-            'TITLE',
-            'DESCRIPTION'
-        ]);
-        $dsClass->getFilters()->addConditionFromString('FILE', $filepathRelative);
-        try {
-            $dsClass->dataRead();
-        } catch (\Throwable $e) {
-            // TODO
-        }
-        $classInfo = $dsClass->getRow(0);
-        $classInfo['DESCRIPTION'] = UxonSchema::buildHtmlFromMarkdown($classInfo['DESCRIPTION'] ?? '');
-        
-        // TODO transform enum-types to arrays
-        
-        return [
-            'alias' => $classInfo['CLASSNAME'] ? $classInfo['CLASSNAME'] : StringDataType::substringAfter($prototypeClass, '\\', '', false, true),
-            'prototype' => $prototypeClass,
-            'prototype_schema' => $prototypeSchemaClass::getSchemaName(),
-            'properties' => $rows,
-            'title' => $classInfo['TITLE'],
-            'description' => $classInfo['DESCRIPTION']
-        ];
+        return $schema->getPrototypeDetails($uxon, $path, $rootPrototypeClass);
     }
     
     /**

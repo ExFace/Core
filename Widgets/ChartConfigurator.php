@@ -92,6 +92,28 @@ class ChartConfigurator extends DataConfigurator
     }
     
     /**
+     * Filters of a chart live in the configurator of its data widget - the definitions are resolved there.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Widgets\DataConfigurator::resolveFilterDefinitions()
+     */
+    public function resolveFilterDefinitions(UxonObject $filtersUxon) : array
+    {
+        return $this->getDataConfigurator()->resolveFilterDefinitions($filtersUxon);
+    }
+    
+    /**
+     * Filters of a chart live in the configurator of its data widget - the filter is added there.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Widgets\DataConfigurator::addFilterUnlessExists()
+     */
+    public function addFilterUnlessExists(UxonObject $filterUxon) : ?Filter
+    {
+        return $this->getDataConfigurator()->addFilterUnlessExists($filterUxon);
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Widgets\DataConfigurator::getFilterTab()

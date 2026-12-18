@@ -8,19 +8,19 @@ use exface\Core\Facades\AbstractAjaxFacade\Elements\HtmlColorIndicatorTrait;
 use exface\Core\Facades\AbstractAjaxFacade\Elements\HtmlProgressBarTrait;
 use exface\Core\Widgets\ColorIndicator;
 use exface\Core\Widgets\ProgressBar;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalStateDisabled;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Covers the HTML decorators used by EasyUI without a Workbench or database.
- *
- * @runTestsInSeparateProcesses
- * @preserveGlobalState disabled
  */
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalStateDisabled]
 class HtmlDisplayContrastTest extends TestCase
 {
-    /**
-     * @dataProvider preferences
-     */
+    #[DataProvider('preferences')]
     public function testDecoratorsUseConfiguredContrast(string $trait, ?float $preference, string $expected) : void
     {
         require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'CommonLogic' . DIRECTORY_SEPARATOR . 'Constants.php';
@@ -41,25 +41,8 @@ class HtmlDisplayContrastTest extends TestCase
             $widget->method('hasColorScale')->willReturn(true);
             $widget->method('isColorScaleRangeBased')->willReturn(true);
         }
-        $element = $this->getMockBuilder($trait)->addMethods([
-            'getWidget', 'getFacade', 'getConfig', 'hasOption', 'getOption',
-            'getDataTypeFormatter', 'getJsEmptyText', 'buildJsValueFormatter',
-            'getId', 'getWidth', 'getHeight', 'escapeString'
-        ])->getMockForTrait();
-        $element->method('getWidget')->willReturn($widget);
-        $element->method('getFacade')->willReturn($element);
-        $element->method('getConfig')->willReturn($element);
-        $element->method('hasOption')->willReturn($preference !== null);
-        $element->method('getOption')->willReturn($preference);
-        $element->method('getDataTypeFormatter')->willReturn($element);
-        $element->method('getJsEmptyText')->willReturn('null');
-        $element->method('buildJsValueFormatter')->willReturnArgument(0);
-        $element->method('getId')->willReturn('fixture');
-        $element->method('getWidth')->willReturn('100%');
-        $element->method('getHeight')->willReturn('20px');
-        $element->method('escapeString')->willReturnCallback(static function ($text) {
-            return '"' . htmlspecialchars($text, ENT_QUOTES) . '"';
-        });
+        $fixtureClass = $progress ? ProgressBarFixture::class : ColorIndicatorFixture::class;
+        $element = new $fixtureClass($widget, $preference);
         $javascript = $element->buildJsValueDecorator('value');
         $colorVariable = $progress ? 'color' : 'sColor';
         self::assertStringContainsString(
@@ -83,7 +66,7 @@ class HtmlDisplayContrastTest extends TestCase
     /**
      * @return array
      */
-    public function preferences() : array
+    public static function preferences() : array
     {
         $cases = [];
         foreach ([HtmlColorIndicatorTrait::class, HtmlProgressBarTrait::class] as $trait) {
@@ -94,4 +77,94 @@ class HtmlDisplayContrastTest extends TestCase
         }
         return $cases;
     }
+}
+
+/**
+ * Minimal facade element stub shared by the trait fixtures below.
+ */
+abstract class DisplayFixtureBase
+{
+    /**
+     * @param object $widget
+     * @param float|null $preference
+     */
+    public function __construct(private object $widget, private ?float $preference)
+    {
+    }
+
+    public function getWidget() : object
+    {
+        return $this->widget;
+    }
+
+    public function getFacade() : object
+    {
+        return $this;
+    }
+
+    public function getConfig() : object
+    {
+        return $this;
+    }
+
+    public function hasOption(string $key) : bool
+    {
+        return $this->preference !== null;
+    }
+
+    public function getOption(string $key) : ?float
+    {
+        return $this->preference;
+    }
+
+    public function getDataTypeFormatter($type) : object
+    {
+        return $this;
+    }
+
+    public function getJsEmptyText($fallback) : string
+    {
+        return 'null';
+    }
+
+    public function buildJsValueFormatter($valueJs) : string
+    {
+        return $valueJs;
+    }
+
+    public function getId() : string
+    {
+        return 'fixture';
+    }
+
+    public function getWidth() : string
+    {
+        return '100%';
+    }
+
+    public function getHeight() : string
+    {
+        return '20px';
+    }
+
+    public function escapeString($text) : string
+    {
+        return '"' . htmlspecialchars($text, ENT_QUOTES) . '"';
+    }
+}
+
+/**
+ * Stub element using the color indicator trait.
+ */
+class ColorIndicatorFixture extends DisplayFixtureBase
+{
+    use HtmlColorIndicatorTrait;
+}
+
+/**
+ * Stub element using the progress bar trait.
+ */
+class ProgressBarFixture extends DisplayFixtureBase
+{
+    use HtmlProgressBarTrait;
 }

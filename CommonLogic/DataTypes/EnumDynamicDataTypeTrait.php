@@ -2,6 +2,8 @@
 namespace exface\Core\CommonLogic\DataTypes;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\ArrayDataType;
+use exface\Core\DataTypes\NumberDataType;
 use exface\Core\Exceptions\DataTypes\DataTypeConfigurationError;
 use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
 
@@ -74,6 +76,22 @@ trait EnumDynamicDataTypeTrait {
         return $this->buildLabel($value, $label);
     }
     
+    /**
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\DataTypes\EnumDataTypeInterface::getValueOfLabel()
+     *
+     * Accepts both display labels and configured labels without value prefixes.
+     */
+    public function getValueOfLabel(string $label) : string|int|float|null
+    {
+        $label = trim($label);
+        $value = ArrayDataType::findKey($this->getLabels(), $label, false);
+        if ($value === null && $this->getShowValues()) {
+            $value = ArrayDataType::findKey($this->values, $label, false);
+        }
+        return $this instanceof NumberDataType ? NumberDataType::cast($value) : $value;
+    }
+
     /**
      * Defines the allowed values for the enumeration as value-label pairs.
      * 
@@ -162,13 +180,17 @@ trait EnumDynamicDataTypeTrait {
      *
      * {@inheritdoc}
      * @see AbstractDataType::parse()
+     *
+     * Resolve enum values or case-insensitive labels, normalizing numeric enums through their base type.
      */
     public function parse($string)
     {
-        // Do not cast the value to avoid type mismatches with array keys (e.g. do not normalize numbers!)
-        $value = $string === null ? null : trim($string);
+        // Trim string values. Do not trim numbers as that would trun them into strings automatically.
+        $value = is_string($string) ? trim($string) : $string;
         
-        $matchesValue = array_key_exists($value, $this->values);
+        // PHP array keys can only be integers or strings. Passing float 2.5 to array_key_exists() converts it to
+        // integer 2, potentially matching the wrong enum value.
+        $matchesValue = array_key_exists(is_float($value) ? (string) $value : $value, $this->values);
         
         // Convert all sorts of empty values to NULL except if they are explicitly
         // part of the enumeration: e.g. an empty string should become null if the
@@ -182,19 +204,20 @@ trait EnumDynamicDataTypeTrait {
             // If the given value is not in the enum, see if it matches one of the labels - if it does, return 
             // the raw value. This makes handling all sorts of manual inputs easier - e.g. raw-input filter,
             // spreadsheets, etc. After all, the parse() function is meant to be forgiving!
-            $matchInLabels = array_search($value, $this->getLabels(), true);
-            if ($matchInLabels !== false) {
+            $matchInLabels = is_string($value) ? $this->getValueOfLabel($value) : null;
+            if ($matchInLabels !== null) {
                 $value = $matchInLabels;
             } else {
                 throw $this->createValidationParseError($string, 'Value "' . $string . '" not part of enumeration data type ' . $this->getAliasWithNamespace() . '!', false, '6XGN2H6');
             }
         }
         
-        return $value;
+        return $this instanceof NumberDataType ? parent::parse($value) : $value;
     }
     
     /**
-     * 
+     * Whether display labels include generated value prefixes.
+     *
      * @return bool
      */
     protected function getShowValues() : bool

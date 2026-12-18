@@ -56,6 +56,19 @@ connection configuration, use:
 If Apache forwards requests to **PHP-FPM**, do not assume that `SetEnv` reaches
 PHP-FPM. Use the [PHP-FPM pool example](#php-fpm-pool-alternative) below instead.
 
+### WAMP Server
+
+In the particular case of Apache in the WAMP server, do the following:
+
+1. Open the active Apache virtual-host config
+   - If you are using the default WAMP configuration, open `WampServer tray icon → Apache → httpd-vhosts.conf`. It’s typically at `C:\wamp\bin\apache\apache2.4.x\conf\extra\httpd-vhosts.conf`, where apache2.4.x is your active Apache version.
+   - If you are using the SSL config extra, open `C:\wamp\bin\apache\apache2.4.x\conf\extra\ssl.conf` and find the `<VirtualHost _default_:443>` block there
+2. Inside the existing <VirtualHost> block that serves the platform — often localhost — and add this line:
+```
+SetEnv SQL_PASSWORD "your-actual-password"
+```
+3. Make sure `Apache → Apache modules → env_module` is enabled, then restart Apache from the WampServer tray menu.
+
 ## nginx with PHP-FPM
 
 In the site's existing nginx configuration, add this directive to the `location`

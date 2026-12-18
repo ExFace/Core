@@ -7,19 +7,19 @@ use exface\Core\Facades\AbstractAjaxFacade\Elements\JExcelTrait;
 use exface\Core\Interfaces\Widgets\WidgetPropertyScaleInterface;
 use exface\Core\Widgets\DataColumn;
 use exface\Core\Widgets\ProgressBar;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalStateDisabled;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Verifies shared contrast configuration without a Workbench or persisted model.
- *
- * @runTestsInSeparateProcesses
- * @preserveGlobalState disabled
  */
+#[RunTestsInSeparateProcesses]
+#[PreserveGlobalStateDisabled]
 class JExcelDisplayContrastTest extends TestCase
 {
-    /**
-     * @dataProvider preferences
-     */
+    #[DataProvider('preferences')]
     public function testContrastPreferenceAndHelperRegistration(?float $preference, float $expected): void
     {
         require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'CommonLogic' . DIRECTORY_SEPARATOR . 'Constants.php';
@@ -125,7 +125,7 @@ class JExcelDisplayContrastTest extends TestCase
     /**
      * @return array
      */
-    public function preferences(): array
+    public static function preferences(): array
     {
         return [
             'shared default' => [null, 0.5],

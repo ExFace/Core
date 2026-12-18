@@ -1578,6 +1578,7 @@ abstract class AbstractAction implements ActionInterface
     {
         $button = $this->isDefinedInWidget() ? $this->getWidgetDefinedIn() : null;
         $name = $button ? $button->getCaption() : $this->getName();
+        // TODO this flag does not depend on which rows the action receives and can send the wrong signal about whether changes are actually handled.
         $handlesChanges = $this instanceof iModifyData;
         $effects = [];
         $effects[] = ActionEffectFactory::createForEffectedObject($this, $this->getMetaObject(), $name, $handlesChanges);
@@ -1614,6 +1615,50 @@ abstract class AbstractAction implements ActionInterface
     }
     
     /**
+     * Creates derived effects for an object reached via a relation path from the action's object.
+     * 
+     * Every effect created here has the relation path, so facades treat it as a secondary effect
+     * (e.g. dialogs do not reload because a child object was saved).
+     * 
+     * If the relation is inherited, its right object is a parent of the given object. In this case, two effects 
+     * are created: one for the parent (the end of the path) and one for the given object. Both have the path.
+     * 
+     * @param UxonObject $effectUxon
+     * @param MetaObjectInterface $object
+     * @param MetaRelationPathInterface $relPath
+     * @return ActionEffectInterface[]
+     */
+    protected function createEffectsForRelatedObject(UxonObject $effectUxon, MetaObjectInterface $object, MetaRelationPathInterface $relPath) : array
+    {
+        // Work on copies - the caller's UXON must stay untouched
+        $pathUxon = $effectUxon->copy();
+        $pathUxon->setProperty('relation_path_to_effected_object', $relPath->toString());
+        $endObject = $relPath->getEndObject();
+        
+        // The path end is the object itself: the path alone resolves the effected object
+        if ($endObject->isExactly($object)) {
+            $pathUxon->unsetProperty('effected_object');
+            return [new ActionEffect($this, $pathUxon)];
+        }
+        
+        // The object is not related to the path end: a combination would be invalid, so use the path only
+        // (the end of the path is the object actually reached via this relation)
+        if (! $object->is($endObject)) {
+            $pathUxon->unsetProperty('effected_object');
+            return [new ActionEffect($this, $pathUxon)];
+        }
+        
+        // The object inherits from the path end: one effect for the parent at the end of the path and one for 
+        // the inheriting object. Both carry the path to be recognized as derived.
+        $parentUxon = $pathUxon->copy();
+        $parentUxon->unsetProperty('effected_object');
+        return [
+            new ActionEffect($this, $parentUxon),
+            new ActionEffect($this, $pathUxon)
+        ];
+    }
+    
+    /**
      * 
      * @param MetaObjectInterface $prevLevelObject
      * @param string $prevLevelName
@@ -1637,19 +1682,16 @@ abstract class AbstractAction implements ActionInterface
             ]);
             // If we can find a relation from the previous level to this one, include the relation in the
             // effect. But watch out for inherited relations: if the relation is inherited, its right object will
-            // not be te object of this level! In this case, add two relation - one with the level object and NO
-            // relation and one with the relation (resulting in an effect on the relations right object).
+            // not be the object of this level! In this case, createEffectsForRelatedObject() adds an effect for
+            // the right object of the relation and one for the object of this level - both with the relation
+            // path, so they count as derived effects and do not refresh widgets showing the previous level.
             $relationFromPrev = null;
             if ($prevLevelRelPath && $relationFromPrev = $prevLevelObject->findRelation($thisLevelObject, true)) {
                 $relPathFromPrev = $prevLevelRelPath->copy()->appendRelation($relationFromPrev);
-                // If the relation does not point to this levels object, add both effects - for the relaiton
-                // and for the level object
-                if ($relationFromPrev->getRightObject() !== $thisLevelObject) {
-                    $effects[] = new ActionEffect($this, $effectUxon->copy());
-                }
-                $effectUxon->setProperty('relation_path_to_effected_object', $relPathFromPrev->toString());
+                $effects = array_merge($effects, $this->createEffectsForRelatedObject($effectUxon, $thisLevelObject, $relPathFromPrev));
+            } else {
+                $effects[] = new ActionEffect($this, $effectUxon);
             }
-            $effects[] = new ActionEffect($this, $effectUxon);
         }
         
         // Add effect on the object of the input widget of the trigger button - if different
@@ -1692,9 +1734,10 @@ abstract class AbstractAction implements ActionInterface
                     'effected_object' => $inputObject->getAliasWithNamespace()
                 ]);
                 if ($inputObjectRelPath) {
-                    $effectUxon->setProperty('relation_path_to_effected_object', $inputObjectRelPath->toString());
+                    $effects = array_merge($effects, $this->createEffectsForRelatedObject($effectUxon, $inputObject, $inputObjectRelPath));
+                } else {
+                    $effects[] = new ActionEffect($this, $effectUxon);
                 }
-                $effects[] = new ActionEffect($this, $effectUxon);
             }
             
             // If the input widget was shown by an action triggered by a button in-turn, get effects of that button
@@ -1814,6 +1857,11 @@ abstract class AbstractAction implements ActionInterface
         }
         if ($relationPathFromActionObject !== null) {
             $uxon->setProperty('relation_path_to_effected_object', $relationPathFromActionObject->toString());
+            // Keep the more specific object if it inherits from the end of the path
+            $pathEndObject = $relationPathFromActionObject->getEndObject();
+            if (! $pathEndObject->isExactly($effectedObject) && $effectedObject->is($pathEndObject)) {
+                $uxon->setProperty('effected_object', $effectedObject->getAliasWithNamespace());
+            }
         } else {
             $uxon->setProperty('effected_object', $effectedObject->getAliasWithNamespace());
         }

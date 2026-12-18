@@ -12,9 +12,10 @@
 5. [The workbench in detail](workbench.md)
 6. [Using metamodel components in the code via selectors](Using_metamodel_components_in_the_code_via_selectors.md)
 7. [Configuring component discovery and save templates](Component_registry.md)
-8. [Logging](Logging/index.md)
-9. [Moving model components between apps](Moving_objects_to_another_app.md)
-10. [Facades for UIs and API](Facades/index.md)
+8. [Data sheets](DataSheets.md) - reading and writing data, merging sheets
+9. [Logging](Logging/index.md)
+10. [Moving model components between apps](Moving_objects_to_another_app.md)
+11. [Facades for UIs and API](Facades/index.md)
     - [Working offline](Offline/index.md)
 
 ## Technical overview
@@ -75,7 +76,7 @@ Once the caller passes some valid input data (e.g. an HTTP request or a CLI comm
 
 The task is then passed to the workbench to find a suitable handler. The workbench is comparable to a command bus at this point: it inspects the task data to find an app, that is capable of handling it. Once the handler-app is determiend, the task is passed on to it. 
 
-The app now uses it's internal logic actually perform the required action and return a result-object (another type of internal DTO). The default app implementation will load the action specified in the task and let it compute the result. In principle, app developers can implementy any logic for task handling - there are no restrictions. The default logic with handlers built into action [prototype classes](../understanding_the_metamodel/prototypes.md) has proven to be very versatile and really easy to extend, though.
+The app now uses it's internal logic actually perform the required action and return a result-object (another type of internal DTO). The default app implementation will load the action specified in the task and let it compute the result. In principle, app developers can implementy any logic for task handling - there are no restrictions. The default logic with handlers built into action [prototype classes](../Metamodel/prototypes.md) has proven to be very versatile and really easy to extend, though.
 
 In result object is now passed all the way back to the facade, which can now render a response that is understandable to caller (e.g. an HTTP response or CLI output) and finally return it to the caller.
 
