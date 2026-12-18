@@ -268,6 +268,10 @@ class SessionContextScope extends AbstractContextScope
         
         if ($sessionStartedPreviously === false) {
             session_name($cookieName);
+            // Make sure, PHP-generated session cookies (if not disabled below) get the SameSite attribute too
+            if (null !== $sameSite = $this->getSessionCookieSameSite()) {
+                ini_set('session.cookie_samesite', $sameSite);
+            }
             $cookieHandling = $this->isCookieHandlingEnabled();
             $log .= 'Cookie handler is ' . ($cookieHandling ? 'ON' : 'OFF') . PHP_EOL;
             
@@ -337,19 +341,56 @@ class SessionContextScope extends AbstractContextScope
         return $this;
     }
     
+    /**
+     * Sends the session cookie explicitly (see cookie workaround in `sessionOpen()`)
+     * 
+     * @param string $sessionId
+     * @return bool
+     */
     protected function sessionSetCookie(string $sessionId) : bool
     {
         $config = $this->getWorkbench()->getConfig();
-        $cookieSent = setcookie(
-            $this->sessionGetName(), // name
-            $sessionId, // value
-            (time() + $config->getOption('SECURITY.SESSION_COOKIE_LIFETIME')), // expires
-            $config->getOption('SECURITY.SESSION_COOKIE_PATH'), // path
-            '', // domain
-            $config->getOption('SECURITY.FORCE_HTTPS'), // secure
-            true // httponly
-        );
-        return $cookieSent;
+        $sameSite = $this->getSessionCookieSameSite();
+        $options = [
+            'expires' => (time() + $config->getOption('SECURITY.SESSION_COOKIE_LIFETIME')),
+            'path' => $config->getOption('SECURITY.SESSION_COOKIE_PATH'),
+            'domain' => '',
+            // Browsers reject `SameSite=None` cookies, that are not marked as secure
+            'secure' => $config->getOption('SECURITY.FORCE_HTTPS') || $sameSite === 'None',
+            'httponly' => true
+        ];
+        if ($sameSite !== null) {
+            $options['samesite'] = $sameSite;
+        }
+        return setcookie($this->sessionGetName(), $sessionId, $options);
+    }
+    
+    /**
+     * Returns the SameSite attribute for the session cookie from `SECURITY.SESSION_COOKIE_SAMESITE` or NULL if it should not be set
+     * 
+     * `Lax` (default) prevents the session cookie from being sent with cross-site subrequests (frames, images, 
+     * AJAX, POST forms), which mitigates CSRF and B.R.E.A.C.H. attacks while still allowing regular links to 
+     * the app from other sites. Use `None` only if the app must be embedded in frames of other sites.
+     * Invalid values are logged and replaced by `Lax`.
+     * 
+     * @return string|null
+     */
+    protected function getSessionCookieSameSite() : ?string
+    {
+        $config = $this->getWorkbench()->getConfig();
+        if (! $config->hasOption('SECURITY.SESSION_COOKIE_SAMESITE')) {
+            return null;
+        }
+        $value = trim((string) $config->getOption('SECURITY.SESSION_COOKIE_SAMESITE'));
+        if ($value === '') {
+            return null;
+        }
+        $normalized = ucfirst(strtolower($value));
+        if (! in_array($normalized, ['Lax', 'Strict', 'None'], true)) {
+            $this->getWorkbench()->getLogger()->logException(new RuntimeException('Invalid value "' . $value . '" for config option SECURITY.SESSION_COOKIE_SAMESITE: expecting "Lax", "Strict", "None" or empty. Falling back to "Lax"'));
+            return 'Lax';
+        }
+        return $normalized;
     }
     
     protected function sessionDestroy() : SessionContextScope
