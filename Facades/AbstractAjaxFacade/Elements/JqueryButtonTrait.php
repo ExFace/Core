@@ -806,7 +806,7 @@ JS;
         $headers = ! empty($this->getAjaxHeaders()) ? 'headers: ' . json_encode($this->getAjaxHeaders()) . ',' : '';
         
         $output = "
-						if ({$this->getInputElement()->buildJsValidator()}) {
+						if ({$this->getInputElement()->buildJsValidatorForAction($action)}) {
                             {$this->buildJsRequestDataCheckSize($jsRequestData, $this->getAjaxPostSizeMax())}
 							{$this->buildJsBusyIconShow()}
 							$.ajax({
@@ -874,7 +874,7 @@ JS;
 								}
 							});
 						} else {
-							{$this->getInputElement()->buildJsValidationError()}
+							{$this->getInputElement()->buildJsValidationErrorOnTrigger($action)}
 						}
 					";
         

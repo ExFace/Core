@@ -650,6 +650,7 @@
     "WIDGET.INPUT.REQUIRED_HINT": "Diese Eingabe ist Pflicht!",
     "WIDGET.INPUT.VALIDATION_REQUIRED": "Darf nicht leer sein.",
     "WIDGET.INPUT.VALIDATION_UNKNOWN_ERROR": "Muss ein gültiger Wert sein.",
+    "WIDGET.DATASPREADSHEET.VALIDATION_FAILED": "Die zu verarbeitenden Zeilen enthalten ungültige Eingaben oder leere Pflichtfelder. Bitte die markierten Zellen kontrollieren!",
     "WIDGET.INPUTCOMBOTABLE.COLUMN_NAME_USES": "Verwendungen",
     "WIDGET.IMAGEGALLERY.BUTTON_ZOOM": "Zoom",
     "WIDGET.IMAGEGALLERY.BUTTON_PREVIOUS_IMAGE": "Vorheriges Bild",
