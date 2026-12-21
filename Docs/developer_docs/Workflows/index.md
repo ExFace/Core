@@ -3,12 +3,19 @@
 ## Quick links
 
 - [NodeEditor widget](../Facades/Common_JS_libraries/NodeEditor.md)
+- [Graph sketches](Graph_sketches.md)
+
+## Naming of prototypes
+
+- `Sketch...` prototypes (`SketchNode`, `SketchEdge`, `SketchPort`, `SketchGate`, `SketchGroupNode`, `SketchLoopNode`, ...) are meant for prototyping. They are fully configurable via UXON and the nodes and edges accept any other UXON property to draft the model of future prototypes. Only the `SketchNode` has the `type_name` property to "fake" node types, that do not exist yet.
+- `Generic...` classes are general purpose. `GenericWorkflow` uses the workflow storage of the core and produces real workflows. The `SketchGraph` uses the same storage (implemented in the abstract `AbstractCoreWorkflow`) and is the graph prototype for sketching: only its UXON annotations suggest sketch nodes and edges, while the abstract base classes stay neutral. The `GenericEdge` is a regular edge without logic of its own: it accepts only supported UXON properties and its `line` and `color` are set by code. The `SketchEdge` extends it and makes them UXON properties.
+- The node library of a workflow offers the sketch prototypes in the group "Prototyping".
 
 ## Start and end nodes
 
 Nodes implementing `StartNodeInterface` start a workflow, those implementing `EndNodeInterface` end it. The graph validation rejects edges leading into a start node or out of an end node. The NodeEditor draws start nodes pointed to the right and end nodes pointed to the left.
 
-`GenericStartNode` and `GenericEndNode` are placeholders for them: they get the pointed shape and a single default port (`out` or `in`) automatically.
+`SketchStartNode` and `SketchEndNode` are placeholders for them: they get the pointed shape and a single default port (`out` or `in`) automatically.
 
 ## Ports and gates
 
@@ -17,7 +24,7 @@ Edges connect nodes via *ports* and *gates*. Both are referenced by their alias 
 | | Port | Gate |
 | - | ---- | ---- |
 | Used by | simple nodes (`ports`) | groups and loops (`gates`) |
-| Prototype | `GenericPort` (`GraphPortInterface`) | `GenericGate` (`GraphGateInterface`) |
+| Prototype | `SketchPort` (`GraphPortInterface`) | `SketchGate` (`GraphGateInterface`) |
 | Looks like | small dot | big bubble with an icon |
 | Connectable from | outside only | outside and inside |
 | Icon | no | `icon` of the gate or a default of the group |
@@ -35,7 +42,7 @@ Consequences for app designers:
 
 ## Loops
 
-The `GenericLoopNode` (a placeholder for a loop over data rows) is a group with gates. Its gates (`LoopGate`) also define, what happens with the results of the iterations - everything is configured in `gates`:
+The `SketchLoopNode` (a placeholder for a loop over data rows) is a group with gates. Its gates (`SketchLoopGate`) also define, what happens with the results of the iterations - everything is configured in `gates`:
 
 - Every in-gate is a *start* (play icon). Connect the previous step to it from the outside and draw edges from it to the first nodes inside the loop - they are started for every iteration.
 - Every out-gate is a *collector*. It aggregates the results of all iterations: draw edges from the last nodes inside the loop to it and continue the workflow from it on the outside. Its `collector` is `last_value` by default; other collectors are `count`, `collect_rows` and `combine_json`. `value_if_empty` changes the result for zero iterations. The icon depends on the collector.

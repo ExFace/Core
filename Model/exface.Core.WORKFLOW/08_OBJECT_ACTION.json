@@ -88,7 +88,7 @@
                         {
                             "widget_type": "NodeEditor",
                             "attribute_alias": "UID",
-                            "graph_prototype": "exface/core/Workflows/GenericNodeGraph.php",
+                            "graph_prototype": "exface/core/CommonLogic/Workflows/AbstractCoreWorkflow.php",
                             "hide_caption": true,
                             "width": "100%",
                             "height": "100%"

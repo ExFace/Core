@@ -12,7 +12,7 @@ use exface\Core\Interfaces\Workflows\GraphPortInterface;
  * End nodes are drawn pointed to the left. Edges may only lead into an end node: the graph validation 
  * rejects edges starting at it. By default, an end node has a single in-port `in` on the left.
  * 
- * Like all generic nodes, this prototype does not perform any logic and accepts any other UXON property.
+ * Like all sketch nodes, this prototype does not perform any logic and accepts any other UXON property.
  * Use it to sketch the UXON model of a real end node prototype.
  * 
  * ## Example
@@ -31,7 +31,7 @@ use exface\Core\Interfaces\Workflows\GraphPortInterface;
  * @author Andrej Kabachnik
  *
  */
-class GenericEndNode extends GenericNode implements EndNodeInterface
+class SketchEndNode extends SketchNode implements EndNodeInterface
 {
     /**
      * The shape is defined by the node type - it is not suggested in the UXON editor
@@ -47,7 +47,7 @@ class GenericEndNode extends GenericNode implements EndNodeInterface
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getTypeNameDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getTypeNameDefault()
      */
     protected function getTypeNameDefault() : string
     {
@@ -57,7 +57,7 @@ class GenericEndNode extends GenericNode implements EndNodeInterface
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getShapeDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getShapeDefault()
      */
     protected function getShapeDefault() : string
     {
@@ -68,7 +68,7 @@ class GenericEndNode extends GenericNode implements EndNodeInterface
      * End nodes only have an in-port by default
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getPortsDefaultUxon()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getPortsDefaultUxon()
      */
     protected function getPortsDefaultUxon() : UxonObject
     {

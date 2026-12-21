@@ -532,7 +532,7 @@
             "RELATED_OBJ_ATTR": null,
             "SHORT_DESCRIPTION": "PHP class of the node prototype",
             "DATA_ADDRESS_PROPS": null,
-            "DEFAULT_VALUE": "exface/core/Workflows/Nodes/GenericNode.php",
+            "DEFAULT_VALUE": "exface/core/Workflows/Nodes/SketchNode.php",
             "FIXED_VALUE": null,
             "CUSTOM_DATA_TYPE": {
                 "length_max": 200

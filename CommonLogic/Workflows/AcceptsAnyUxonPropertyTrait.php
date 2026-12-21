@@ -7,8 +7,8 @@ use exface\Core\DataTypes\StringDataType;
 /**
  * Makes a node or edge prototype accept any UXON property - even if it has no setter for it.
  * 
- * Generic nodes and edges are used to sketch new prototypes. Designers can draft the UXON model of the
- * future prototype right in the generic one. Properties without a setter are not interpreted: they are
+ * Sketch nodes and edges are used to sketch new prototypes. Designers can draft the UXON model of the
+ * future prototype right in the sketch one. Properties without a setter are not interpreted: they are
  * only kept and exported with the prototype-specific configuration (`exportUxonConfig()`), so they
  * survive saving and loading the graph.
  * 

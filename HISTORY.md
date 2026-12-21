@@ -22,7 +22,7 @@ Big points
   [workflows roadmap](Docs/Roadmap/Workflows.md)): workflows and other node graphs can be stored in the new
   objects `exface.Core.WORKFLOW`, `WORKFLOW_NODE` and `WORKFLOW_EDGE`, are listed in
   `Administration > Metamodel > Workflows` and are exported with the model of their app. The new prototypes
-  `GenericNodeGraph` and `GenericWorkflow` with `GenericNode`, `GroupNode` and `GenericEdge` are loaded and
+  `SketchGraph` and `GenericWorkflow` (both based on `AbstractCoreWorkflow`) with `SketchNode`, `GroupNode` and `SketchEdge` are loaded and
   saved via the `NodeEditor` widget and its API middleware. The interactive editor is a facade-independent JS
   library based on AntV X6 and Dagre - currently integrated in the jEasyUI facade.
 - `DataSpreadSheet` can keep unsaved changes while being refreshed: set `lazy_loading_merges_user_data` to `true` and

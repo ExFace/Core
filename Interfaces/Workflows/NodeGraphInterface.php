@@ -14,7 +14,7 @@ use exface\Core\Interfaces\WorkbenchDependantInterface;
  * (positions, sizes, etc.) for the visualization. Node graphs are not necessarily workflows: nothing
  * travels along the edges by default. See `WorkflowInterface` for graphs, that represent workflows.
  * 
- * Each graph prototype knows how its graph is stored: e.g. the `GenericNodeGraph` uses the core
+ * Each graph prototype knows how its graph is stored: e.g. the `AbstractCoreWorkflow` uses the core
  * workflow tables, while a graph for a state machine would read and write the configuration of the
  * behavior. This is why the prototype is responsible for loading (`reload()`) and saving (`save()`)
  * its data.

@@ -7,21 +7,22 @@ use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
 use exface\Core\DataTypes\NodeShapeDataType;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
-use exface\Core\Workflows\Ports\GenericPort;
+use exface\Core\Workflows\Ports\SketchPort;
 
 /**
- * A freely configurable node for visualization only - with any name, icon, color and ports.
+ * A freely configurable node for sketching only - with any name, icon, color, type and ports.
  * 
- * Generic nodes do not perform any logic. Use them to sketch node graphs and workflows - e.g. as
+ * Sketch nodes do not perform any logic. Use them to sketch node graphs and workflows - e.g. as
  * placeholders for nodes, that will be implemented later. When a real node prototype is implemented,
- * it should look like the generic node used as its placeholder.
+ * it should look like the sketch node used as its placeholder.
  * 
- * Configure the look of the node via `icon`, `color`, `shape` and `type_name`. Use `ports` to define, where
- * edges can connect to the node. If no ports are defined, the node gets one in-port `in` on the left
- * and one out-port `out` on the right. Ports are small dots on the border, that can only be connected
- * from the outside - see `GenericPort`. Groups and loops use gates instead - see `GenericGate`.
+ * Configure the look of the node via `icon`, `color`, `shape` and `type_name`. Use `type_name` to "fake"
+ * the type of a node, that does not exist yet. Use `ports` to define, where edges can connect to the node. 
+ * If no ports are defined, the node gets one in-port `in` on the left and one out-port `out` on the right. 
+ * Ports are small dots on the border, that can only be connected from the outside - see `SketchPort`. 
+ * Groups and loops use gates instead - see `SketchGate`.
  * 
- * Generic nodes accept any other UXON property too, even if it has no effect. This allows to draft
+ * Sketch nodes accept any other UXON property too, even if it has no effect. This allows to draft
  * the UXON model of a future node prototype right in the placeholder: unknown properties are kept
  * and saved, but not interpreted.
  * 
@@ -48,7 +49,7 @@ use exface\Core\Workflows\Ports\GenericPort;
  * @author Andrej Kabachnik
  *
  */
-class GenericNode extends AbstractGraphNode
+class SketchNode extends AbstractGraphNode
 {
     use AcceptsAnyUxonPropertyTrait;
     
@@ -83,20 +84,22 @@ class GenericNode extends AbstractGraphNode
      */
     protected function getTypeNameDefault() : string
     {
-        return 'Generic node';
+        return 'Sketch node';
     }
     
     /**
      * Name of the node type shown in the sidebar of the editor - e.g. `Approval`.
      * 
+     * Use this property to fake the type of a node, that is not implemented yet.
+     * 
      * @uxon-property type_name
      * @uxon-type string
-     * @uxon-default Generic node
+     * @uxon-default Sketch node
      * 
      * @param string $value
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setTypeName(?string $value) : GenericNode
+    public function setTypeName(?string $value) : SketchNode
     {
         $this->typeName = $value;
         return $this;
@@ -119,9 +122,9 @@ class GenericNode extends AbstractGraphNode
      * @uxon-type icon
      * 
      * @param string $value
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setIcon(?string $value) : GenericNode
+    public function setIcon(?string $value) : SketchNode
     {
         $this->icon = $value;
         return $this;
@@ -147,9 +150,9 @@ class GenericNode extends AbstractGraphNode
      * @uxon-type string
      * 
      * @param string $value
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setIconSet(?string $value) : GenericNode
+    public function setIconSet(?string $value) : SketchNode
     {
         $this->iconSet = $value;
         return $this;
@@ -172,9 +175,9 @@ class GenericNode extends AbstractGraphNode
      * @uxon-type color
      * 
      * @param string $value
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setColor(?string $value) : GenericNode
+    public function setColor(?string $value) : SketchNode
     {
         $this->color = $value;
         return $this;
@@ -216,9 +219,9 @@ class GenericNode extends AbstractGraphNode
      * @uxon-default rounded
      * 
      * @param string|NULL $value
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setShape(?string $value) : GenericNode
+    public function setShape(?string $value) : SketchNode
     {
         $value = ($value === null || $value === '') ? null : NodeShapeDataType::cast($value);
         // The default is not stored - the editor sends it back along with everything else
@@ -259,7 +262,7 @@ class GenericNode extends AbstractGraphNode
      */
     protected function createPort(UxonObject $uxon) : GraphPortInterface
     {
-        return new GenericPort($this, $uxon);
+        return new SketchPort($this, $uxon);
     }
     
     /**
@@ -276,9 +279,9 @@ class GenericNode extends AbstractGraphNode
      * Sets the UXON of the ports or gates of this node
      * 
      * @param UxonObject|NULL $uxon
-     * @return GenericNode
+     * @return SketchNode
      */
-    protected function setPortsUxon(?UxonObject $uxon) : GenericNode
+    protected function setPortsUxon(?UxonObject $uxon) : SketchNode
     {
         $this->portsUxon = $uxon;
         $this->ports = null;
@@ -308,19 +311,19 @@ class GenericNode extends AbstractGraphNode
      * instead.
      * 
      * @uxon-property ports
-     * @uxon-type \exface\Core\Workflows\Ports\GenericPort[]
+     * @uxon-type \exface\Core\Workflows\Ports\SketchPort[]
      * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "out", "direction": "out", "position": "right"}]
      * 
      * @param UxonObject $arrayOfPorts
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setPorts(?UxonObject $arrayOfPorts) : GenericNode
+    public function setPorts(?UxonObject $arrayOfPorts) : SketchNode
     {
         return $this->setPortsUxon($arrayOfPorts);
     }
     
     /**
-     * Generic nodes are no groups - use the GroupNode or GenericGroupNode for groups
+     * Sketch nodes are no groups - use the GroupNode or SketchGroupNode for groups
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::isGroup()

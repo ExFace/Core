@@ -13,7 +13,7 @@ use exface\Core\Factories\WorkflowFactory;
 use exface\Core\Interfaces\Widgets\iContainOtherWidgets;
 use exface\Core\Interfaces\Widgets\iFillEntireContainer;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
-use exface\Core\Workflows\GenericNodeGraph;
+use exface\Core\CommonLogic\Workflows\AbstractCoreWorkflow;
 use exface\Core\Workflows\GenericWorkflow;
 
 /**
@@ -53,7 +53,7 @@ use exface\Core\Workflows\GenericWorkflow;
  *     "widget_type": "NodeEditor",
  *     "object_alias": "exface.Core.WORKFLOW",
  *     "attribute_alias": "UID",
- *     "graph_prototype": "exface/core/Workflows/GenericNodeGraph.php"
+ *     "graph_prototype": "exface/core/CommonLogic/Workflows/AbstractCoreWorkflow.php"
  * }
  *  
  * ```
@@ -208,8 +208,9 @@ class NodeEditor extends Value implements iFillEntireContainer
      * The type of graph to edit - path to the PHP file of the graph prototype or its class.
      * 
      * For graphs from the core workflow storage, the editor will use the prototype saved with each
-     * graph as long as it is the same as this one or extends from it. Thus, use the `GenericNodeGraph`
-     * to edit any graphs from the core storage.
+     * graph as long as it is the same as this one or extends from it. Thus, use the `AbstractCoreWorkflow`
+     * to edit any graphs from the core storage. If the prototype is abstract, empty graphs (e.g. to
+     * get the node library or the editor buttons) are created from the `GenericWorkflow`.
      * 
      * @uxon-property graph_prototype
      * @uxon-type metamodel:exface.Core.WORKFLOW_PROTOTYPE:PATHNAME_RELATIVE
@@ -289,7 +290,7 @@ class NodeEditor extends Value implements iFillEntireContainer
             return $this->createNodeGraphEmpty();
         }
         $class = $this->getGraphPrototypeClass();
-        if (is_a($class, GenericNodeGraph::class, true)) {
+        if (is_a($class, AbstractCoreWorkflow::class, true)) {
             // Check the stored prototype before instantiating anything
             $row = WorkflowFactory::findWorkflowRow($this->getWorkbench(), new WorkflowSelector($this->getWorkbench(), $selector));
             $this->checkGraphAllowed($row['UID']);
@@ -335,7 +336,7 @@ class NodeEditor extends Value implements iFillEntireContainer
     protected function checkGraphAllowed(string $graphUid) : void
     {
         $fixed = $this->getGraph();
-        if ($fixed === null || ! is_a($this->getGraphPrototypeClass(), GenericNodeGraph::class, true)) {
+        if ($fixed === null || ! is_a($this->getGraphPrototypeClass(), AbstractCoreWorkflow::class, true)) {
             return;
         }
         $fixedUid = WorkflowFactory::findWorkflowRow($this->getWorkbench(), new WorkflowSelector($this->getWorkbench(), $fixed))['UID'];
@@ -352,7 +353,12 @@ class NodeEditor extends Value implements iFillEntireContainer
      */
     public function createNodeGraphEmpty() : NodeGraphInterface
     {
-        return WorkflowFactory::createWorkflowFromPrototype($this->getWorkbench(), $this->getGraphPrototypeClass());
+        $class = $this->getGraphPrototypeClass();
+        // Abstract prototypes (e.g. the storage base class) cannot be instantiated
+        if ((new \ReflectionClass($class))->isAbstract() && is_a(GenericWorkflow::class, $class, true)) {
+            $class = GenericWorkflow::class;
+        }
+        return WorkflowFactory::createWorkflowFromPrototype($this->getWorkbench(), $class);
     }
     
     /**

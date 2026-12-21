@@ -3,41 +3,21 @@ namespace exface\Core\Workflows\Edges;
 
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\AbstractGraphEdge;
-use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 
 /**
- * A freely configurable connection between an out-port and an in-port of two nodes - for visualization only.
+ * A regular connection between an out-port and an in-port of two nodes without any logic of its own.
  * 
- * Generic edges do not have any logic. Customize their look via `line` (`solid`, `dashed` or `dotted`)
- * and `color`. The `name` is shown as label on the edge.
- * 
- * Generic edges accept any other UXON property too, even if it has no effect. This allows to draft
- * the UXON model of a future edge prototype right in the placeholder: unknown properties are kept
- * and saved, but not interpreted.
- * 
- * ## Example
- * 
- * ```json
- * {
- *     "name": "rejected",
- *     "from_node_alias": "review",
- *     "from_port_alias": "rejected",
- *     "to_node_alias": "rework",
- *     "to_port_alias": "in",
- *     "line": "dashed",
- *     "color": "#c0392b"
- * }
- *  
- * ```
+ * Use this edge in graph prototypes, that do not need special edge logic. It only accepts the UXON properties
+ * common to all edges (`name`, `description`, `from_node_alias`, `from_port_alias`, `to_node_alias`,
+ * `to_port_alias`). The look of the edge (`line` and `color`) is not configurable via UXON: it is set by the
+ * code, that creates the edge. For fully configurable edges use the `SketchEdge`.
  * 
  * @author Andrej Kabachnik
  *
  */
 class GenericEdge extends AbstractGraphEdge
 {
-    use AcceptsAnyUxonPropertyTrait;
-    
     private string $line = self::LINE_SOLID;
     
     private ?string $color = null;
@@ -53,11 +33,9 @@ class GenericEdge extends AbstractGraphEdge
     }
     
     /**
-     * Line style of the edge
+     * Sets the line style of the edge: `solid`, `dashed` or `dotted`
      * 
-     * @uxon-property line
-     * @uxon-type [solid,dashed,dotted]
-     * @uxon-default solid
+     * This is not a UXON property - it is meant to be set by the code creating the edge.
      * 
      * @param string $value
      * @return GenericEdge
@@ -83,12 +61,11 @@ class GenericEdge extends AbstractGraphEdge
     }
     
     /**
-     * Color of the line - e.g. `#c0392b`
+     * Sets the color of the line - e.g. `#c0392b`
      * 
-     * @uxon-property color
-     * @uxon-type color
+     * This is not a UXON property - it is meant to be set by the code creating the edge.
      * 
-     * @param string $value
+     * @param string|NULL $value
      * @return GenericEdge
      */
     public function setColor(?string $value) : GenericEdge
@@ -111,6 +88,6 @@ class GenericEdge extends AbstractGraphEdge
         if ($this->color !== null) {
             $uxon->setProperty('color', $this->color);
         }
-        return $this->exportCustomUxonProperties($uxon);
+        return $uxon;
     }
 }

@@ -736,7 +736,7 @@
     "WORKFLOWS.ERROR.DUPLICATE_GRAPH_ALIAS": "Another workflow with the alias \"%alias%\" and version \"%version%\" already exists!",
     "WORKFLOWS.ERROR.IMPORT_INVALID": "Cannot import the workflow: the JSON does not contain a valid list of nodes and connections!",
     "WORKFLOWS.ERROR.IMPORT_PROTOTYPE": "Cannot import a workflow of type \"%imported%\" into a graph of type \"%current%\"!",
-    "WORKFLOWS.LIBRARY.GROUP_GENERIC": "Generic",
+    "WORKFLOWS.LIBRARY.GROUP_PROTOTYPING": "Prototyping",
     "WORKFLOWS.LIBRARY.GROUP_WORKFLOW": "Workflow",
     "WORKFLOWS.LIBRARY.GROUP_USER_DEFAULT": "My templates",
     "WIDGET.NODEEDITOR.APPLY": "Apply",

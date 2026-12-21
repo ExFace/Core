@@ -722,7 +722,7 @@
     "WORKFLOWS.ERROR.DUPLICATE_GRAPH_ALIAS": "Es gibt bereits einen anderen Workflow mit dem Alias \"%alias%\" und der Version \"%version%\"!",
     "WORKFLOWS.ERROR.IMPORT_INVALID": "Der Workflow kann nicht importiert werden: das JSON enthält keine gültige Liste von Knoten und Verbindungen!",
     "WORKFLOWS.ERROR.IMPORT_PROTOTYPE": "Ein Workflow vom Typ \"%imported%\" kann nicht in einen Graphen vom Typ \"%current%\" importiert werden!",
-    "WORKFLOWS.LIBRARY.GROUP_GENERIC": "Allgemein",
+    "WORKFLOWS.LIBRARY.GROUP_PROTOTYPING": "Prototyping",
     "WORKFLOWS.LIBRARY.GROUP_WORKFLOW": "Workflow",
     "WORKFLOWS.LIBRARY.GROUP_USER_DEFAULT": "Meine Vorlagen",
     "WIDGET.NODEEDITOR.APPLY": "Übernehmen",

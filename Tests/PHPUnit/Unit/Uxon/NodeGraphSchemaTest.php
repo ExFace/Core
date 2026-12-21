@@ -8,9 +8,9 @@ use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
 use exface\Core\CommonLogic\Workflows\AbstractNodeGraph;
 use exface\Core\Uxon\NodeGraphSchema;
 use exface\Core\Uxon\UxonSchema;
-use exface\Core\Workflows\Edges\GenericEdge;
-use exface\Core\Workflows\GenericNodeGraph;
-use exface\Core\Workflows\Nodes\GenericNode;
+use exface\Core\Workflows\Edges\SketchEdge;
+use exface\Core\Workflows\SketchGraph;
+use exface\Core\Workflows\Nodes\SketchNode;
 use exface\Core\Workflows\Nodes\GroupNode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -26,10 +26,10 @@ class NodeGraphSchemaTest extends TestCase
     public static function prototypeProvider() : array
     {
         return [
-            'node' => [GenericNode::class, AbstractGraphNode::COMMON_PROPERTIES],
+            'node' => [SketchNode::class, AbstractGraphNode::COMMON_PROPERTIES],
             'group node' => [GroupNode::class, AbstractGraphNode::COMMON_PROPERTIES],
-            'edge' => [GenericEdge::class, AbstractGraphEdge::COMMON_PROPERTIES],
-            'graph' => [GenericNodeGraph::class, AbstractNodeGraph::COMMON_PROPERTIES],
+            'edge' => [SketchEdge::class, AbstractGraphEdge::COMMON_PROPERTIES],
+            'graph' => [SketchGraph::class, AbstractNodeGraph::COMMON_PROPERTIES],
         ];
     }
     

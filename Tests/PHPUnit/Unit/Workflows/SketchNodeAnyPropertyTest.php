@@ -5,16 +5,17 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workbench;
 use exface\Core\Exceptions\UxonMapError;
 use exface\Core\Workflows\Edges\GenericEdge;
-use exface\Core\Workflows\GenericNodeGraph;
-use exface\Core\Workflows\Nodes\GenericNode;
+use exface\Core\Workflows\Edges\SketchEdge;
+use exface\Core\Workflows\SketchGraph;
+use exface\Core\Workflows\Nodes\SketchNode;
 use exface\Core\Workflows\Nodes\GroupNode;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Generic nodes and edges are placeholders to sketch new prototypes, so they must accept and keep any UXON
+ * Sketch nodes and edges are placeholders to sketch new prototypes, so they must accept and keep any UXON
  * property - even if they do not interpret it.
  */
-class GenericNodeAnyPropertyTest extends TestCase
+class SketchNodeAnyPropertyTest extends TestCase
 {
     /**
      * Unknown properties of a node survive the import and are exported with the prototype configuration,
@@ -24,8 +25,8 @@ class GenericNodeAnyPropertyTest extends TestCase
      */
     public function testNodeKeepsUnknownProperties() : void
     {
-        $node = new GenericNode($this->createGraph(), new UxonObject([
-            'class' => '\\' . GenericNode::class,
+        $node = new SketchNode($this->createGraph(), new UxonObject([
+            'class' => '\\' . SketchNode::class,
             'alias' => 'read_tickets',
             'type_name' => 'CallWebservice',
             'color' => '#9e9e9e',
@@ -58,7 +59,7 @@ class GenericNodeAnyPropertyTest extends TestCase
      */
     public function testEdgeKeepsUnknownProperties() : void
     {
-        $edge = new GenericEdge($this->createGraph(), new UxonObject([
+        $edge = new SketchEdge($this->createGraph(), new UxonObject([
             'from_node_alias' => 'a',
             'to_node_alias' => 'b',
             'line' => 'dashed',
@@ -84,14 +85,30 @@ class GenericNodeAnyPropertyTest extends TestCase
     }
     
     /**
+     * The generic edge is a regular prototype: it rejects unknown properties, but code can still set its look.
+     * 
+     * @return void
+     */
+    public function testGenericEdgeRejectsUnknownProperties() : void
+    {
+        $edge = new GenericEdge($this->createGraph(), new UxonObject(['from_node_alias' => 'a', 'to_node_alias' => 'b']));
+        $edge->setColor('#c0392b')->setLine('dotted');
+        $this->assertSame('#c0392b', $edge->exportUxonConfig()->toArray()['color']);
+        $this->assertSame('dotted', $edge->getLine());
+        
+        $this->expectException(UxonMapError::class);
+        new GenericEdge($this->createGraph(), new UxonObject(['condition' => ['attribute_alias' => 'STATUS']]));
+    }
+    
+    /**
      * Creates a graph without storage
      * 
-     * @return GenericNodeGraph
+     * @return SketchGraph
      */
-    private function createGraph() : GenericNodeGraph
+    private function createGraph() : SketchGraph
     {
-        return new GenericNodeGraph(new Workbench([
-            'SERVER.INSTALLATION_NAME' => 'GenericNodeAnyPropertyTest',
+        return new SketchGraph(new Workbench([
+            'SERVER.INSTALLATION_NAME' => 'SketchNodeAnyPropertyTest',
             'DEBUG.LIVE_CLASS_AUTOLOADER' => false
         ]));
     }

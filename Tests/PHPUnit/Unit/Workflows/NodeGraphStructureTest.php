@@ -12,8 +12,8 @@ use exface\Core\Interfaces\DataSources\DataTransactionInterface;
 use exface\Core\Interfaces\Workflows\EndNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
 use exface\Core\Interfaces\Workflows\StartNodeInterface;
-use exface\Core\Workflows\Nodes\GenericEndNode;
-use exface\Core\Workflows\Nodes\GenericStartNode;
+use exface\Core\Workflows\Nodes\SketchEndNode;
+use exface\Core\Workflows\Nodes\SketchStartNode;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -79,7 +79,7 @@ class NodeGraphStructureTest extends TestCase
     }
     
     /**
-     * Generic nodes are rounded by default. A configured shape is stored with the node, the default is not.
+     * Sketch nodes are rounded by default. A configured shape is stored with the node, the default is not.
      * 
      * @return void
      */
@@ -107,9 +107,9 @@ class NodeGraphStructureTest extends TestCase
     public function testStartAndEndNodes() : void
     {
         $nodes = [
-            ['class' => '\\' . GenericStartNode::class, 'alias' => 'start'],
+            ['class' => '\\' . SketchStartNode::class, 'alias' => 'start'],
             ['alias' => 'step'],
-            ['class' => '\\' . GenericEndNode::class, 'alias' => 'end']
+            ['class' => '\\' . SketchEndNode::class, 'alias' => 'end']
         ];
         $graph = $this->createGraph([
             'nodes' => $nodes,
@@ -150,9 +150,9 @@ class NodeGraphStructureTest extends TestCase
     {
         $graph = $this->createGraph([
             'nodes' => [
-                ['class' => '\\exface\\Core\\Workflows\\Nodes\\GenericGroupNode', 'alias' => 'default_group'],
+                ['class' => '\\exface\\Core\\Workflows\\Nodes\\SketchGroupNode', 'alias' => 'default_group'],
                 [
-                    'class' => '\\exface\\Core\\Workflows\\Nodes\\GenericGroupNode',
+                    'class' => '\\exface\\Core\\Workflows\\Nodes\\SketchGroupNode',
                     'alias' => 'loop',
                     'type_name' => 'For each data row',
                     'icon' => 'repeat',
@@ -169,7 +169,7 @@ class NodeGraphStructureTest extends TestCase
         
         $default = $graph->getNode('default_group');
         $this->assertTrue($default->isGroup());
-        $this->assertSame('Generic group', $default->getTypeName());
+        $this->assertSame('Sketch group', $default->getTypeName());
         $this->assertSame([], $default->getPorts());
         
         $loop = $graph->getNode('loop');
@@ -284,7 +284,7 @@ class NodeGraphStructureTest extends TestCase
         ]);
         $exported = $graph->exportUxonObject()->toArray();
         $nodeA = $exported['nodes'][0];
-        $this->assertSame(['in', 'out'], array_column($nodeA['ports'], 'alias'), 'Generic nodes get default ports');
+        $this->assertSame(['in', 'out'], array_column($nodeA['ports'], 'alias'), 'Sketch nodes get default ports');
         $this->assertSame(['x' => 10, 'y' => 20], $nodeA['diagram']);
         $this->assertNotEmpty($nodeA['type_caption'], 'The type caption is exported for the editor even if no type_name is set');
         $this->assertSame('dashed', $exported['edges'][0]['line']);

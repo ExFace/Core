@@ -30,7 +30,7 @@ use exface\Core\CommonLogic\UxonObject;
  * on its purpose: a play icon for starts and the icon of the collector for out-gates. Set `icon` to use 
  * a different one.
  * 
- * Like all generic prototypes, loop gates are sketches: unknown collectors are kept and shown with a cog icon.
+ * Like all sketch prototypes, loop gates are sketches: unknown collectors are kept and shown with a cog icon.
  * 
  * ## Example
  * 
@@ -49,7 +49,7 @@ use exface\Core\CommonLogic\UxonObject;
  * @author Andrej Kabachnik
  *
  */
-class LoopGate extends GenericGate
+class SketchLoopGate extends SketchGate
 {
     const COLLECTOR_LAST_VALUE = 'last_value';
     
@@ -103,9 +103,9 @@ class LoopGate extends GenericGate
      * @uxon-default last_value
      * 
      * @param string|NULL $value
-     * @return LoopGate
+     * @return SketchLoopGate
      */
-    protected function setCollector(?string $value) : LoopGate
+    protected function setCollector(?string $value) : SketchLoopGate
     {
         $this->collector = ($value === '' ? null : $value);
         return $this;
@@ -158,9 +158,9 @@ class LoopGate extends GenericGate
      * @uxon-type string
      * 
      * @param mixed $value
-     * @return LoopGate
+     * @return SketchLoopGate
      */
-    protected function setValueIfEmpty($value) : LoopGate
+    protected function setValueIfEmpty($value) : SketchLoopGate
     {
         $this->valueIfEmpty = $value instanceof UxonObject ? $value->toArray() : $value;
         $this->hasValueIfEmpty = true;
@@ -186,7 +186,7 @@ class LoopGate extends GenericGate
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Ports\GenericGate::exportUxonObject()
+     * @see \exface\Core\Workflows\Ports\SketchGate::exportUxonObject()
      */
     public function exportUxonObject()
     {

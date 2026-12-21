@@ -3,13 +3,14 @@ namespace exface\Core\Tests\PHPUnit\Unit\Workflows;
 
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workbench;
+use exface\Core\CommonLogic\Workflows\AbstractCoreWorkflow;
 use exface\Core\Factories\WorkflowFactory;
-use exface\Core\Workflows\GenericNodeGraph;
 use exface\Core\Workflows\Nodes\GroupNode;
+use exface\Core\Workflows\SketchGraph;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Covers how the GenericNodeGraph merges editor `attributes` into node, edge and graph models and how it detects
+ * Covers how the AbstractCoreWorkflow merges editor `attributes` into node, edge and graph models and how it detects
  * real changes before saving.
  * 
  * The rules: editor-owned fields from `attributes` win, while diagram data, group membership and edge
@@ -18,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  * NOTE: the apply-methods are protected, so they are called via a local subclass. Loading and saving
  * via DataSheets needs the metamodel and is not covered here.
  */
-class GenericNodeGraphAttributesTest extends TestCase
+class AbstractCoreWorkflowAttributesTest extends TestCase
 {
     /**
      * Editor fields from attributes win, while diagram and group membership of the model are kept.
@@ -141,24 +142,24 @@ class GenericNodeGraphAttributesTest extends TestCase
             'NAME' => 'A',
             'DESCRIPTION' => null,
             'CONFIG_UXON' => '{"icon":"user","ports":[{"alias":"in"}]}',
-            'PROTOTYPE_PATH' => 'exface/core/Workflows/Nodes/GenericNode.php'
+            'PROTOTYPE_PATH' => 'exface/core/Workflows/Nodes/SketchNode.php'
         ];
         $same = [
             'NAME' => 'A',
             'DESCRIPTION' => '',
             'CONFIG_UXON' => '{"ports":[{"alias":"in"}],"icon":"user"}',
-            'PROTOTYPE_PATH' => 'exface/Core/Workflows/Nodes/GenericNode.php'
+            'PROTOTYPE_PATH' => 'exface/Core/Workflows/Nodes/SketchNode.php'
         ];
-        $this->assertFalse(GenericNodeGraph::isRowChanged($same, $db));
-        $this->assertTrue(GenericNodeGraph::isRowChanged(array_merge($same, ['NAME' => 'B']), $db));
-        $this->assertTrue(GenericNodeGraph::isRowChanged(array_merge($same, ['DESCRIPTION' => 'x']), $db));
-        $this->assertTrue(GenericNodeGraph::isRowChanged(array_merge($same, ['CONFIG_UXON' => '{"icon":"user","ports":[{"alias":"out"}]}']), $db));
+        $this->assertFalse(AbstractCoreWorkflow::isRowChanged($same, $db));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(array_merge($same, ['NAME' => 'B']), $db));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(array_merge($same, ['DESCRIPTION' => 'x']), $db));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(array_merge($same, ['CONFIG_UXON' => '{"icon":"user","ports":[{"alias":"out"}]}']), $db));
         // The order of list items (e.g. ports) is meaningful, value types are compared strictly
         $twoPorts = ['CONFIG_UXON' => '{"ports":[{"alias":"in"},{"alias":"out"}]}'];
-        $this->assertTrue(GenericNodeGraph::isRowChanged(['CONFIG_UXON' => '{"ports":[{"alias":"out"},{"alias":"in"}]}'], $twoPorts));
-        $this->assertTrue(GenericNodeGraph::isRowChanged(['CONFIG_UXON' => '{"width":1}'], ['CONFIG_UXON' => '{"width":"1"}']));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(['CONFIG_UXON' => '{"ports":[{"alias":"out"},{"alias":"in"}]}'], $twoPorts));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(['CONFIG_UXON' => '{"width":1}'], ['CONFIG_UXON' => '{"width":"1"}']));
         // Invalid JSON is compared as text instead of being treated as "no change"
-        $this->assertTrue(GenericNodeGraph::isRowChanged(['CONFIG_UXON' => '{broken'], ['CONFIG_UXON' => '{other']));
+        $this->assertTrue(AbstractCoreWorkflow::isRowChanged(['CONFIG_UXON' => '{broken'], ['CONFIG_UXON' => '{other']));
     }
     
     /**
@@ -178,7 +179,7 @@ class GenericNodeGraphAttributesTest extends TestCase
             'CONFIG_UXON' => '{"templates_for_nodes":[{"group_name":"Old","nodes":[]}]}'
         ]));
         $result = $graph->buildReplacement(new UxonObject([
-            'class' => '\\' . GenericNodeGraph::class,
+            'class' => '\\' . SketchGraph::class,
             'selector' => 'other:1.0',
             'name' => 'Source',
             'templates_for_nodes' => [['group_name' => 'New', 'nodes' => []]],
@@ -223,15 +224,15 @@ class GenericNodeGraphAttributesTest extends TestCase
     /**
      * Creates a graph without storage, that exposes the attribute merging logic
      * 
-     * @return GenericNodeGraph
+     * @return SketchGraph
      */
-    private function createGraph() : GenericNodeGraph
+    private function createGraph() : SketchGraph
     {
         $workbench = new Workbench([
-            'SERVER.INSTALLATION_NAME' => 'GenericNodeGraphAttributesTest',
+            'SERVER.INSTALLATION_NAME' => 'AbstractCoreWorkflowAttributesTest',
             'DEBUG.LIVE_CLASS_AUTOLOADER' => false
         ]);
-        return new class($workbench) extends GenericNodeGraph {
+        return new class($workbench) extends SketchGraph {
             public function applyNode(UxonObject $uxon) : UxonObject { return $this->applyNodeAttributes($uxon); }
             public function applyEdge(UxonObject $uxon) : UxonObject { return $this->applyEdgeAttributes($uxon); }
             public function applyGraph(UxonObject $uxon) : UxonObject { return $this->applyGraphAttributes($uxon); }

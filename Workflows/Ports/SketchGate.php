@@ -4,7 +4,7 @@ namespace exface\Core\Workflows\Ports;
 use exface\Core\Interfaces\Workflows\GraphGateInterface;
 
 /**
- * A gate of a group or loop: a big bubble on the border, that connects the outside with the nodes inside.
+ * A gate of a sketch group or loop: a big bubble on the border, that connects the outside with the nodes inside.
  * 
  * Gates are configured like ports - with `alias`, `name`, `description`, `direction` and `position` - 
  * but they can be connected from both sides of the border:
@@ -51,7 +51,7 @@ use exface\Core\Interfaces\Workflows\GraphGateInterface;
  * @author Andrej Kabachnik
  *
  */
-class GenericGate extends GenericPort implements GraphGateInterface
+class SketchGate extends SketchPort implements GraphGateInterface
 {
     private ?string $icon = null;
     
@@ -76,9 +76,9 @@ class GenericGate extends GenericPort implements GraphGateInterface
      * @uxon-type icon
      * 
      * @param string|NULL $value
-     * @return GenericGate
+     * @return SketchGate
      */
-    protected function setIcon(?string $value) : GenericGate
+    protected function setIcon(?string $value) : SketchGate
     {
         $this->icon = ($value === '' ? null : $value);
         return $this;

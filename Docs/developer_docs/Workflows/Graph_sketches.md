@@ -1,0 +1,3 @@
+# Sketches for node graphs and workflows
+
+In order to support rapid prototyping of future workflows elements, the framework provides fully configurable nodes, edges, etc., that do not have a specific implementation, but allow to "draw" a workflow quickly, prototyping future nodes, their UXON configuration and visual appearance. Having a sketch of a workflow makes it easier to plan and implement the actual nodes and their behavior later.

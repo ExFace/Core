@@ -4,27 +4,27 @@ namespace exface\Core\Workflows\Nodes;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
-use exface\Core\Workflows\Ports\GenericGate;
+use exface\Core\Workflows\Ports\SketchGate;
 
 /**
- * A freely configurable group node for visualization only - with any name, icon, color, type and gates.
+ * A freely configurable group node for sketching only - with any name, icon, color, type and gates.
  * 
- * Like the `GenericNode`, this prototype does not perform any logic. Use it as a placeholder for group 
+ * Like the `SketchNode`, this prototype does not perform any logic. Use it as a placeholder for group 
  * nodes, that will be implemented later - e.g. a sub-process. When a real group node prototype 
- * is implemented, it should look like the generic group node used as its placeholder.
+ * is implemented, it should look like the sketch group node used as its placeholder.
  * 
- * In contrast to the `GroupNode`, which can be used for visual grouping in regular workflows, the generic 
+ * In contrast to the `GroupNode`, which can be used for visual grouping in regular workflows, the sketch 
  * group is meant as a placeholder only. 
  * 
- * Place nodes into the group by setting their `group_parent_alias` to the alias of the generic group 
- * or simply drag them into the group in the NodeEditor. Generic groups can be nested.
+ * Place nodes into the group by setting their `group_parent_alias` to the alias of the sketch group 
+ * or simply drag them into the group in the NodeEditor. Sketch groups can be nested.
  * 
  * Configure the look via `icon`, `color` and `type_name`. 
  * 
  * ## Groups with and without gates
  * 
  * Groups do not have regular ports. Instead, they can have `gates`: big bubbles on the border, that can be
- * connected from both sides - see `GenericGate` for details.
+ * connected from both sides - see `SketchGate` for details.
  * 
  * - **Without gates** (default), the group is just a frame: edges cross its border and connect directly
  * to the nodes inside it.
@@ -51,7 +51,7 @@ use exface\Core\Workflows\Ports\GenericGate;
  * @author Andrej Kabachnik
  *
  */
-class GenericGroupNode extends GenericNode
+class SketchGroupNode extends SketchNode
 {
     /**
      * Groups have gates instead of ports and always have the same shape - `ports` and `shape` are not suggested 
@@ -68,18 +68,18 @@ class GenericGroupNode extends GenericNode
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getTypeNameDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getTypeNameDefault()
      */
     protected function getTypeNameDefault() : string
     {
-        return 'Generic group';
+        return 'Sketch group';
     }
     
     /**
-     * Generic groups have no gates by default - edges connect directly to the nodes inside
+     * Sketch groups have no gates by default - edges connect directly to the nodes inside
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getPortsDefaultUxon()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getPortsDefaultUxon()
      */
     protected function getPortsDefaultUxon() : UxonObject
     {
@@ -90,17 +90,17 @@ class GenericGroupNode extends GenericNode
      * Groups use gates instead of ports
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::createPort()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::createPort()
      */
     protected function createPort(UxonObject $uxon) : GraphPortInterface
     {
-        return new GenericGate($this, $uxon);
+        return new SketchGate($this, $uxon);
     }
     
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getPortsUxonPropertyName()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getPortsUxonPropertyName()
      */
     protected function getPortsUxonPropertyName() : string
     {
@@ -119,13 +119,13 @@ class GenericGroupNode extends GenericNode
      * Without gates, edges connect directly to the nodes inside the group.
      * 
      * @uxon-property gates
-     * @uxon-type \exface\Core\Workflows\Ports\GenericGate[]
+     * @uxon-type \exface\Core\Workflows\Ports\SketchGate[]
      * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "out", "direction": "out", "position": "right"}]
      * 
      * @param UxonObject|NULL $arrayOfGates
-     * @return GenericGroupNode
+     * @return SketchGroupNode
      */
-    public function setGates(?UxonObject $arrayOfGates) : GenericGroupNode
+    public function setGates(?UxonObject $arrayOfGates) : SketchGroupNode
     {
         $this->setPortsUxon($arrayOfGates);
         return $this;
@@ -134,22 +134,22 @@ class GenericGroupNode extends GenericNode
     /**
      * Groups have no ports - use `gates` instead
      * 
-     * @see \exface\Core\Workflows\Nodes\GenericNode::setPorts()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::setPorts()
      * 
      * @param UxonObject|NULL $arrayOfPorts
      * @throws NodeGraphValidationError
-     * @return GenericNode
+     * @return SketchNode
      */
-    public function setPorts(?UxonObject $arrayOfPorts) : GenericNode
+    public function setPorts(?UxonObject $arrayOfPorts) : SketchNode
     {
         throw new NodeGraphValidationError($this->getGraph(), 'Group node "' . $this->getName() . '" cannot have ports: use gates instead!');
     }
     
     /**
-     * Generic groups are groups: they can contain other nodes
+     * Sketch groups are groups: they can contain other nodes
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::isGroup()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::isGroup()
      */
     public function isGroup() : bool
     {

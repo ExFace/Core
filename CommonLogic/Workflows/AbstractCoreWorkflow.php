@@ -1,12 +1,8 @@
 <?php
-namespace exface\Core\Workflows;
+namespace exface\Core\CommonLogic\Workflows;
 
 use exface\Core\CommonLogic\Selectors\WorkflowSelector;
 use exface\Core\CommonLogic\UxonObject;
-use exface\Core\CommonLogic\Workflows\AbstractGraphEdge;
-use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
-use exface\Core\CommonLogic\Workflows\AbstractNodeGraph;
-use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\Exceptions\Workflows\NodeGraphConcurrentWriteError;
@@ -23,26 +19,17 @@ use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
-use exface\Core\Workflows\Edges\GenericEdge;
-use exface\Core\Workflows\Nodes\GenericNode;
-use exface\Core\Workflows\Nodes\GroupNode;
 
 /**
- * A freely definable node graph - not necessarily a workflow - stored in the generic workflow storage of the core.
+ * Base class for node graphs and workflows stored in the workflow storage of the core.
  * 
- * Use generic node graphs for quick visualizations: e.g. to sketch a configurable flow of anything for a
- * client or to design node types for a new workflow prototype. Nodes can be any generic nodes or groups,
- * edges can connect any out-port to any in-port.
+ * This class implements loading and saving of graphs, nodes and edges in the objects `exface.Core.WORKFLOW`, 
+ * `exface.Core.WORKFLOW_NODE` and `exface.Core.WORKFLOW_EDGE`. If the graph belongs to an app, it is exported 
+ * with the model of that app. Concrete graph prototypes extend it to reuse this storage and provide their own 
+ * node library - e.g. the `SketchGraph` for prototyping or the `GenericWorkflow` for workflows.
  * 
- * Graphs are edited in the NodeEditor. The graph itself, its nodes and edges are stored in the
- * objects `exface.Core.WORKFLOW`, `exface.Core.WORKFLOW_NODE` and `exface.Core.WORKFLOW_EDGE`.
- * If the graph belongs to an app, it is exported with the model of that app.
- * 
- * ## Node templates
- * 
- * This prototype has only a few built-in templates (generic node and group). Additional templates
- * can be created from nodes in the editor directly. They are saved in `templates_for_nodes` of the
- * graph configuration:
+ * Graphs are edited in the NodeEditor. Additional node templates can be created from nodes in the editor 
+ * directly. They are saved in `templates_for_nodes` of the graph configuration:
  * 
  * ```json
  * {
@@ -51,7 +38,7 @@ use exface\Core\Workflows\Nodes\GroupNode;
  *             "group_name": "Approvals",
  *             "nodes": [
  *                 {
- *                     "class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode",
+ *                     "class": "\\my\\App\\Workflows\\Nodes\\ReviewNode",
  *                     "name": "Review",
  *                     "icon": "user-check"
  *                 }
@@ -65,7 +52,7 @@ use exface\Core\Workflows\Nodes\GroupNode;
  * @author Andrej Kabachnik
  *
  */
-class GenericNodeGraph extends AbstractNodeGraph
+abstract class AbstractCoreWorkflow extends AbstractNodeGraph
 {
     const OBJECT_ALIAS_GRAPH = 'exface.Core.WORKFLOW';
     
@@ -1090,33 +1077,6 @@ class GenericNodeGraph extends AbstractNodeGraph
         } catch (\Throwable $e) {
             throw new NodeGraphValidationError($this, 'Invalid JSON configuration in node graph "' . $this->getName() . '": ' . $e->getMessage(), null, $e);
         }
-    }
-    
-    /**
-     * 
-     * {@inheritDoc}
-     * @see \exface\Core\CommonLogic\Workflows\AbstractNodeGraph::getNodeTemplateGroupsBuiltIn()
-     */
-    protected function getNodeTemplateGroupsBuiltIn() : array
-    {
-        return [
-            new NodeTemplateGroup(new UxonObject([
-                'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_GENERIC'),
-                'nodes' => [
-                    [
-                        'class' => '\\' . GenericNode::class,
-                        'name' => 'Generic node',
-                        'icon' => 'square-o'
-                    ],
-                    [
-                        'class' => '\\' . GroupNode::class,
-                        'name' => 'Group',
-                        'icon' => 'object-group',
-                        'diagram' => ['width' => 320, 'height' => 180]
-                    ]
-                ]
-            ]))
-        ];
     }
     
     /**

@@ -13,7 +13,7 @@ use exface\Core\Interfaces\Workflows\StartNodeInterface;
  * graph validation rejects edges leading into it. By default, a start node has a single out-port `out` 
  * on the right.
  * 
- * Like all generic nodes, this prototype does not perform any logic and accepts any other UXON property.
+ * Like all sketch nodes, this prototype does not perform any logic and accepts any other UXON property.
  * Use it to sketch the UXON model of a real start node prototype.
  * 
  * ## Example
@@ -32,7 +32,7 @@ use exface\Core\Interfaces\Workflows\StartNodeInterface;
  * @author Andrej Kabachnik
  *
  */
-class GenericStartNode extends GenericNode implements StartNodeInterface
+class SketchStartNode extends SketchNode implements StartNodeInterface
 {
     /**
      * The shape is defined by the node type - it is not suggested in the UXON editor
@@ -48,7 +48,7 @@ class GenericStartNode extends GenericNode implements StartNodeInterface
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getTypeNameDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getTypeNameDefault()
      */
     protected function getTypeNameDefault() : string
     {
@@ -58,7 +58,7 @@ class GenericStartNode extends GenericNode implements StartNodeInterface
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getShapeDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getShapeDefault()
      */
     protected function getShapeDefault() : string
     {
@@ -69,7 +69,7 @@ class GenericStartNode extends GenericNode implements StartNodeInterface
      * Start nodes only have an out-port by default
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::getPortsDefaultUxon()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::getPortsDefaultUxon()
      */
     protected function getPortsDefaultUxon() : UxonObject
     {

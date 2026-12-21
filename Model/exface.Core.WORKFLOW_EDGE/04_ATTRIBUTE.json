@@ -432,7 +432,7 @@
             "RELATED_OBJ_ATTR": null,
             "SHORT_DESCRIPTION": "PHP class of the edge prototype",
             "DATA_ADDRESS_PROPS": null,
-            "DEFAULT_VALUE": "exface/core/Workflows/Edges/GenericEdge.php",
+            "DEFAULT_VALUE": "exface/core/Workflows/Edges/SketchEdge.php",
             "FIXED_VALUE": null,
             "CUSTOM_DATA_TYPE": {
                 "length_max": 200

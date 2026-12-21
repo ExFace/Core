@@ -2,24 +2,25 @@
 namespace exface\Core\Workflows;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\CommonLogic\Workflows\AbstractCoreWorkflow;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
-use exface\Core\Workflows\Nodes\GenericEndNode;
-use exface\Core\Workflows\Nodes\GenericGroupNode;
-use exface\Core\Workflows\Nodes\GenericLoopNode;
-use exface\Core\Workflows\Nodes\GenericNode;
-use exface\Core\Workflows\Nodes\GenericStartNode;
+use exface\Core\Workflows\Nodes\SketchEndNode;
+use exface\Core\Workflows\Nodes\SketchGroupNode;
+use exface\Core\Workflows\Nodes\SketchLoopNode;
+use exface\Core\Workflows\Nodes\SketchNode;
+use exface\Core\Workflows\Nodes\SketchStartNode;
 use exface\Core\Workflows\Nodes\GroupNode;
 
 /**
  * A workflow stored in the generic workflow storage of the core - editable in the NodeEditor.
  * 
- * In contrast to the `GenericNodeGraph`, this prototype is specifically designed for workflows: edges
+ * In contrast to the `SketchGraph`, this prototype is specifically designed for workflows: edges
  * are directed and work packages will travel along them from node to node. The node library offers
  * a "Workflow" group with placeholders for typical steps (start, step, group, decision, end) and a
- * "Generic" group with the fully configurable generic node and generic group.
+ * "Prototyping" group with the fully configurable sketch node, sketch group and sketch loop.
  * 
- * NOTE: generic workflows can be drawn and saved, but they cannot be run yet. Generic nodes will
+ * NOTE: generic workflows can be drawn and saved, but they cannot be run yet. Sketch nodes will
  * remain usable as placeholders once runnable nodes are available.
  * 
  * Workflows are stored in `exface.Core.WORKFLOW` with their nodes and edges in `exface.Core.WORKFLOW_NODE`
@@ -38,7 +39,7 @@ use exface\Core\Workflows\Nodes\GroupNode;
  *             "group_name": "Ticket processing",
  *             "nodes": [
  *                 {
- *                     "class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode",
+ *                     "class": "\\exface\\Core\\Workflows\\Nodes\\SketchNode",
  *                     "name": "Read tickets",
  *                     "icon": "ticket"
  *                 }
@@ -52,19 +53,19 @@ use exface\Core\Workflows\Nodes\GroupNode;
  * @author Andrej Kabachnik
  *
  */
-class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
+class GenericWorkflow extends AbstractCoreWorkflow implements WorkflowInterface
 {
-    const COLOR_GENERIC = '#9e9e9e';
+    const COLOR_SKETCH = '#9e9e9e';
     
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\GenericNodeGraph::getNodeTemplateGroupsBuiltIn()
+     * @see \exface\Core\CommonLogic\Workflows\AbstractNodeGraph::getNodeTemplateGroupsBuiltIn()
      */
     protected function getNodeTemplateGroupsBuiltIn() : array
     {
-        $nodeClass = '\\' . GenericNode::class;
-        $startClass = '\\' . GenericStartNode::class;
+        $nodeClass = '\\' . SketchNode::class;
+        $startClass = '\\' . SketchStartNode::class;
         $workflowGroup = new NodeTemplateGroup(new UxonObject([
             'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_WORKFLOW'),
             'nodes' => [
@@ -113,7 +114,7 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     ]
                 ],
                 [
-                    'class' => '\\' . GenericEndNode::class,
+                    'class' => '\\' . SketchEndNode::class,
                     'name' => 'End with message',
                     'type_name' => 'EndWithMessage',
                     'icon' => 'stop',
@@ -121,31 +122,31 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                 ]
             ]
         ]));
-        $genericGroup = new NodeTemplateGroup(new UxonObject([
-            'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_GENERIC'),
+        $sketchGroup = new NodeTemplateGroup(new UxonObject([
+            'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_PROTOTYPING'),
             'nodes' => [
                 [
                     'class' => $nodeClass,
-                    'type_name' => 'GenericNode',
-                    'name' => 'Generic node',
+                    'type_name' => 'SketchNode',
+                    'name' => 'Sketch node',
                     'description' => 'Use this node as a placeholder for simple nodes to be developed in future. Replace type_name with the future node type, add any UXON properties you will need.',
                     'icon' => 'square-o',
-                    'color' => self::COLOR_GENERIC
+                    'color' => self::COLOR_SKETCH
                 ],
                 [
-                    'class' => '\\' . GenericGroupNode::class,
-                    'type_name' => 'GenericGroup',
-                    'name' => 'Generic group',
+                    'class' => '\\' . SketchGroupNode::class,
+                    'type_name' => 'SketchGroup',
+                    'name' => 'Sketch group',
                     'icon' => 'object-group',
-                    'color' => self::COLOR_GENERIC,
+                    'color' => self::COLOR_SKETCH,
                     'diagram' => ['width' => 320, 'height' => 180]
                 ],
                 [
-                    'class' => '\\' . GenericLoopNode::class,
-                    'type_name' => 'GenericLoop',
-                    'name' => 'Generic loop',
+                    'class' => '\\' . SketchLoopNode::class,
+                    'type_name' => 'SketchLoop',
+                    'name' => 'Sketch loop',
                     'icon' => 'repeat',
-                    'color' => self::COLOR_GENERIC,
+                    'color' => self::COLOR_SKETCH,
                     'gates' => [
                         ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
                         ['alias' => 'count', 'name' => 'Count', 'direction' => 'out', 'position' => 'right', 'collector' => 'count'],
@@ -155,6 +156,6 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                 ]
             ]
         ]));
-        return [$workflowGroup, $genericGroup];
+        return [$workflowGroup, $sketchGroup];
     }
 }

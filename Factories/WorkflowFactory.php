@@ -15,9 +15,9 @@ use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
-use exface\Core\Workflows\Edges\GenericEdge;
+use exface\Core\Workflows\Edges\SketchEdge;
 use exface\Core\Workflows\GenericWorkflow;
-use exface\Core\Workflows\Nodes\GenericNode;
+use exface\Core\Workflows\Nodes\SketchNode;
 
 /**
  * Creates node graphs, workflows and their nodes and edges.
@@ -127,7 +127,7 @@ abstract class WorkflowFactory extends AbstractStaticFactory
      * @param string $defaultPrototype
      * @return GraphNodeInterface
      */
-    public static function createNodeFromUxon(NodeGraphInterface $graph, UxonObject $uxon, string $defaultPrototype = GenericNode::class) : GraphNodeInterface
+    public static function createNodeFromUxon(NodeGraphInterface $graph, UxonObject $uxon, string $defaultPrototype = SketchNode::class) : GraphNodeInterface
     {
         $class = static::findPrototypeClass($graph->getWorkbench(), $uxon->getProperty('class') ?: $defaultPrototype, GraphNodeInterface::class);
         return new $class($graph, $uxon);
@@ -141,7 +141,7 @@ abstract class WorkflowFactory extends AbstractStaticFactory
      * @param string $defaultPrototype
      * @return GraphEdgeInterface
      */
-    public static function createEdgeFromUxon(NodeGraphInterface $graph, UxonObject $uxon, string $defaultPrototype = GenericEdge::class) : GraphEdgeInterface
+    public static function createEdgeFromUxon(NodeGraphInterface $graph, UxonObject $uxon, string $defaultPrototype = SketchEdge::class) : GraphEdgeInterface
     {
         $class = static::findPrototypeClass($graph->getWorkbench(), $uxon->getProperty('class') ?: $defaultPrototype, GraphEdgeInterface::class);
         return new $class($graph, $uxon);

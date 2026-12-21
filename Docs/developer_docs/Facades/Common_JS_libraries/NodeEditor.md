@@ -14,7 +14,7 @@ The NodeEditor is a special widget to visualize and edit [Workflows and node gra
 
 ## Node shapes
 
-Simple nodes can set `shape` to `start` (pointed to the right) or `end` (pointed to the left) to mark the beginning and end of a workflow. The default is `rounded`. Start and end nodes (`GenericStartNode`, `GenericEndNode`) get these shapes automatically. Pointed shapes are drawn as an `outline` path over a transparent rectangle, so selecting and dragging still use the whole bounding box. The content moves away from the tip; ports on the pointed side sit at the tip, so it should only have a single port.
+Simple nodes can set `shape` to `start` (pointed to the right) or `end` (pointed to the left) to mark the beginning and end of a workflow. The default is `rounded`. Start and end nodes (`SketchStartNode`, `SketchEndNode`) get these shapes automatically. Pointed shapes are drawn as an `outline` path over a transparent rectangle, so selecting and dragging still use the whole bounding box. The content moves away from the tip; ports on the pointed side sit at the tip, so it should only have a single port.
 
 ## Ports and gates
 

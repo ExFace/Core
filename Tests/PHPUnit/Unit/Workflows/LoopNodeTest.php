@@ -7,10 +7,10 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
-use exface\Core\Workflows\GenericNodeGraph;
-use exface\Core\Workflows\Nodes\GenericGroupNode;
-use exface\Core\Workflows\Nodes\GenericLoopNode;
-use exface\Core\Workflows\Ports\LoopGate;
+use exface\Core\Workflows\SketchGraph;
+use exface\Core\Workflows\Nodes\SketchGroupNode;
+use exface\Core\Workflows\Nodes\SketchLoopNode;
+use exface\Core\Workflows\Ports\SketchLoopGate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +27,7 @@ class LoopNodeTest extends TestCase
      */
     public function testDefaultLoopHasStartCollectorAndFailureGates() : void
     {
-        $loop = new GenericLoopNode($this->createGraph(), new UxonObject(['alias' => 'loop']));
+        $loop = new SketchLoopNode($this->createGraph(), new UxonObject(['alias' => 'loop']));
         $export = $loop->exportUxonObject()->toArray();
         
         $this->assertTrue($export['is_group']);
@@ -35,7 +35,7 @@ class LoopNodeTest extends TestCase
         $this->assertSame('repeat', $export['icon'], 'Loops have a default icon');
         $this->assertArrayNotHasKey('ports', $export, 'Loops have gates instead of ports');
         $this->assertSame(['in', 'result', 'failed'], array_column($export['gates'], 'alias'));
-        $this->assertContainsOnlyInstancesOf(LoopGate::class, $loop->getPorts());
+        $this->assertContainsOnlyInstancesOf(SketchLoopGate::class, $loop->getPorts());
         $this->assertSame(['in' => 'play', 'result' => 'step-forward', 'failed' => 'exclamation-triangle'], $export['gate_icons']);
         $this->assertNull($loop->getPort('in')->getCollector(), 'Starts do not collect anything');
         $this->assertSame('last_value', $loop->getPort('result')->getCollector());
@@ -50,7 +50,7 @@ class LoopNodeTest extends TestCase
      */
     public function testCollectorsAndIconsAreConfiguredInTheGates() : void
     {
-        $loop = new GenericLoopNode($this->createGraph(), new UxonObject([
+        $loop = new SketchLoopNode($this->createGraph(), new UxonObject([
             'alias' => 'loop',
             'gates' => [
                 ['alias' => 'in', 'direction' => 'in'],
@@ -85,9 +85,9 @@ class LoopNodeTest extends TestCase
      */
     public function testGroupsHaveNoPorts() : void
     {
-        $this->assertContains('ports', GenericGroupNode::getUxonPropertiesHidden());
+        $this->assertContains('ports', SketchGroupNode::getUxonPropertiesHidden());
         $this->expectException(NodeGraphValidationError::class);
-        new GenericGroupNode($this->createGraph(), new UxonObject(['alias' => 'group', 'ports' => [['alias' => 'in', 'direction' => 'in']]]));
+        new SketchGroupNode($this->createGraph(), new UxonObject(['alias' => 'group', 'ports' => [['alias' => 'in', 'direction' => 'in']]]));
     }
     
     /**
@@ -98,8 +98,8 @@ class LoopNodeTest extends TestCase
     public function testEditorRoundTrip() : void
     {
         $graph = $this->createGraph();
-        $loop = new GenericLoopNode($graph, new UxonObject(['alias' => 'loop', 'gates' => [['alias' => 'in', 'direction' => 'in'], ['alias' => 'result', 'direction' => 'out', 'collector' => 'count', 'value_if_empty' => null]]]));
-        $copy = new GenericLoopNode($graph, $loop->exportUxonObject());
+        $loop = new SketchLoopNode($graph, new UxonObject(['alias' => 'loop', 'gates' => [['alias' => 'in', 'direction' => 'in'], ['alias' => 'result', 'direction' => 'out', 'collector' => 'count', 'value_if_empty' => null]]]));
+        $copy = new SketchLoopNode($graph, $loop->exportUxonObject());
         
         $this->assertEquals($loop->exportUxonObject()->toArray(), $copy->exportUxonObject()->toArray());
         $this->assertEquals($loop->exportUxonConfig()->toArray(), $copy->exportUxonConfig()->toArray(), 'Defaults must not end up in the stored configuration');
@@ -119,7 +119,7 @@ class LoopNodeTest extends TestCase
         $graph->update(new UxonObject([
             'name' => 'Test',
             'nodes' => [
-                ['class' => '\\' . GenericLoopNode::class, 'alias' => 'loop'],
+                ['class' => '\\' . SketchLoopNode::class, 'alias' => 'loop'],
                 ['alias' => 'inside', 'group_parent_alias' => 'loop'],
                 ['alias' => 'outside']
             ],
@@ -153,16 +153,16 @@ class LoopNodeTest extends TestCase
     /**
      * Creates a graph without storage
      * 
-     * @return GenericNodeGraph
+     * @return SketchGraph
      */
-    private function createGraph() : GenericNodeGraph
+    private function createGraph() : SketchGraph
     {
         $workbench = new Workbench([
             'SERVER.INSTALLATION_NAME' => 'LoopNodeTest',
             'DEBUG.LIVE_CLASS_AUTOLOADER' => false
         ]);
         // The attribute syncing needs the metamodel: not relevant here
-        return new class($workbench) extends GenericNodeGraph {
+        return new class($workbench) extends SketchGraph {
             protected function syncNodeAttributes(GraphNodeInterface $node) : GraphNodeInterface { return $node; }
             protected function syncEdgeAttributes(GraphEdgeInterface $edge) : GraphEdgeInterface { return $edge; }
             protected function syncGraphAttributes() : NodeGraphInterface { return $this; }

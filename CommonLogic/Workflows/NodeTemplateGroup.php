@@ -22,14 +22,9 @@ use exface\Core\Interfaces\Workflows\NodeTemplateGroupInterface;
  *     "group_name": "Approvals",
  *     "nodes": [
  *         {
- *             "class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode",
+ *             "class": "\\my\\App\\Workflows\\Nodes\\ReviewNode",
  *             "name": "Review",
- *             "icon": "user-check",
- *             "ports": [
- *                 {"alias": "in", "direction": "in"},
- *                 {"alias": "approved", "direction": "out"},
- *                 {"alias": "rejected", "direction": "out", "position": "bottom"}
- *             ]
+ *             "icon": "user-check"
  *         },
  *         {
  *             "class": "\\exface\\Core\\Workflows\\Nodes\\GroupNode",
@@ -107,7 +102,7 @@ class NodeTemplateGroup implements NodeTemplateGroupInterface
      * 
      * @uxon-property nodes
      * @uxon-type object[]
-     * @uxon-template [{"class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode", "name": ""}]
+     * @uxon-template [{"class": "", "name": ""}]
      * 
      * @param UxonObject $arrayOfNodes
      * @return NodeTemplateGroup

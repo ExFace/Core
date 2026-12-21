@@ -8,39 +8,15 @@ use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
 
 /**
- * A port of a simple node: a small dot on the border of the node, that edges can connect to.
+ * A regular port of a simple node: a small dot on the border of the node, that edges can connect to.
+ * 
+ * Use this port in node prototypes, that do not need special port logic. Ports are created by the code of
+ * the node prototype - they are not meant to be configured via UXON. For fully configurable ports
+ * use the `SketchPort`.
  * 
  * Each port has an `alias`, that must be unique within its node. Edges reference ports by this alias.
  * The `direction` defines, if edges can lead to the port (`in`) or start from it (`out`). The
  * `position` controls, on which side of the node the port is placed.
- * 
- * If a node has multiple ports on the same side, their names are shown next to them. Hovering a port
- * shows its name, alias and description.
- * 
- * ## Ports vs. gates
- * 
- * Ports belong to simple nodes, that do not contain other nodes. They can only be connected from the outside.
- * Groups and loops use gates instead (see `GenericGate`): big bubbles with an icon, that connect the outside 
- * with the nodes inside the group. 
- * 
- * | | Port | Gate |
- * | - | ---- | ---- |
- * | Used by | simple nodes (`ports`) | groups and loops (`gates`) |
- * | Looks like | small dot | big bubble with an icon |
- * | Connectable from | outside only | outside and inside |
- * 
- * ## Example
- * 
- * ```json
- * {
- *     "alias": "approved",
- *     "name": "Approved",
- *     "description": "Continue here if the ticket was approved",
- *     "position": "right",
- *     "direction": "out"
- * }
- *  
- * ```
  * 
  * @author Andrej Kabachnik
  *
@@ -98,11 +74,7 @@ class GenericPort implements GraphPortInterface
     }
     
     /**
-     * Identifier of the port - unique within its node. Edges reference ports by this alias.
-     * 
-     * @uxon-property alias
-     * @uxon-type string
-     * @uxon-required true
+     * Sets the identifier of the port - unique within its node. Edges reference ports by this alias.
      * 
      * @param string $value
      * @return GenericPort
@@ -124,10 +96,7 @@ class GenericPort implements GraphPortInterface
     }
     
     /**
-     * Human-readable name of the port shown next to it or as tooltip - defaults to the alias
-     * 
-     * @uxon-property name
-     * @uxon-type string
+     * Sets the human-readable name of the port shown next to it or as tooltip - defaults to the alias
      * 
      * @param string $value
      * @return GenericPort
@@ -149,11 +118,7 @@ class GenericPort implements GraphPortInterface
     }
     
     /**
-     * Explains, what this port is used for
-     * 
-     * @uxon-property description
-     * @uxon-type string
-     * @uxon-translatable true
+     * Sets the explanation, what this port is used for
      * 
      * @param string $value
      * @return GenericPort
@@ -175,10 +140,7 @@ class GenericPort implements GraphPortInterface
     }
     
     /**
-     * Side of the node to place the port on - defaults to `left` for in-ports and `right` for out-ports
-     * 
-     * @uxon-property position
-     * @uxon-type [left,right,top,bottom]
+     * Sets the side of the node to place the port on - defaults to `left` for in-ports and `right` for out-ports
      * 
      * @param string $value
      * @return GenericPort
@@ -204,11 +166,7 @@ class GenericPort implements GraphPortInterface
     }
     
     /**
-     * Use `in` for ports, that edges can lead to, and `out` for ports, that edges can start from
-     * 
-     * @uxon-property direction
-     * @uxon-type [in,out]
-     * @uxon-default in
+     * Sets the direction: `in` for ports, that edges can lead to, and `out` for ports, that edges can start from
      * 
      * @param string $value
      * @return GenericPort

@@ -332,8 +332,8 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
      * Complete list of nodes of the graph including those inside group nodes
      * 
      * @uxon-property nodes
-     * @uxon-type \exface\Core\Workflows\Nodes\GenericNode[]
-     * @uxon-template [{"class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode", "name": ""}]
+     * @uxon-type \exface\Core\CommonLogic\Workflows\AbstractGraphNode[]
+     * @uxon-template [{"class": "", "name": ""}]
      * 
      * @param UxonObject $arrayOfNodes
      * @return NodeGraphInterface
@@ -734,7 +734,7 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
      * 
      * @uxon-property templates_for_nodes
      * @uxon-type \exface\Core\CommonLogic\Workflows\NodeTemplateGroup[]
-     * @uxon-template [{"group_name": "", "nodes": [{"class": "\\exface\\Core\\Workflows\\Nodes\\GenericNode", "name": ""}]}]
+     * @uxon-template [{"group_name": "", "nodes": [{"class": "", "name": ""}]}]
      * 
      * @param UxonObject $arrayOfGroups
      * @return NodeGraphInterface

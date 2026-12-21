@@ -53,7 +53,7 @@ interface GraphNodeInterface extends WorkbenchDependantInterface, iCanBeConverte
     public function getDescription() : ?string;
     
     /**
-     * Returns a human-readable name of the type of this node - e.g. `Generic node`
+     * Returns a human-readable name of the type of this node - e.g. `Sketch node`
      * 
      * @return string
      */
@@ -136,7 +136,7 @@ interface GraphNodeInterface extends WorkbenchDependantInterface, iCanBeConverte
      * Returns the UXON configuration of the node without the properties, that are common to all nodes
      * 
      * These are the properties, that are specific to the node prototype - e.g. `icon`, `color` and
-     * `ports` for a generic node. Common properties like `alias`, `name`, `description`, `class`,
+     * `ports` for a sketch node. Common properties like `alias`, `name`, `description`, `class`,
      * `group_parent_alias`, `attributes` and `diagram` are not included.
      * 
      * @return UxonObject

@@ -4,19 +4,19 @@ namespace exface\Core\Workflows\Nodes;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Interfaces\Workflows\GraphGateInterface;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
-use exface\Core\Workflows\Ports\LoopGate;
+use exface\Core\Workflows\Ports\SketchLoopGate;
 
 /**
  * A placeholder for a loop: runs the nodes inside of it once for every item of its input.
  * 
- * Like all generic nodes, this prototype does not perform any logic and accepts any other UXON property. 
+ * Like all sketch nodes, this prototype does not perform any logic and accepts any other UXON property. 
  * Use it to sketch the UXON model of a real loop prototype. Loops can be nested.
  * 
  * ## Gates of a loop
  * 
  * A loop is a group with `gates`: big bubbles on its border, that connect the workflow outside the loop with 
- * the nodes inside it (see `GenericGate`). The gates of a loop also define, what happens with the results
- * of the iterations (see `LoopGate`):
+ * the nodes inside it (see `SketchGate`). The gates of a loop also define, what happens with the results
+ * of the iterations (see `SketchLoopGate`):
  * 
  * - **Start** - every in-gate. Connect the previous step of the workflow to it from the outside and draw edges
  * from it to the first nodes inside the loop. They receive the current item in every iteration.
@@ -48,7 +48,7 @@ use exface\Core\Workflows\Ports\LoopGate;
  * @author Andrej Kabachnik
  *
  */
-class GenericLoopNode extends GenericGroupNode
+class SketchLoopNode extends SketchGroupNode
 {
     const ICON = 'repeat';
     
@@ -57,7 +57,7 @@ class GenericLoopNode extends GenericGroupNode
     /**
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::getTypeNameDefault()
+     * @see \exface\Core\Workflows\Nodes\SketchGroupNode::getTypeNameDefault()
      */
     protected function getTypeNameDefault() : string
     {
@@ -68,14 +68,14 @@ class GenericLoopNode extends GenericGroupNode
      * The loop gets a start, a gate for the result and a gate for failed iterations
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::getPortsDefaultUxon()
+     * @see \exface\Core\Workflows\Nodes\SketchGroupNode::getPortsDefaultUxon()
      */
     protected function getPortsDefaultUxon() : UxonObject
     {
         return new UxonObject([
             ['alias' => 'in', 'direction' => GraphPortInterface::DIRECTION_IN, 'position' => GraphPortInterface::POSITION_LEFT],
             ['alias' => 'result', 'name' => 'Result', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_RIGHT],
-            ['alias' => 'failed', 'name' => 'Failed', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_BOTTOM, 'collector' => LoopGate::COLLECTOR_FAILURES]
+            ['alias' => 'failed', 'name' => 'Failed', 'direction' => GraphPortInterface::DIRECTION_OUT, 'position' => GraphPortInterface::POSITION_BOTTOM, 'collector' => SketchLoopGate::COLLECTOR_FAILURES]
         ]);
     }
     
@@ -83,11 +83,11 @@ class GenericLoopNode extends GenericGroupNode
      * Loops use loop gates, that also define what to do with the results of the iterations
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::createPort()
+     * @see \exface\Core\Workflows\Nodes\SketchGroupNode::createPort()
      */
     protected function createPort(UxonObject $uxon) : GraphPortInterface
     {
-        return new LoopGate($this, $uxon);
+        return new SketchLoopGate($this, $uxon);
     }
     
     /**
@@ -99,13 +99,13 @@ class GenericLoopNode extends GenericGroupNode
      * - An out-gate with `collector` = `failures` receives failed iterations.
      * 
      * @uxon-property gates
-     * @uxon-type \exface\Core\Workflows\Ports\LoopGate[]
+     * @uxon-type \exface\Core\Workflows\Ports\SketchLoopGate[]
      * @uxon-template [{"alias": "in", "direction": "in", "position": "left"}, {"alias": "result", "name": "Result", "direction": "out", "position": "right", "collector": "last_value"}, {"alias": "failed", "name": "Failed", "direction": "out", "position": "bottom", "collector": "failures"}]
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericGroupNode::setGates()
+     * @see \exface\Core\Workflows\Nodes\SketchGroupNode::setGates()
      */
-    public function setGates(?UxonObject $arrayOfGates) : GenericGroupNode
+    public function setGates(?UxonObject $arrayOfGates) : SketchGroupNode
     {
         return parent::setGates($arrayOfGates);
     }
@@ -128,7 +128,7 @@ class GenericLoopNode extends GenericGroupNode
      */
     public function getGateIcon(GraphGateInterface $gate) : ?string
     {
-        if ($gate instanceof LoopGate) {
+        if ($gate instanceof SketchLoopGate) {
             return $gate->getIconForPurpose();
         }
         return parent::getGateIcon($gate);
@@ -156,9 +156,9 @@ class GenericLoopNode extends GenericGroupNode
      * The default icon is not stored - the editor sends it back along with everything else
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::setIcon()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::setIcon()
      */
-    public function setIcon(?string $value) : GenericNode
+    public function setIcon(?string $value) : SketchNode
     {
         return parent::setIcon($value === self::ICON ? null : $value);
     }
@@ -167,9 +167,9 @@ class GenericLoopNode extends GenericGroupNode
      * The default color is not stored - the editor sends it back along with everything else
      * 
      * {@inheritDoc}
-     * @see \exface\Core\Workflows\Nodes\GenericNode::setColor()
+     * @see \exface\Core\Workflows\Nodes\SketchNode::setColor()
      */
-    public function setColor(?string $value) : GenericNode
+    public function setColor(?string $value) : SketchNode
     {
         return parent::setColor($value === self::COLOR ? null : $value);
     }
