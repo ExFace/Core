@@ -2,14 +2,14 @@
 
 > <form method="get" target="_blank" rel="noopener" style="display: flex; flex-wrap: wrap; align-items: center; gap: 1rem;">
 >   <label style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
->     <span>Component type</span>
+>     <span>Component type:</span>
 >     <input id="component" name="component" type="text" placeholder="action" required>
 >   </label>
 >   <label style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
->     <span>Selector</span>
+>     <span>Selector:</span>
 >     <input id="selector" name="selector" type="text" placeholder="exface.Core.objectAttributeGroupsDialog" required>
 >   </label>
->   <button type="submit">open</button>
+>   <button type="submit">View model</button>
 > </form>
 
 The metamodel consist of many different components: objects, actions, UI pages, and many more. You can quickly preview any component on this page.
