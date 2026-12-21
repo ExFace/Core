@@ -4,6 +4,7 @@ namespace exface\Core\Workflows\Nodes;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
 use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
+use exface\Core\DataTypes\NodeShapeDataType;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
 use exface\Core\Workflows\Ports\GenericPort;
@@ -15,7 +16,7 @@ use exface\Core\Workflows\Ports\GenericPort;
  * placeholders for nodes, that will be implemented later. When a real node prototype is implemented,
  * it should look like the generic node used as its placeholder.
  * 
- * Configure the look of the node via `icon`, `color` and `type_name`. Use `ports` to define, where
+ * Configure the look of the node via `icon`, `color`, `shape` and `type_name`. Use `ports` to define, where
  * edges can connect to the node. If no ports are defined, the node gets one in-port `in` on the left
  * and one out-port `out` on the right. Ports are small dots on the border, that can only be connected
  * from the outside - see `GenericPort`. Groups and loops use gates instead - see `GenericGate`.
@@ -58,6 +59,8 @@ class GenericNode extends AbstractGraphNode
     private ?string $iconSet = null;
     
     private ?string $color = null;
+    
+    private ?string $shape = null;
     
     private ?UxonObject $portsUxon = null;
     
@@ -178,6 +181,52 @@ class GenericNode extends AbstractGraphNode
     }
     
     /**
+     * Returns the outline of the node in the diagram: `rounded` (default), `start` or `end`
+     * 
+     * @return string
+     */
+    public function getShape() : string
+    {
+        return $this->shape ?? $this->getShapeDefault();
+    }
+    
+    /**
+     * Returns the shape used if none is configured explicitly
+     * 
+     * @return string
+     */
+    protected function getShapeDefault() : string
+    {
+        return NodeShapeDataType::ROUNDED;
+    }
+    
+    /**
+     * Outline of the node in the diagram - e.g. to make start and end nodes easy to recognize
+     * 
+     * - `rounded` (default) - a rectangle with rounded corners
+     * - `start` - pointed to the right like an arrow: use it for nodes, that start a workflow
+     * - `end` - pointed to the left: use it for nodes, that end a workflow
+     * 
+     * The ports on the pointed side should be single ones - they are placed at the tip.
+     * 
+     * See `NodeShapeDataType` for the list of available shapes.
+     * 
+     * @uxon-property shape
+     * @uxon-type [rounded,start,end]
+     * @uxon-default rounded
+     * 
+     * @param string|NULL $value
+     * @return GenericNode
+     */
+    public function setShape(?string $value) : GenericNode
+    {
+        $value = ($value === null || $value === '') ? null : NodeShapeDataType::cast($value);
+        // The default is not stored - the editor sends it back along with everything else
+        $this->shape = ($value === $this->getShapeDefault() ? null : $value);
+        return $this;
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getPorts()
@@ -282,6 +331,21 @@ class GenericNode extends AbstractGraphNode
     }
     
     /**
+     * Adds the shape for the editor if it differs from the regular rounded one - even if it is only a default
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\CommonLogic\Workflows\AbstractGraphNode::exportUxonObject()
+     */
+    public function exportUxonObject()
+    {
+        $uxon = parent::exportUxonObject();
+        if (! $uxon->hasProperty('shape') && $this->getShape() !== NodeShapeDataType::ROUNDED) {
+            $uxon->setProperty('shape', $this->getShape());
+        }
+        return $uxon;
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::exportUxonConfig()
@@ -300,6 +364,9 @@ class GenericNode extends AbstractGraphNode
         }
         if ($this->color !== null) {
             $uxon->setProperty('color', $this->color);
+        }
+        if ($this->shape !== null) {
+            $uxon->setProperty('shape', $this->shape);
         }
         $ports = [];
         foreach ($this->getPorts() as $port) {

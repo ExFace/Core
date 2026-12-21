@@ -4,6 +4,12 @@
 
 - [NodeEditor widget](../Facades/Common_JS_libraries/NodeEditor.md)
 
+## Start and end nodes
+
+Nodes implementing `StartNodeInterface` start a workflow, those implementing `EndNodeInterface` end it. The graph validation rejects edges leading into a start node or out of an end node. The NodeEditor draws start nodes pointed to the right and end nodes pointed to the left.
+
+`GenericStartNode` and `GenericEndNode` are placeholders for them: they get the pointed shape and a single default port (`out` or `in`) automatically.
+
 ## Ports and gates
 
 Edges connect nodes via *ports* and *gates*. Both are referenced by their alias in the edge (`from_port_alias`, `to_port_alias`) and both have a `direction` (`in` or `out`) and a `position` (side of the node). The difference is, where they can be connected from:

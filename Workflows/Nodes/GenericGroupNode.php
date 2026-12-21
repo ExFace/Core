@@ -54,14 +54,15 @@ use exface\Core\Workflows\Ports\GenericGate;
 class GenericGroupNode extends GenericNode
 {
     /**
-     * Groups have gates instead of ports - `ports` is not suggested in the UXON editor
+     * Groups have gates instead of ports and always have the same shape - `ports` and `shape` are not suggested 
+     * in the UXON editor
      * 
      * {@inheritDoc}
      * @see \exface\Core\CommonLogic\Workflows\AbstractGraphNode::getUxonPropertiesHidden()
      */
     public static function getUxonPropertiesHidden() : array
     {
-        return array_merge(parent::getUxonPropertiesHidden(), ['ports']);
+        return array_merge(parent::getUxonPropertiesHidden(), ['ports', 'shape']);
     }
     
     /**

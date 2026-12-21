@@ -8,10 +8,12 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Factories\WorkflowFactory;
 use exface\Core\Interfaces\Selectors\WorkflowSelectorInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
+use exface\Core\Interfaces\Workflows\EndNodeInterface;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\GraphGateInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
+use exface\Core\Interfaces\Workflows\StartNodeInterface;
 use exface\Core\Uxon\NodeGraphSchema;
 
 /**
@@ -555,6 +557,19 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
             }
             $fromPort = $fromNode->getPort($edge->getFromPortAlias());
             $toPort = $toNode->getPort($edge->getToPortAlias());
+            // Nothing can lead into the start of a workflow and nothing can follow its end
+            if ($toNode instanceof StartNodeInterface) {
+                throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.EDGE_INTO_START_NODE', [
+                    '%from%' => $fromNode->getName(),
+                    '%to%' => $toNode->getName()
+                ]));
+            }
+            if ($fromNode instanceof EndNodeInterface) {
+                throw new NodeGraphValidationError($this, $this->translate('WORKFLOWS.ERROR.EDGE_FROM_END_NODE', [
+                    '%from%' => $fromNode->getName(),
+                    '%to%' => $toNode->getName()
+                ]));
+            }
             // Gates of groups are also connectable from inside the group (see `GraphGateInterface`):
             // an in-gate is a start for the members, an out-gate is an end for them. Regular ports are not.
             $fromOk = $fromPort->isOut() || ($fromPort->isIn() && $fromPort instanceof GraphGateInterface && static::isInsideGroup($toNode, $fromNode, $nodesByAlias));

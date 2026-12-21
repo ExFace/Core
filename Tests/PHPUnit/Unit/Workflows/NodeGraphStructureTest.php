@@ -6,9 +6,14 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workbench;
 use exface\Core\CommonLogic\Workflows\AbstractNodeGraph;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
+use exface\Core\Exceptions\DataTypes\DataTypeCastingError;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\DataSources\DataTransactionInterface;
+use exface\Core\Interfaces\Workflows\EndNodeInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
+use exface\Core\Interfaces\Workflows\StartNodeInterface;
+use exface\Core\Workflows\Nodes\GenericEndNode;
+use exface\Core\Workflows\Nodes\GenericStartNode;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -74,6 +79,69 @@ class NodeGraphStructureTest extends TestCase
     }
     
     /**
+     * Generic nodes are rounded by default. A configured shape is stored with the node, the default is not.
+     * 
+     * @return void
+     */
+    public function testGenericNodeShape() : void
+    {
+        $graph = $this->createGraph([
+            'nodes' => [
+                ['alias' => 'a'],
+                ['alias' => 'b', 'shape' => 'start']
+            ]
+        ]);
+        $this->assertSame('rounded', $graph->getNode('a')->getShape());
+        $this->assertArrayNotHasKey('shape', $graph->getNode('a')->exportUxonConfig()->toArray());
+        $this->assertSame('start', $graph->getNode('b')->getShape());
+        $this->assertSame('start', $graph->getNode('b')->exportUxonConfig()->getProperty('shape'));
+        $this->expectException(DataTypeCastingError::class);
+        $graph->getNode('a')->setShape('diamond');
+    }
+    
+    /**
+     * Start and end nodes are pointed, have a single default port and cannot be connected backwards.
+     * 
+     * @return void
+     */
+    public function testStartAndEndNodes() : void
+    {
+        $nodes = [
+            ['class' => '\\' . GenericStartNode::class, 'alias' => 'start'],
+            ['alias' => 'step'],
+            ['class' => '\\' . GenericEndNode::class, 'alias' => 'end']
+        ];
+        $graph = $this->createGraph([
+            'nodes' => $nodes,
+            'edges' => [
+                ['from_node_alias' => 'start', 'from_port_alias' => 'out', 'to_node_alias' => 'step', 'to_port_alias' => 'in'],
+                ['from_node_alias' => 'step', 'from_port_alias' => 'out', 'to_node_alias' => 'end', 'to_port_alias' => 'in']
+            ]
+        ]);
+        $this->assertSame($graph, $graph->validate());
+        
+        $start = $graph->getNode('start');
+        $this->assertInstanceOf(StartNodeInterface::class, $start);
+        $this->assertSame(['out'], array_map(function($port) { return $port->getAlias(); }, $start->getPorts()));
+        $this->assertSame('start', $start->exportUxonObject()->getProperty('shape'), 'The editor gets the default shape');
+        $this->assertFalse($start->exportUxonConfig()->hasProperty('shape'), 'The default shape is not stored');
+        
+        $end = $graph->getNode('end');
+        $this->assertInstanceOf(EndNodeInterface::class, $end);
+        $this->assertSame(['in'], array_map(function($port) { return $port->getAlias(); }, $end->getPorts()));
+        $this->assertSame('end', $end->exportUxonObject()->getProperty('shape'));
+        
+        // An end node with an out-port still cannot have successors
+        $nodes[2]['ports'] = [['alias' => 'in', 'direction' => 'in'], ['alias' => 'out', 'direction' => 'out']];
+        $graph = $this->createGraph([
+            'nodes' => $nodes,
+            'edges' => [['from_node_alias' => 'end', 'from_port_alias' => 'out', 'to_node_alias' => 'step', 'to_port_alias' => 'in']]
+        ]);
+        $this->expectException(NodeGraphValidationError::class);
+        $graph->validate();
+    }
+    
+    /**
      * A generic group is a placeholder group: its type, icon and ports are fully configurable and it can contain nodes.
      * 
      * @return void
@@ -89,7 +157,7 @@ class NodeGraphStructureTest extends TestCase
                     'type_name' => 'For each data row',
                     'icon' => 'repeat',
                     'color' => '#ff9800',
-                    'ports' => [
+                    'gates' => [
                         ['alias' => 'in', 'direction' => 'in', 'position' => 'left'],
                         ['alias' => 'out', 'direction' => 'out', 'position' => 'right']
                     ]

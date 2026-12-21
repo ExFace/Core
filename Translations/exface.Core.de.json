@@ -711,6 +711,8 @@
     "WORKFLOWS.ERROR.INVALID_GROUP_CYCLE": "eine Gruppe kann sich nicht selbst enthalten.",
     "WORKFLOWS.ERROR.EDGE_NODE_NOT_FOUND": "Eine Verbindung verweist auf den Knoten \"%alias%\", der in \"%graph%\" nicht existiert!",
     "WORKFLOWS.ERROR.EDGE_PORT_DIRECTION": "\"%from%\" kann nicht mit \"%to%\" verbunden werden: Verbindungen müssen von einem Ausgang zu einem Eingang führen!",
+    "WORKFLOWS.ERROR.EDGE_INTO_START_NODE": "\"%from%\" kann nicht mit \"%to%\" verbunden werden: \"%to%\" startet den Workflow, daher kann nichts dorthin führen!",
+    "WORKFLOWS.ERROR.EDGE_FROM_END_NODE": "\"%from%\" kann nicht mit \"%to%\" verbunden werden: \"%from%\" beendet den Workflow, daher kann nichts darauf folgen!",
     "WORKFLOWS.ERROR.GRAPH_WITHOUT_NAME": "Bitte geben Sie dem Workflow vor dem Speichern einen Namen!",
     "WORKFLOWS.ERROR.GRAPH_DELETED": "\"%graph%\" wurde zwischenzeitlich von einem anderen Benutzer gelöscht. Bitte laden Sie den Editor neu!",
     "WORKFLOWS.ERROR.NODE_DELETED": "Knoten \"%node%\" wurde zwischenzeitlich von einem anderen Benutzer gelöscht. Bitte laden Sie den Editor neu!",

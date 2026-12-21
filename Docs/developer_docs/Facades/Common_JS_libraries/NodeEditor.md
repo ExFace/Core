@@ -12,6 +12,10 @@ The NodeEditor is a special widget to visualize and edit [Workflows and node gra
 - Selecting a group shows resize handles on its borders and corners. A group cannot be made smaller than its members (and the gates of loops) require - it snaps back to that size.
 - Waypoint handles are only shown for selected edges, that are long enough (150 px) or already have waypoints. Short edges always use the automatic route.
 
+## Node shapes
+
+Simple nodes can set `shape` to `start` (pointed to the right) or `end` (pointed to the left) to mark the beginning and end of a workflow. The default is `rounded`. Start and end nodes (`GenericStartNode`, `GenericEndNode`) get these shapes automatically. Pointed shapes are drawn as an `outline` path over a transparent rectangle, so selecting and dragging still use the whole bounding box. The content moves away from the tip; ports on the pointed side sit at the tip, so it should only have a single port.
+
 ## Ports and gates
 
 Simple nodes have small `ports`, groups and loops have big `gates` with an icon - see [ports and gates](../../Workflows/index.md#ports-and-gates).

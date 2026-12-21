@@ -725,6 +725,8 @@
     "WORKFLOWS.ERROR.INVALID_GROUP_CYCLE": "a group cannot contain itself.",
     "WORKFLOWS.ERROR.EDGE_NODE_NOT_FOUND": "A connection refers to node \"%alias%\", which does not exist in \"%graph%\"!",
     "WORKFLOWS.ERROR.EDGE_PORT_DIRECTION": "Cannot connect \"%from%\" to \"%to%\": connections must lead from an out-port to an in-port!",
+    "WORKFLOWS.ERROR.EDGE_INTO_START_NODE": "Cannot connect \"%from%\" to \"%to%\": \"%to%\" starts the workflow, so nothing can lead into it!",
+    "WORKFLOWS.ERROR.EDGE_FROM_END_NODE": "Cannot connect \"%from%\" to \"%to%\": \"%from%\" ends the workflow, so nothing can follow it!",
     "WORKFLOWS.ERROR.GRAPH_WITHOUT_NAME": "Please give the workflow a name before saving!",
     "WORKFLOWS.ERROR.GRAPH_DELETED": "\"%graph%\" was deleted by another user meanwhile. Please reload the editor!",
     "WORKFLOWS.ERROR.NODE_DELETED": "Node \"%node%\" was deleted by another user meanwhile. Please reload the editor!",

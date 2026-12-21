@@ -4,9 +4,11 @@ namespace exface\Core\Workflows;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\NodeTemplateGroup;
 use exface\Core\Interfaces\Workflows\WorkflowInterface;
+use exface\Core\Workflows\Nodes\GenericEndNode;
 use exface\Core\Workflows\Nodes\GenericGroupNode;
 use exface\Core\Workflows\Nodes\GenericLoopNode;
 use exface\Core\Workflows\Nodes\GenericNode;
+use exface\Core\Workflows\Nodes\GenericStartNode;
 use exface\Core\Workflows\Nodes\GroupNode;
 
 /**
@@ -62,11 +64,12 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
     protected function getNodeTemplateGroupsBuiltIn() : array
     {
         $nodeClass = '\\' . GenericNode::class;
+        $startClass = '\\' . GenericStartNode::class;
         $workflowGroup = new NodeTemplateGroup(new UxonObject([
             'group_name' => $this->translate('WORKFLOWS.LIBRARY.GROUP_WORKFLOW'),
             'nodes' => [
                 [
-                    'class' => $nodeClass,
+                    'class' => $startClass,
                     'name' => 'Start with action',
                     'type_name' => 'StartWithAction',
                     'icon' => 'play',
@@ -76,7 +79,7 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     ]
                 ],
                 [
-                    'class' => $nodeClass,
+                    'class' => $startClass,
                     'name' => 'Scheduler',
                     'type_name' => 'StartWithScheduler',
                     'icon' => 'clock-o',
@@ -110,14 +113,11 @@ class GenericWorkflow extends GenericNodeGraph implements WorkflowInterface
                     ]
                 ],
                 [
-                    'class' => $nodeClass,
+                    'class' => '\\' . GenericEndNode::class,
                     'name' => 'End with message',
                     'type_name' => 'EndWithMessage',
                     'icon' => 'stop',
-                    'color' => '#f44336',
-                    'ports' => [
-                        ['alias' => 'in', 'direction' => 'in', 'position' => 'left']
-                    ]
+                    'color' => '#f44336'
                 ]
             ]
         ]));

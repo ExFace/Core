@@ -63,6 +63,8 @@
     // Edges shorter than this (in px) get no waypoint handles
     var EDGE_HANDLES_MIN_LENGTH = 150;
     var GRID = 10;
+    // Depth of the tip of pointed node shapes (`start` and `end`)
+    var NODE_TIP = 22;
     var HISTORY_MAX = 100;
     var SHAPE_NODE = 'exf-ne-node';
     var SHAPE_GROUP = 'exf-ne-group';
@@ -102,6 +104,7 @@
     var XHTML = 'http://www.w3.org/1999/xhtml';
     var aNodeMarkup = [
         { tagName: 'rect', selector: 'body' },
+        { tagName: 'path', selector: 'outline' },
         { tagName: 'rect', selector: 'header' },
         { tagName: 'rect', selector: 'accent' },
         { tagName: 'rect', selector: 'badge' },
@@ -123,6 +126,27 @@
         X6.Graph.registerNode(SHAPE_NODE, { inherit: 'rect', markup: aNodeMarkup }, true);
         X6.Graph.registerNode(SHAPE_GROUP, { inherit: 'rect', markup: aNodeMarkup }, true);
         bShapesRegistered = true;
+    }
+
+    /**
+     * Returns the SVG path of a pointed node outline or NULL for the default rounded rectangle
+     *
+     * `start` is pointed to the right like an arrow, `end` is pointed to the left. The flat side keeps
+     * rounded corners like regular nodes.
+     */
+    function nodeOutlinePath(sShape, iWidth, iHeight) {
+        var r = 10;
+        var t = NODE_TIP;
+        var h2 = iHeight / 2;
+        switch (sShape) {
+            case 'start':
+                return 'M' + r + ',0 H' + (iWidth - t) + ' L' + iWidth + ',' + h2 + ' L' + (iWidth - t) + ',' + iHeight
+                    + ' H' + r + ' Q0,' + iHeight + ' 0,' + (iHeight - r) + ' V' + r + ' Q0,0 ' + r + ',0 Z';
+            case 'end':
+                return 'M0,' + h2 + ' L' + t + ',0 H' + (iWidth - r) + ' Q' + iWidth + ',0 ' + iWidth + ',' + r
+                    + ' V' + (iHeight - r) + ' Q' + iWidth + ',' + iHeight + ' ' + (iWidth - r) + ',' + iHeight + ' H' + t + ' Z';
+        }
+        return null;
     }
 
     function clone(oValue) {
@@ -2840,6 +2864,15 @@
             var bLoop = bGroup && oNode.group_kind === 'loop';
             var bShowDescription = !bGroup && !!oNode.description;
             var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';
+            // Pointed shapes draw an outline path instead of the rectangle and keep the content away from the tip
+            var sOutline = bGroup ? null : nodeOutlinePath(oNode.shape, oRect.width, oRect.height);
+            var iInsetLeft = sOutline && oNode.shape === 'end' ? NODE_TIP : 0;
+            var iInsetRight = sOutline && oNode.shape === 'start' ? NODE_TIP : 0;
+            var oBodyStyle = {
+                fill: bLoop ? (iDepth % 2 === 0 ? '#fffaf2' : '#fff1dc') : (bGroup ? (iDepth % 2 === 0 ? '#f5f3ff' : '#ede9fe') : '#ffffff'),
+                stroke: bLoop ? sColor : (bGroup ? '#c4b5fd' : '#cbd5e1'),
+                strokeWidth: bLoop ? 1.5 : 1
+            };
             return {
                 id: nodeCellId(oNode.alias),
                 shape: bGroup ? SHAPE_GROUP : SHAPE_NODE,
@@ -2847,36 +2880,37 @@
                 zIndex: bGroup ? 1 + iDepth : 100,
                 data: { alias: oNode.alias, group: bGroup },
                 attrs: {
-                    body: {
-                        fill: bLoop ? (iDepth % 2 === 0 ? '#fffaf2' : '#fff1dc') : (bGroup ? (iDepth % 2 === 0 ? '#f5f3ff' : '#ede9fe') : '#ffffff'),
-                        stroke: bLoop ? sColor : (bGroup ? '#c4b5fd' : '#cbd5e1'),
-                        strokeWidth: bLoop ? 1.5 : 1, rx: 10, ry: 10,
-                        strokeDasharray: (bGroup && !bLoop) ? '6 4' : ''
-                    },
+                    // The rectangle stays (transparent) for pointed shapes, so the whole bounding box remains clickable
+                    body: sOutline
+                        ? { fill: 'transparent', stroke: 'none', rx: 0, ry: 0 }
+                        : Object.assign({ rx: 10, ry: 10, strokeDasharray: (bGroup && !bLoop) ? '6 4' : '' }, oBodyStyle),
+                    outline: sOutline
+                        ? Object.assign({ d: sOutline }, oBodyStyle)
+                        : { d: '', fill: 'none', stroke: 'none' },
                     header: bLoop
                         ? { x: 0, y: 0, width: oRect.width, height: GROUP_HEADER, rx: 10, ry: 10, fill: sColor, fillOpacity: 0.14, stroke: 'none' }
                         : { x: 0, y: 0, width: 0, height: 0, fill: 'none', stroke: 'none' },
-                    accent: { x: 0, y: 12, width: 3, height: bGroup ? 18 : 32, fill: sColor, stroke: 'none' },
-                    badge: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26, rx: 7, fill: sColor, fillOpacity: 0.1, stroke: 'none' },
-                    iconBox: { x: 12, y: bGroup ? 8 : 14, width: 26, height: 26 },
+                    accent: { x: iInsetLeft, y: 12, width: sOutline ? 0 : 3, height: bGroup ? 18 : 32, fill: sColor, stroke: 'none' },
+                    badge: { x: 12 + iInsetLeft, y: bGroup ? 8 : 14, width: 26, height: 26, rx: 7, fill: sColor, fillOpacity: 0.1, stroke: 'none' },
+                    iconBox: { x: 12 + iInsetLeft, y: bGroup ? 8 : 14, width: 26, height: 26 },
                     iconWrap: { style: { width: '26px', height: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: sColor, fontSize: '13px' } },
                     icon: oIconAttrs,
                     title: {
                         refX: 0, refY: 0,
-                        x: 46, y: bGroup ? 14 : 15,
-                        text: wrapText(oNode.name || oNode.alias, oRect.width - 58, bGroup ? 1 : 2, '600 12px ' + sFontFamily),
+                        x: 46 + iInsetLeft, y: bGroup ? 14 : 15,
+                        text: wrapText(oNode.name || oNode.alias, oRect.width - 58 - iInsetLeft - iInsetRight, bGroup ? 1 : 2, '600 12px ' + sFontFamily),
                         textAnchor: 'start', textVerticalAnchor: 'top', lineHeight: 15,
                         fontSize: 12, fontWeight: 600, fill: '#1e293b'
                     },
                     caption: {
                         refX: 0, refY: 0,
-                        x: bGroup ? oRect.width - 14 : 46, y: bGroup ? 21 : (bShowDescription ? 44 : 50),
+                        x: bGroup ? oRect.width - 14 : 46 + iInsetLeft, y: bGroup ? 21 : (bShowDescription ? 44 : 50),
                         text: String(sType || ''), textAnchor: bGroup ? 'end' : 'start', textVerticalAnchor: 'middle',
                         fontSize: 9, letterSpacing: 0.3, fill: '#94a3b8'
                     },
                     description: {
                         refX: 0, refY: 0,
-                        x: 14, y: 56, text: bShowDescription ? wrapText(oNode.description, oRect.width - 28, 2, '10px ' + sFontFamily) : '',
+                        x: 14 + iInsetLeft, y: 56, text: bShowDescription ? wrapText(oNode.description, oRect.width - 28 - iInsetLeft - iInsetRight, 2, '10px ' + sFontFamily) : '',
                         textAnchor: 'start', textVerticalAnchor: 'top', lineHeight: 13,
                         fontSize: 10, fill: '#64748b'
                     }

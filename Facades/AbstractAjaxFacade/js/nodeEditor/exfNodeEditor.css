@@ -93,6 +93,8 @@
 .exf-nodeeditor .x6-node { cursor: grab; }
 .exf-ne-readonly .x6-node { cursor: pointer; }
 .exf-nodeeditor .x6-node-selected > rect:first-child { stroke: var(--exf-ne-accent); stroke-width: 2; }
+/* Pointed nodes (start/end shapes) are highlighted via their outline - their rectangle is transparent */
+.exf-nodeeditor .x6-node-selected > path:nth-child(2):not([d=""]) { stroke: var(--exf-ne-accent); stroke-width: 2; }
 .exf-nodeeditor .x6-node.exf-ne-drop-target > rect:first-child { fill: #ede3ff; stroke: #6200ee; stroke-width: 3; }
 .exf-nodeeditor .x6-edge-selected > path:nth-child(2) { stroke-width: 3; }
 .exf-nodeeditor .x6-port-body { cursor: crosshair; transition: r .15s; }
