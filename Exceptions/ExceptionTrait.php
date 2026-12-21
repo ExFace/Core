@@ -27,6 +27,7 @@ use exface\Core\CommonLogic\WidgetDimension;
 use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\DataTypes\LogLevelDataType;
 use exface\Core\Factories\MetaObjectFactory;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
 
 /**
  * This trait contains a default implementation of ExceptionInterface to be used on-top
@@ -297,6 +298,9 @@ MD);
                     $workbench->getLogger()->logException($e);
                     $this->messageModel = MessageFactory::createError($workbench, 'Unknown error');
                 }
+                if (null !== $renderer = $this->getMessageTemplateRenderer($workbench)) {
+                    $this->messageModel->setTemplateRenderer($renderer);
+                }
             }
             
             if ($this->getUseExceptionMessageAsTitle() === true) {
@@ -304,6 +308,14 @@ MD);
             }
         }
         return $this->messageModel;
+    }
+
+    /**
+     * Supply a renderer for messages created by this exception.
+     */
+    protected function getMessageTemplateRenderer(WorkbenchInterface $workbench) : ?BracketHashStringTemplateRenderer
+    {
+        return null;
     }
 
     /**
