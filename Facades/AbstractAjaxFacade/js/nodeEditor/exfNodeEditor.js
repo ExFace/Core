@@ -68,6 +68,15 @@
     var HISTORY_MAX = 100;
     var SHAPE_NODE = 'exf-ne-node';
     var SHAPE_GROUP = 'exf-ne-group';
+    // Implications are small circles attached to their node. They are deliberately small and muted to keep the
+    // focus on the flow: white with a thin outline in the color of their node and a slate icon.
+    var SHAPE_IMPLICATION = 'exf-ne-implication';
+    var IMPLICATION_RADIUS = 11;
+    // Default placement: in a row on the top border of the node starting this far from its right edge
+    var IMPLICATION_INSET = 20;
+    var IMPLICATION_PITCH = 26;
+    var COLOR_IMPLICATION = '#475569';
+    var COLOR_TETHER = '#94a3b8';
     var COLOR_DEFAULT = '#2563eb';
     var COLOR_GROUP = '#7c3aed';
     var COLOR_EDGE = '#64748b';
@@ -87,7 +96,7 @@
         PASTE_INVALID: 'This is not the JSON of a workflow!',
         ZOOM_IN: 'Zoom in', ZOOM_OUT: 'Zoom out', FIT: 'Fit to screen', MAXIMIZE: 'Maximize', RESTORE: 'Restore size',
         LIBRARY: 'Nodes', LIBRARY_HINT: 'Drag a node onto the canvas or click it to add it.', LIBRARY_EMPTY: 'No node templates available',
-        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GATES: 'Gates', GROUP: 'Group',
+        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GATES: 'Gates', IMPLICATIONS: 'Implications', GROUP: 'Group',
         FROM: 'From', TO: 'To', VERSION: 'Version', NODES: 'Nodes', EDGES: 'Connections',
         PORT_IN: 'in', PORT_OUT: 'out',
         PORT_POSITION: 'Move port to', PORT_LEFT: 'Left', PORT_RIGHT: 'Right', PORT_TOP: 'Top', PORT_BOTTOM: 'Bottom',
@@ -125,6 +134,14 @@
         }
         X6.Graph.registerNode(SHAPE_NODE, { inherit: 'rect', markup: aNodeMarkup }, true);
         X6.Graph.registerNode(SHAPE_GROUP, { inherit: 'rect', markup: aNodeMarkup }, true);
+        X6.Graph.registerNode(SHAPE_IMPLICATION, {
+            inherit: 'circle',
+            markup: [
+                { tagName: 'circle', selector: 'body', className: 'exf-ne-implication-circle' },
+                { tagName: 'text', selector: 'glyph' },
+                { tagName: 'image', selector: 'svg' }
+            ]
+        }, true);
         bShapesRegistered = true;
     }
 
@@ -332,6 +349,18 @@
 
     function nodeCellId(sAlias) {
         return 'node:' + sAlias;
+    }
+
+    function implicationCellId(sNodeAlias, sImplicationAlias) {
+        return 'implication:' + JSON.stringify([sNodeAlias, sImplicationAlias]);
+    }
+
+    /**
+     * Returns the alias of the node, that the X6 cell represents: the node itself or the owner of an implication
+     */
+    function ownerAliasOf(oCell) {
+        var oData = (oCell && oCell.getData()) || {};
+        return oData.implication ? oData.owner : oData.alias;
     }
 
     function snap(fValue) {
@@ -2015,6 +2044,14 @@
                         });
                         sHtml += '</ul></div>';
                     });
+                    if ((oNode.implications || []).length > 0) {
+                        sHtml += '<div class="exf-ne-prop"><label>' + escapeHtml(oT.IMPLICATIONS) + '</label><ul class="exf-ne-ports">';
+                        oNode.implications.forEach(function (oImpl) {
+                            sHtml += '<li>' + (oImpl.icon && !isSvgIcon(oImpl.icon, oImpl.icon_set) ? '<i class="' + escapeHtml(oEditor._opts.iconClass(oImpl.icon, oImpl.icon_set)) + '"></i> ' : '')
+                                + escapeHtml(oImpl.name || oImpl.alias) + (oImpl.description ? ' <small>' + escapeHtml(oImpl.description) + '</small>' : '') + '</li>';
+                        });
+                        sHtml += '</ul></div>';
+                    }
                 }
             } else if (aSel.length === 1 && aSel[0].kind === 'edge') {
                 var oEdge = this._findEdge(aSel[0].key);
@@ -2178,7 +2215,7 @@
             this._router = {
                 name: 'manhattan',
                 args: {
-                    padding: 20, step: 10, maxLoopCount: 3000, excludeShapes: [SHAPE_GROUP],
+                    padding: 20, step: 10, maxLoopCount: 3000, excludeShapes: [SHAPE_GROUP, SHAPE_IMPLICATION],
                     fallbackRouter: function (aVertices, oOptions, oView) {
                         if (!oEditor._routingWarning) {
                             oEditor._routingWarning = true;
@@ -2202,7 +2239,9 @@
                         return { nodeMovable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false, vertexMovable: false, vertexAddable: false, vertexDeletable: false, magnetConnectable: false };
                     }
                     var oData = oView && oView.cell && oView.cell.isNode() ? oView.cell.getData() : null;
-                    if (oData && oData.alias && oEditor._isNodeBusy(oData.alias)) {
+                    // Implications cannot be moved while their node is busy
+                    var sBusyAlias = oData ? (oData.implication ? oData.owner : oData.alias) : null;
+                    if (sBusyAlias && oEditor._isNodeBusy(sBusyAlias)) {
                         return { nodeMovable: false, magnetConnectable: false, edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
                     }
                     return { edgeMovable: false, edgeLabelMovable: false, arrowheadMovable: false };
@@ -2253,7 +2292,12 @@
             this._x6 = oGraph;
             this._x6Selection = new X6.Selection({
                 enabled: true, multiple: true, rubberband: true, modifiers: 'shift',
-                movable: !bRO, showNodeSelectionBox: false, showEdgeSelectionBox: false
+                movable: !bRO, showNodeSelectionBox: false, showEdgeSelectionBox: false,
+                // Implications and their tethers belong to their node - they are never selected themselves
+                filter: function (oCell) {
+                    var oData = oCell.getData() || {};
+                    return !oData.implication && !oData.tether;
+                }
             });
             oGraph.use(this._x6Selection);
             if (!bRO) {
@@ -2284,10 +2328,21 @@
                 }
             });
             oGraph.on('node:dblclick', function (oArgs) {
-                oEditor._x6Selection.reset([oArgs.node]);
-                oEditor.edit('node', oArgs.node.getData().alias);
+                var sAlias = ownerAliasOf(oArgs.node);
+                oEditor._x6Selection.reset([oGraph.getCellById(nodeCellId(sAlias))]);
+                oEditor.edit('node', sAlias);
+            });
+            // Clicking an implication selects its node: implications are edited together with their node
+            oGraph.on('node:click', function (oArgs) {
+                var oData = oArgs.node.getData() || {};
+                if (oData.implication) {
+                    oEditor._x6Selection.reset([oGraph.getCellById(nodeCellId(oData.owner))]);
+                }
             });
             oGraph.on('edge:dblclick', function (oArgs) {
+                if ((oArgs.edge.getData() || {}).tether) {
+                    return;
+                }
                 oEditor._x6Selection.reset([oArgs.edge]);
                 oEditor.edit('edge', oArgs.edge.id);
             });
@@ -2302,13 +2357,18 @@
                     oEditor._openPortContextMenu(oArgs.node.getData().alias, parsePortId(domMagnet.getAttribute('port'))[1], oArgs.e);
                     return;
                 }
-                if (!oEditor._x6Selection.isSelected(oArgs.node)) {
-                    oEditor._x6Selection.reset([oArgs.node]);
+                // Implications offer the menu of their node
+                var oNodeCell = oGraph.getCellById(nodeCellId(ownerAliasOf(oArgs.node)));
+                if (!oEditor._x6Selection.isSelected(oNodeCell)) {
+                    oEditor._x6Selection.reset([oNodeCell]);
                 }
-                oEditor._openContextMenu({ kind: 'node', key: oArgs.node.getData().alias }, oArgs.e);
+                oEditor._openContextMenu({ kind: 'node', key: ownerAliasOf(oArgs.node) }, oArgs.e);
             });
             oGraph.on('edge:contextmenu', function (oArgs) {
                 oArgs.e.preventDefault();
+                if ((oArgs.edge.getData() || {}).tether) {
+                    return;
+                }
                 oEditor._x6Selection.reset([oArgs.edge]);
                 oEditor._openContextMenu({ kind: 'edge', key: oArgs.edge.id }, oArgs.e);
             });
@@ -2316,7 +2376,8 @@
                 oEditor._updateToolbar();
             });
             oGraph.on('node:moving', function (oArgs) {
-                oEditor._highlightDropTarget(oArgs.node);
+                // Implications stay with their node - they cannot be dropped into groups
+                oEditor._highlightDropTarget((oArgs.node.getData() || {}).implication ? null : oArgs.node);
             });
             oGraph.on('node:moved', function (oArgs) {
                 oEditor._movedCells.add(oArgs.node);
@@ -2439,6 +2500,10 @@
             this._movedCells.clear();
             this._highlightDropTarget(null);
             this._x6.getNodes().forEach(function (oCell) {
+                if ((oCell.getData() || {}).implication) {
+                    bChanged = oEditor._takeImplicationPosition(oCell) || bChanged;
+                    return;
+                }
                 var oNode = oEditor._findNode(oCell.getData().alias);
                 if (!oNode) {
                     return;
@@ -2477,6 +2542,46 @@
             if (bChanged) {
                 this._commit(this._selection);
             }
+        },
+
+        /**
+         * Saves the position of a dragged implication relative to its node in `diagram.implications` of the node
+         * 
+         * Positions of implications, that do not exist anymore, are removed at the same time.
+         * 
+         * @param {object} oCell - X6 node of the implication
+         * @return {boolean} - TRUE if the model was changed
+         */
+        _takeImplicationPosition: function (oCell) {
+            var oData = oCell.getData() || {};
+            var oNode = this._findNode(oData.owner);
+            var oNodeCell = oNode ? this._x6.getCellById(nodeCellId(oNode.alias)) : null;
+            if (!oNodeCell) {
+                return false;
+            }
+            var oPos = oCell.position();
+            var oNodePos = oNodeCell.position();
+            var oRel = {
+                x: Math.round(oPos.x + IMPLICATION_RADIUS - oNodePos.x),
+                y: Math.round(oPos.y + IMPLICATION_RADIUS - oNodePos.y)
+            };
+            // Nodes and their implications are moved together - only a moved implication changes its position
+            if (oData.rel && Math.abs(oData.rel.x - oRel.x) < 1 && Math.abs(oData.rel.y - oRel.y) < 1) {
+                return false;
+            }
+            var oDiagram = Object.assign({}, isPlainObject(oNode.diagram) ? oNode.diagram : {});
+            var oOld = isPlainObject(oDiagram.implications) ? oDiagram.implications : {};
+            var oPositions = {};
+            (oNode.implications || []).forEach(function (oImpl) {
+                if (oImpl.alias === oData.implication) {
+                    oPositions[oImpl.alias] = oRel;
+                } else if (isPlainObject(oOld[oImpl.alias])) {
+                    oPositions[oImpl.alias] = oOld[oImpl.alias];
+                }
+            });
+            oDiagram.implications = oPositions;
+            oNode.diagram = oDiagram;
+            return true;
         },
 
         _commitRoutes: function () {
@@ -2852,6 +2957,107 @@
             return { groups: oGroups, items: aOuter };
         },
 
+        /**
+         * Builds the X6 cells for the implications of a node: a small circle per implication and a dotted tether
+         * 
+         * Implications are placed in a row on the top border of the node by default. Once dragged, they keep 
+         * their position relative to the node (`diagram.implications`). The tether makes clear, which node an
+         * implication belongs to if it is placed further away. It is drawn behind the node and the circle, so it
+         * remains invisible as long as the implication is attached to the border.
+         * 
+         * The icon is drawn as SVG text or image (not HTML) so it is included in PNG exports too.
+         * 
+         * @param {object} oNode
+         * @param {{x: number, y: number, width: number, height: number}} oRect
+         * @param {string} sNodeColor
+         * @param {string} sFontFamily
+         * @return {{nodes: object[], edges: object[]}}
+         */
+        _buildImplicationCells: function (oNode, oRect, sNodeColor, sFontFamily) {
+            var oEditor = this;
+            var oResult = { nodes: [], edges: [] };
+            var aImplications = Array.isArray(oNode.implications) ? oNode.implications : [];
+            var oPositions = (isPlainObject(oNode.diagram) && isPlainObject(oNode.diagram.implications)) ? oNode.diagram.implications : {};
+            // Keep the default row away from the tip of pointed shapes
+            var iInset = IMPLICATION_INSET + (!this._isGroup(oNode) && oNode.shape === 'start' ? NODE_TIP : 0);
+            var iIconSize = 12;
+            aImplications.forEach(function (oImpl, iIdx) {
+                if (!oImpl || !oImpl.alias) {
+                    return;
+                }
+                var oSaved = oPositions[oImpl.alias];
+                var oRel = (isPlainObject(oSaved) && typeof oSaved.x === 'number' && typeof oSaved.y === 'number')
+                    ? { x: oSaved.x, y: oSaved.y }
+                    : { x: oRect.width - iInset - (aImplications.length - 1 - iIdx) * IMPLICATION_PITCH, y: 0 };
+                var sColor = oImpl.color || COLOR_IMPLICATION;
+                var oGlyphAttrs = { text: '' };
+                var oSvgAttrs = { href: '', width: 0, height: 0 };
+                if (oImpl.icon && isSvgIcon(oImpl.icon, oImpl.icon_set)) {
+                    oSvgAttrs = { href: svgImageUrl(oImpl.icon, sColor), x: IMPLICATION_RADIUS - iIconSize / 2, y: IMPLICATION_RADIUS - iIconSize / 2, width: iIconSize, height: iIconSize, pointerEvents: 'none' };
+                } else {
+                    var oGlyph = oImpl.icon
+                        ? oEditor._getIconGlyph(oImpl.icon)
+                        : { char: String(oImpl.name || oImpl.alias).charAt(0).toUpperCase(), family: sFontFamily, weight: '700' };
+                    oGlyphAttrs = {
+                        text: oGlyph.char, refX: '50%', refY: '50%', textAnchor: 'middle', textVerticalAnchor: 'middle',
+                        fontFamily: oGlyph.family, fontWeight: oGlyph.weight, fontSize: oImpl.icon ? 11 : 10, fill: sColor, pointerEvents: 'none'
+                    };
+                }
+                var sCellId = implicationCellId(oNode.alias, oImpl.alias);
+                oResult.nodes.push({
+                    id: sCellId,
+                    shape: SHAPE_IMPLICATION,
+                    x: oRect.x + oRel.x - IMPLICATION_RADIUS,
+                    y: oRect.y + oRel.y - IMPLICATION_RADIUS,
+                    width: 2 * IMPLICATION_RADIUS,
+                    height: 2 * IMPLICATION_RADIUS,
+                    // Above the node and the members of groups
+                    zIndex: 110,
+                    data: { implication: oImpl.alias, owner: oNode.alias, rel: oRel },
+                    attrs: {
+                        body: { fill: '#ffffff', stroke: sNodeColor, strokeOpacity: 0.6, strokeWidth: 1.2 },
+                        glyph: oGlyphAttrs,
+                        svg: oSvgAttrs
+                    }
+                });
+                oResult.edges.push({
+                    id: 'tether:' + sCellId,
+                    shape: 'edge',
+                    // Behind nodes: the tether is only visible between the node and a detached implication
+                    zIndex: 45,
+                    data: { tether: true },
+                    source: { cell: nodeCellId(oNode.alias), anchor: { name: 'center' }, connectionPoint: { name: 'boundary' } },
+                    target: { cell: sCellId, anchor: { name: 'center' }, connectionPoint: { name: 'boundary' } },
+                    router: { name: 'normal' },
+                    connector: { name: 'normal' },
+                    attrs: {
+                        line: { stroke: COLOR_TETHER, strokeWidth: 1, strokeDasharray: '2 3', sourceMarker: null, targetMarker: null, pointerEvents: 'none' },
+                        wrap: { pointerEvents: 'none' }
+                    }
+                });
+            });
+            return oResult;
+        },
+
+        /**
+         * Adds a tooltip with name and description to every implication of a rendered node
+         * 
+         * @param {object} oNode
+         */
+        _renderImplicationTooltips: function (oNode) {
+            var oEditor = this;
+            (oNode.implications || []).forEach(function (oImpl) {
+                var oCell = oImpl && oImpl.alias ? oEditor._x6.getCellById(implicationCellId(oNode.alias, oImpl.alias)) : null;
+                var oView = oCell ? oEditor._x6.findViewByCell(oCell) : null;
+                if (!oView) {
+                    return;
+                }
+                var domTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+                domTitle.textContent = (oImpl.name || oImpl.alias) + (oImpl.description ? '\n' + oImpl.description : '');
+                oView.container.appendChild(domTitle);
+            });
+        },
+
         _buildNodeCell: function (oNode, oRect) {
             var bGroup = this._isGroup(oNode);
             var sColor = oNode.color || (bGroup ? COLOR_GROUP : COLOR_DEFAULT);
@@ -3044,6 +3250,14 @@
                 var aNodeCells = this._graphModel.nodes.map(function (oNode) {
                     return oEditor._buildNodeCell(oNode, oRects[oNode.alias]);
                 });
+                var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';
+                var aTethers = [];
+                this._graphModel.nodes.forEach(function (oNode) {
+                    var sNodeColor = oNode.color || (oEditor._isGroup(oNode) ? COLOR_GROUP : COLOR_DEFAULT);
+                    var oImplCells = oEditor._buildImplicationCells(oNode, oRects[oNode.alias], sNodeColor, sFontFamily);
+                    aNodeCells = aNodeCells.concat(oImplCells.nodes);
+                    aTethers = aTethers.concat(oImplCells.edges);
+                });
                 // Remove the edges first: X6 complains about edges, whose nodes disappear before them
                 oGraph.removeCells(oGraph.getEdges());
                 oGraph.fromJSON({ cells: aNodeCells });
@@ -3064,6 +3278,17 @@
                             oParent.addChild(oCell);
                         }
                     }
+                    // Implications move together with their node too
+                    (oNode.implications || []).forEach(function (oImpl) {
+                        var oImplCell = oCell && oImpl && oImpl.alias ? oGraph.getCellById(implicationCellId(oNode.alias, oImpl.alias)) : null;
+                        if (oImplCell) {
+                            oCell.addChild(oImplCell);
+                        }
+                    });
+                    oEditor._renderImplicationTooltips(oNode);
+                });
+                aTethers.forEach(function (oTether) {
+                    oGraph.addEdge(oTether);
                 });
                 this._graphModel.edges.forEach(function (oEdge) {
                     var oFrom = oGraph.getCellById(nodeCellId(oEdge.from_node_alias));

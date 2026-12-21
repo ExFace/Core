@@ -3,10 +3,12 @@ namespace exface\Core\Workflows\Nodes;
 
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\CommonLogic\Workflows\AbstractGraphNode;
+use exface\Core\CommonLogic\Workflows\AbstractNodeGraph;
 use exface\Core\CommonLogic\Workflows\AcceptsAnyUxonPropertyTrait;
 use exface\Core\DataTypes\NodeShapeDataType;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Interfaces\Workflows\GraphPortInterface;
+use exface\Core\Workflows\Implications\SketchImplication;
 use exface\Core\Workflows\Ports\SketchPort;
 
 /**
@@ -21,6 +23,9 @@ use exface\Core\Workflows\Ports\SketchPort;
  * If no ports are defined, the node gets one in-port `in` on the left and one out-port `out` on the right. 
  * Ports are small dots on the border, that can only be connected from the outside - see `SketchPort`. 
  * Groups and loops use gates instead - see `SketchGate`.
+ * 
+ * Use `implications` to plan things the node causes besides the regular flow - e.g. notifications or locked 
+ * data. They are shown as small circles with an icon attached to the node - see `SketchImplication`.
  * 
  * Sketch nodes accept any other UXON property too, even if it has no effect. This allows to draft
  * the UXON model of a future node prototype right in the placeholder: unknown properties are kept
@@ -46,6 +51,22 @@ use exface\Core\Workflows\Ports\SketchPort;
  *  
  * ```
  * 
+ * ### Step with implications
+ * 
+ * A node, that closes a ticket. Closing notifies the customer and locks the ticket for further changes.
+ * 
+ * ```json
+ * {
+ *     "name": "Close ticket",
+ *     "icon": "check",
+ *     "implications": [
+ *         {"name": "Notify customer", "icon": "envelope", "description": "Email to the reporter of the ticket"},
+ *         {"name": "Lock ticket", "icon": "lock", "description": "The ticket cannot be changed anymore"}
+ *     ]
+ * }
+ *  
+ * ```
+ * 
  * @author Andrej Kabachnik
  *
  */
@@ -66,6 +87,10 @@ class SketchNode extends AbstractGraphNode
     private ?UxonObject $portsUxon = null;
     
     private ?array $ports = null;
+    
+    private ?UxonObject $implicationsUxon = null;
+    
+    private ?array $implications = null;
     
     /**
      * 
@@ -334,6 +359,67 @@ class SketchNode extends AbstractGraphNode
     }
     
     /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\CommonLogic\Workflows\AbstractGraphNode::getImplications()
+     */
+    public function getImplications() : array
+    {
+        if ($this->implications === null) {
+            $implications = [];
+            if ($this->implicationsUxon !== null) {
+                $taken = [];
+                foreach ($this->implicationsUxon->getPropertiesAll() as $uxon) {
+                    if (! $uxon instanceof UxonObject) {
+                        continue;
+                    }
+                    $alias = $uxon->getProperty('alias');
+                    if ($alias === null || $alias === '') {
+                        // Implications are positioned by alias, so give them a stable one right away
+                        $uxon = $uxon->copy();
+                        $uxon->setProperty('alias', AbstractNodeGraph::generateAlias($uxon->getProperty('name') ?? 'implication', $taken));
+                    }
+                    $implication = new SketchImplication($this, $uxon);
+                    if (in_array(mb_strtolower($implication->getAlias()), $taken, true)) {
+                        throw new NodeGraphValidationError($this->getGraph(), $this->getWorkbench()->getCoreApp()->getTranslator()->translate('WORKFLOWS.ERROR.DUPLICATE_IMPLICATION_ALIAS', [
+                            '%node%' => $this->getName(),
+                            '%implication%' => $implication->getAlias()
+                        ]));
+                    }
+                    $taken[] = mb_strtolower($implication->getAlias());
+                    $implications[] = $implication;
+                }
+            }
+            $this->implications = $implications;
+        }
+        return $this->implications;
+    }
+    
+    /**
+     * Things this node causes besides the regular flow - shown as small circles with an icon next to the node.
+     * 
+     * Use implications to plan side effects of future node prototypes: e.g. notifications being sent or 
+     * data being locked. Hover over an implication in the editor to see its name and description. Drag it
+     * to place it somewhere else around the node. It always moves together with its node.
+     * 
+     * Each implication needs an `alias`, that is unique within this node. It is generated from the `name` 
+     * if not set.
+     * 
+     * @uxon-property implications
+     * @uxon-type \exface\Core\Workflows\Implications\SketchImplication[]
+     * @uxon-template [{"name": "", "icon": "", "description": ""}]
+     * 
+     * @param UxonObject|NULL $arrayOfImplications
+     * @return SketchNode
+     */
+    public function setImplications(?UxonObject $arrayOfImplications) : SketchNode
+    {
+        $this->implicationsUxon = $arrayOfImplications;
+        $this->implications = null;
+        return $this;
+    }
+    
+    /**
      * Adds the shape for the editor if it differs from the regular rounded one - even if it is only a default
      * 
      * {@inheritDoc}
@@ -376,6 +462,13 @@ class SketchNode extends AbstractGraphNode
             $ports[] = $port->exportUxonObject()->toArray();
         }
         $uxon->setProperty($this->getPortsUxonPropertyName(), $ports);
+        $implications = [];
+        foreach ($this->getImplications() as $implication) {
+            $implications[] = $implication->exportUxonObject()->toArray();
+        }
+        if (! empty($implications)) {
+            $uxon->setProperty('implications', $implications);
+        }
         return $this->exportCustomUxonProperties($uxon);
     }
 }

@@ -17,7 +17,10 @@ use exface\Core\Interfaces\WorkbenchDependantInterface;
  * - `class` - the PHP class of the node prototype
  * - `attributes` - the data of the storage record behind the node. This is also the prefill/input
  * data for the editor dialog of the node.
- * - `diagram` - presentation information like position and size
+ * - `diagram` - presentation information like position and size. Positions of implications relative to the
+ * node are stored here too: `{"implications": {"<implication_alias>": {"x": 200, "y": 0}}}`
+ * - `implications` - read-only list of implications for the NodeEditor unless the prototype makes them 
+ * configurable (e.g. the `SketchNode`)
  * 
  * @author Andrej Kabachnik
  *
@@ -91,6 +94,13 @@ interface GraphNodeInterface extends WorkbenchDependantInterface, iCanBeConverte
      * @return bool
      */
     public function hasPort(string $alias) : bool;
+    
+    /**
+     * Returns the implications of this node: things it causes, that are shown next to it - e.g. notifications
+     * 
+     * @return GraphImplicationInterface[]
+     */
+    public function getImplications() : array;
     
     /**
      * Returns the alias of the group node, that contains this node, or NULL if it is not part of a group

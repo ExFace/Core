@@ -66,3 +66,12 @@ Set `icon` in a gate to replace its default icon. Icons can be names of the faca
 - Override `getGroupKind()` if the editor should draw the group in a special way (e.g. `loop`).
 
 The NodeEditor reads `gates` and `gate_icons` from the exported node data, draws all gates as bubbles and reserves a lane for them inside the group. The bubble size is set by `GATE_RADIUS` in `exfNodeEditor.js`.
+
+## Implications
+
+Implications (`GraphImplicationInterface`) are things a node causes besides the regular flow - e.g. notifications being sent or data being locked. They are not nodes: they cannot be connected by edges and always belong to their node. The NodeEditor draws them as small circles with an icon, that move and are deleted together with their node.
+
+- `GraphNodeInterface::getImplications()` returns them. `AbstractGraphNode` exports them for the editor as `implications` in the node data and has none by default.
+- Implications are only *configurable* if the node prototype has a `setImplications()` method - like the `SketchNode`, which accepts `SketchImplication`s to plan implications of future prototypes. Other prototypes produce `GenericImplication`s from their own configuration (e.g. a state machine state with notifications) and ignore the `implications` sent back by the editor.
+- Each implication has an `alias`, that is unique within its node. Sketch implications without alias get one generated from their name.
+- Their position relative to the node is presentation data of the node: `diagram.implications.<alias>` = `{"x": ..., "y": ...}` (center of the circle relative to the top left corner of the node). Implications without position are placed in a row on the top border of the node.

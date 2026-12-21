@@ -24,6 +24,15 @@ Simple nodes have small `ports`, groups and loops have big `gates` with an icon 
 - Right-clicking a port or gate opens a menu to move it to another side of its node. The change is applied to the `ports` or `gates` of the node (and its stored configuration) and passed through `node/render` like every other node change, so it can be undone.
 - The icon inside a gate is its `icon`, the default of its group (`gate_icons` in the node data) or the first letter of its name.
 
+## Implications
+
+[Implications](../../Workflows/index.md#implications) of a node are drawn as small circles with an icon (or the first letter of their name). They are deliberately secondary to the flow: small, white with a thin outline in the color of their node and a muted icon. Hovering highlights them and shows their name and description.
+
+- By default they sit in a row on the top border of their node (right-aligned). Dragging one places it anywhere around the node - the position is saved relative to the node in its `diagram.implications`. A dotted tether shows, which node an implication belongs to once it is detached from the border.
+- They are embedded into their node (X6 `addChild()`), so they move together with it. They are rebuilt from the node data on every render, so deleting a node deletes its implications.
+- Implications cannot be selected or connected. Clicking one selects its node, double-clicking opens the editor of the node and right-clicking opens the menu of the node.
+- The regular edge router ignores them (`excludeShapes`), so edges do not route around them.
+
 ## Copying and pasting entire graphs
 
 The toolbar has two buttons to share a whole graph as JSON:

@@ -15,7 +15,8 @@ use exface\Core\Uxon\NodeGraphSchema;
  * 
  * Common UXON properties of all nodes are `alias`, `name`, `description`, `group_parent_alias`,
  * `attributes` and `diagram`. Everything else is prototype-specific configuration and is
- * exported via `exportUxonConfig()`.
+ * exported via `exportUxonConfig()`. Implications (`getImplications()`) are always exported as 
+ * `implications` for the editor, but are only imported if the prototype has a `setImplications()` method.
  * 
  * @author Andrej Kabachnik
  *
@@ -100,6 +101,10 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     {
         // The class is handled by the factory, other read-only properties are only there for the editor
         $skip_property_names = array_merge($skip_property_names, static::READ_ONLY_PROPERTIES);
+        // Implications are exported for the editor, but only configurable if the prototype has a setter for them
+        if (! method_exists($this, 'setImplications')) {
+            $skip_property_names[] = 'implications';
+        }
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -352,6 +357,17 @@ abstract class AbstractGraphNode implements GraphNodeInterface
     }
     
     /**
+     * Nodes have no implications by default - prototypes producing implications override this method
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphNodeInterface::getImplications()
+     */
+    public function getImplications() : array
+    {
+        return [];
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::exportUxonObject()
@@ -383,6 +399,14 @@ abstract class AbstractGraphNode implements GraphNodeInterface
         }
         if (! empty($gateIcons)) {
             $uxon->setProperty('gate_icons', $gateIcons);
+        }
+        // Implications are always exported for the editor - even if they are not part of the configuration
+        $implications = [];
+        foreach ($this->getImplications() as $implication) {
+            $implications[] = $implication->exportUxonObject()->toArray();
+        }
+        if (! empty($implications)) {
+            $uxon->setProperty('implications', $implications);
         }
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);

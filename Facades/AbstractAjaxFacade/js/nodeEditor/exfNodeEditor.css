@@ -113,6 +113,10 @@
 .exf-nodeeditor .exf-ne-gate-circle.exf-ne-magnet-available,
 .exf-nodeeditor .exf-ne-gate-circle.exf-ne-magnet-adsorbed,
 .exf-nodeeditor .exf-ne-gate-circle:hover { fill: #ede9fe; stroke: var(--exf-ne-accent); stroke-width: 3; }
+/* Implications are secondary: muted until hovered */
+.exf-nodeeditor .exf-ne-implication-circle { filter: drop-shadow(0 1px 1px rgba(15, 23, 42, .12)); transition: stroke-opacity .15s; }
+.exf-nodeeditor .exf-ne-implication-circle:hover { stroke: var(--exf-ne-accent); stroke-opacity: 1; stroke-width: 2; }
+.exf-ne-prop ul.exf-ne-ports li > i { color: var(--exf-ne-muted); width: 1.2em; text-align: center; }
 .exf-nodeeditor .x6-widget-snapline { color: var(--exf-ne-accent); }
 .exf-nodeeditor .x6-widget-selection-rubberband { border-color: var(--exf-ne-accent); background-color: #7c3aed14; }
 
