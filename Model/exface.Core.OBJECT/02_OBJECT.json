@@ -87,9 +87,9 @@
         {
             "_EXPORT_SUMMARY": "Meta Object [exface.Core.OBJECT]",
             "CREATED_ON": "2007-01-01 00:00:00",
-            "MODIFIED_ON": "2026-01-07 11:26:35",
+            "MODIFIED_ON": "2026-12-21 17:47:57",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
-            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x11eba2828d04fc0aa282025041000001",
             "UID": "0x31350000000000000000000000000000",
             "READABLE_FLAG": 1,
             "WRITABLE_FLAG": 1,
@@ -488,6 +488,9 @@
                                             {
                                                 "action_alias": "exface.Core.ShowObjectEditDialog",
                                                 "bind_to_double_click": true
+                                            },
+                                            {
+                                                "action_alias": "exface.Core.BehaviorGraphDialog"
                                             },
                                             {
                                                 "action_alias": "exface.Core.ShowObjectCopyDialog"

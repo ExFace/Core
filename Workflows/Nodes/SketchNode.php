@@ -209,7 +209,7 @@ class SketchNode extends AbstractGraphNode
     }
     
     /**
-     * Returns the outline of the node in the diagram: `rounded` (default), `start` or `end`
+     * Returns the outline of the node in the diagram: `rounded` (default), `rect`, `start` or `end`
      * 
      * @return string
      */
@@ -232,6 +232,7 @@ class SketchNode extends AbstractGraphNode
      * Outline of the node in the diagram - e.g. to make start and end nodes easy to recognize
      * 
      * - `rounded` (default) - a rectangle with rounded corners
+     * - `rect` - a rectangle with (almost) sharp corners: use it for things, that are not steps of a process - e.g. states
      * - `start` - pointed to the right like an arrow: use it for nodes, that start a workflow
      * - `end` - pointed to the left: use it for nodes, that end a workflow
      * 
@@ -240,7 +241,7 @@ class SketchNode extends AbstractGraphNode
      * See `NodeShapeDataType` for the list of available shapes.
      * 
      * @uxon-property shape
-     * @uxon-type [rounded,start,end]
+     * @uxon-type [rounded,rect,start,end]
      * @uxon-default rounded
      * 
      * @param string|NULL $value

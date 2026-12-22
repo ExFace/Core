@@ -29,7 +29,8 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
     const COMMON_PROPERTIES = ['class', 'name', 'description', 'from_node_alias', 'from_port_alias', 'to_node_alias', 'to_port_alias', 'attributes', 'diagram'];
     
     /**
-     * Read-only properties - they are ignored when importing UXON
+     * Read-only properties - they are ignored when importing UXON. The `editable` flag is also ignored unless
+     * the prototype has a `setEditable()` method - see `importUxonObject()`.
      */
     const READ_ONLY_PROPERTIES = ['class'];
     
@@ -83,6 +84,11 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
     {
         // The class is handled by the factory
         $skip_property_names = array_merge($skip_property_names, self::READ_ONLY_PROPERTIES);
+        // The editor sends the `editable` flag of every edge back, but only some prototypes can be told whether
+        // they are editable. For all others, it is derived from their configuration.
+        if (! method_exists($this, 'setEditable')) {
+            $skip_property_names[] = 'editable';
+        }
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -312,6 +318,17 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
     }
     
     /**
+     * Edges are editable by default - prototypes override this if there is nothing to edit
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphEdgeInterface::isEditable()
+     */
+    public function isEditable() : bool
+    {
+        return true;
+    }
+    
+    /**
      * 
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\iCanBeConvertedToUxon::exportUxonObject()
@@ -333,6 +350,9 @@ abstract class AbstractGraphEdge implements GraphEdgeInterface
         $uxon->setProperty('to_port_alias', $this->getToPortAlias());
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);
+        }
+        if (! $this->isEditable()) {
+            $uxon->setProperty('editable', false);
         }
         // Omit empty objects as they would be exported as empty JSON arrays
         if (! $this->getAttributes()->isEmpty()) {

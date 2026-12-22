@@ -6,12 +6,14 @@ use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
 use exface\Core\Factories\WorkflowFactory;
-use exface\Core\Interfaces\Selectors\WorkflowSelectorInterface;
+use exface\Core\Interfaces\Selectors\SelectorInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Interfaces\Workflows\EndNodeInterface;
 use exface\Core\Interfaces\Workflows\GraphEdgeInterface;
 use exface\Core\Interfaces\Workflows\GraphGateInterface;
+use exface\Core\Interfaces\Workflows\GraphLayoutRulesInterface;
 use exface\Core\Interfaces\Workflows\GraphNodeInterface;
+use exface\Core\Interfaces\Workflows\NodeEditorOptionsInterface;
 use exface\Core\Interfaces\Workflows\NodeGraphInterface;
 use exface\Core\Interfaces\Workflows\StartNodeInterface;
 use exface\Core\Uxon\NodeGraphSchema;
@@ -42,11 +44,16 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
      */
     const COMMON_PROPERTIES = ['class', 'selector', 'name', 'description', 'attributes', 'nodes', 'edges', 'diagram'];
     
+    /**
+     * Read-only properties exported for the NodeEditor - they are ignored when importing UXON
+     */
+    const READ_ONLY_PROPERTIES = ['class', 'selector', 'editor_options', 'layout'];
+    
     const ALIAS_MAX_LENGTH = 100;
     
     private WorkbenchInterface $workbench;
     
-    private ?WorkflowSelectorInterface $selector = null;
+    private ?SelectorInterface $selector = null;
     
     private ?string $name = null;
     
@@ -76,9 +83,9 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
     /**
      * 
      * @param WorkbenchInterface $workbench
-     * @param WorkflowSelectorInterface|NULL $selector
+     * @param SelectorInterface|NULL $selector
      */
-    public function __construct(WorkbenchInterface $workbench, ?WorkflowSelectorInterface $selector = null)
+    public function __construct(WorkbenchInterface $workbench, ?SelectorInterface $selector = null)
     {
         $this->workbench = $workbench;
         $this->selector = $selector;
@@ -101,9 +108,9 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
      */
     public function importUxonObject(UxonObject $uxon, array $skip_property_names = array())
     {
-        // The class is handled by the factory and the selector is managed by the prototype
-        $skip_property_names[] = 'class';
-        $skip_property_names[] = 'selector';
+        // The class is handled by the factory and the selector is managed by the prototype. Editor options
+        // are defined by the prototype too.
+        $skip_property_names = array_merge($skip_property_names, self::READ_ONLY_PROPERTIES);
         $this->importUxonObjectViaTrait($uxon, $skip_property_names);
     }
     
@@ -122,20 +129,47 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
      * {@inheritDoc}
      * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::getSelector()
      */
-    public function getSelector() : ?WorkflowSelectorInterface
+    public function getSelector() : ?SelectorInterface
     {
         return $this->selector;
     }
     
     /**
      * 
-     * @param WorkflowSelectorInterface|NULL $selector
+     * @param SelectorInterface|NULL $selector
      * @return AbstractNodeGraph
      */
-    protected function setSelector(?WorkflowSelectorInterface $selector) : AbstractNodeGraph
+    protected function setSelector(?SelectorInterface $selector) : AbstractNodeGraph
     {
         $this->selector = $selector;
         return $this;
+    }
+    
+    /**
+     * Returns the options for the NodeEditor: what users can do with the graph
+     * 
+     * The options are exported as read-only `editor_options` for the editor - only those differing from the
+     * defaults. By default, everything is allowed and the editor renders only the changed node or edge. Override 
+     * this method to restrict the editor - e.g. if nodes and edges are derived from the configuration of another 
+     * model component.
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::getEditorOptions()
+     */
+    public function getEditorOptions() : NodeEditorOptionsInterface
+    {
+        return new NodeEditorOptions();
+    }
+    
+    /**
+     * Returns the default layout: a left-to-right flow without special rules - override to adjust it to the prototype
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\NodeGraphInterface::getLayoutRules()
+     */
+    public function getLayoutRules() : GraphLayoutRulesInterface
+    {
+        return new GraphLayoutRules();
     }
     
     /**
@@ -834,6 +868,16 @@ abstract class AbstractNodeGraph implements NodeGraphInterface
         $uxon->setProperty('name', $this->getName());
         if ($this->description !== null) {
             $uxon->setProperty('description', $this->description);
+        }
+        // Only options differing from the defaults are exported for the editor
+        $editorOptions = $this->getEditorOptions()->exportUxonObject();
+        if (! $editorOptions->isEmpty()) {
+            $uxon->setProperty('editor_options', $editorOptions);
+        }
+        // Only rules differing from the defaults are exported
+        $layout = $this->getLayoutRules()->exportUxonObject();
+        if (! $layout->isEmpty()) {
+            $uxon->setProperty('layout', $layout);
         }
         foreach ($this->exportUxonConfig()->getPropertiesAll() as $prop => $val) {
             $uxon->setProperty($prop, $val);

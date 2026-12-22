@@ -63,7 +63,7 @@ class StateMachineState implements iHaveIcon
     
     private $startState = null;
     
-    private $endState = false;
+    private $endState = null;
     
     private $showIcon = null;
     
@@ -672,15 +672,45 @@ class StateMachineState implements iHaveIcon
      */
     public function isEndState() : bool
     {
-        return $this->endState;
+        return $this->endState ?? static::isEndStateByTransitions($this->transitions, $this->getStateId());
     }
     
     /**
-     * Set to TRUE if this is an end-state
+     * Returns TRUE if the given transitions do not lead to any other state - only to the state itself
+     * 
+     * `NULL` means, that transitions were not restricted at all (i.e. transitions to all states are allowed),
+     * so this is never an end state. An empty list or a list with only self-transitions makes an end state.
+     * Accepts the regular `[target_state_id => action_or_name]` notation as well as the legacy list of state ids.
+     * 
+     * @param array|NULL $transitions
+     * @param string|int $stateId
+     * @return bool
+     */
+    public static function isEndStateByTransitions(?array $transitions, $stateId) : bool
+    {
+        if ($transitions === null) {
+            return false;
+        }
+        $isList = array_keys($transitions) === range(0, count($transitions) - 1);
+        foreach ($transitions as $key => $value) {
+            $targetId = $isList ? $value : $key;
+            if ((string) $targetId !== (string) $stateId) {
+                return false;
+            }
+        }
+        return true;
+    }
+    
+    /**
+     * Set to TRUE if this is an end-state - by default, states without transitions to other states are end-states
+     * 
+     * If not set explicitly, a state is an end-state if it has `transitions` and none of them leads to another
+     * state - e.g. `"transitions": {}` or only a self-transition like `"transitions": {"100": ""}`. States without
+     * `transitions` allow transitions to all states and are no end-states. Set to `false` to prevent this
+     * auto-detection.
      * 
      * @uxon-property end_state
      * @uxon-type boolean 
-     * @uxon-default false
      * 
      * @param bool $value
      * @return StateMachineState

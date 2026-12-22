@@ -1,6 +1,7 @@
 <?php
 namespace exface\Core\Facades\AbstractAjaxFacade\Elements;
 
+use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 use exface\Core\Interfaces\Actions\ActionInterface;
 use exface\Core\Widgets\Button;
 use exface\Core\Widgets\NodeEditor;
@@ -90,6 +91,8 @@ trait NodeEditorTrait
         }
         $canEditJs = json_encode($canEdit);
         $initialValueJs = json_encode($this->getNodeEditorInitialSelector());
+        $facade = $this->getFacade();
+        $semanticColorsJs = json_encode(($facade instanceof AbstractAjaxFacade) ? $facade->getSemanticColors() : [], JSON_FORCE_OBJECT);
         
         return <<<JS
 
@@ -112,6 +115,7 @@ trait NodeEditorTrait
         readOnly: {$readOnlyJs},
         translations: {$translationsJs},
         canEdit: {$canEditJs},
+        semanticColors: {$semanticColorsJs},
         api: function(sRoute, oPayload) {
             return new Promise(function(fnResolve, fnReject) {
                 $.ajax({

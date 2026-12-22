@@ -67,9 +67,9 @@
         {
             "_EXPORT_SUMMARY": "Workflow: Edit [WorkflowNodeEditorDialog]",
             "CREATED_ON": "2026-12-17 16:18:01",
-            "MODIFIED_ON": "2026-12-17 16:18:01",
+            "MODIFIED_ON": "2026-12-22 11:27:52",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
-            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x11eba2828d04fc0aa282025041000001",
             "UID": "0x11f1bf100c7aa9a0bf10025041000001",
             "OBJECT": "0x11f18b13a88ce7968b13025041000001",
             "ACTION_PROTOTYPE": "exface/core/Actions/ShowDialog.php",
@@ -78,7 +78,8 @@
             "SHORT_DESCRIPTION": "",
             "CONFIG_UXON": {
                 "alias": "exface.Core.ShowDialog",
-                "icon": "sitemap",
+                "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>workflow</title><circle cx=\"5\" cy=\"4\" r=\"3\"/><path d=\"M5 2.9H16A4.35 4.35 0 0 1 16 11.6H8.5A1.1 1.1 0 0 1 8.5 9.4H16A2.15 2.15 0 0 0 16 5.1H5Z\"/><circle cx=\"20\" cy=\"18\" r=\"3\"/><rect x=\"11\" y=\"17.1\" width=\"6.5\" height=\"1.8\"/><path fill-rule=\"evenodd\" d=\"M1.5 18a5 5 0 1 0 10 0a5 5 0 1 0-10 0ZM3.5 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z\"/></svg>",
+                "icon_set": "svg",
                 "input_rows_min": 1,
                 "input_rows_max": 1,
                 "dialog": {

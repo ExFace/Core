@@ -33,6 +33,29 @@ Simple nodes have small `ports`, groups and loops have big `gates` with an icon 
 - Implications cannot be selected or connected. Clicking one selects its node, double-clicking opens the editor of the node and right-clicking opens the menu of the node.
 - The regular edge router ignores them (`excludeShapes`), so edges do not route around them.
 
+## Editor options and edge labels
+
+Graphs can restrict the editor via `editor_options` in the graph data (see [behavior graphs](../../Workflows/index.md#graphs-of-behaviors-and-other-model-components)):
+
+- `draw_edges`, `delete_edges`, `add_nodes`, `delete_nodes` - `false` disables the corresponding tools, shortcuts and context menu items. Without `add_nodes` the node library is hidden.
+- `render_graph_on_change` - after applying a node, edge or graph dialog the editor sends the whole model to `workflow/render` and replaces the graph with the result. Use it if the server derives nodes, ports or edges from each other.
+- Edges with `editable: false` cannot be opened in the edge editor.
+- Selected edges are covered by their waypoint tools, which swallow the second click of a double-click. The editor catches it in the capture phase (`mousedown` with `detail: 2`) and opens the edge editor instead of adding a waypoint.
+
+Edges with an `icon` show it in a small bubble in the middle followed by the wrapped name of the edge. Unknown icons fall back to a default icon. The automatic layout reserves space for edge labels.
+
+## Automatic layout
+
+The automatic layout (on "Auto layout" and when a graph without positions is opened) uses Dagre and the layout rules of the graph prototype - `layout` in the graph data, see `NodeGraphInterface::getLayoutRules()` and `GraphLayoutRules`:
+
+- `direction` - `LR` or `TB`. The default direction of the editor; choosing a direction in the toolbar overrides it.
+- `start_nodes_first` / `end_nodes_last` - start/end nodes (`shape` `start`/`end`) get a column of their own before/after all other nodes. Each of them is placed close to the nodes it is connected to.
+- `port_order: by_position` - ports on each side of a node are sorted by the position of the nodes they are connected to, so edges do not cross right next to the node. The order is computed on every rendering - it is not saved.
+- `avoid_edge_overlaps` - after X6 routed the edges (`manhattan`), `nudgeRoutes()` moves overlapping parts of different edges to parallel lanes (`EDGE_LANE_SPACING`). Segments at ports get a short jog, so edges ending at the same port only meet right in front of it. Edge labels are then moved along their edges to avoid other labels and nodes. Both only affect the canvas: they are recomputed on every rendering, restored while dragging nodes and never saved. Edges with manual waypoints are not changed.
+- `node_spacing`, `rank_spacing` - distances between nodes across and along the flow.
+
+Edges can still cross - Dagre minimizes crossings, but graphs with many back-edges (e.g. rollbacks in state machines) cannot be drawn without them.
+
 ## Copying and pasting entire graphs
 
 The toolbar has two buttons to share a whole graph as JSON:

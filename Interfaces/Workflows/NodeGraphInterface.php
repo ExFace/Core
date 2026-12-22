@@ -4,7 +4,7 @@ namespace exface\Core\Interfaces\Workflows;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Interfaces\DataSources\DataTransactionInterface;
 use exface\Core\Interfaces\iCanBeConvertedToUxon;
-use exface\Core\Interfaces\Selectors\WorkflowSelectorInterface;
+use exface\Core\Interfaces\Selectors\SelectorInterface;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
 
 /**
@@ -29,6 +29,7 @@ use exface\Core\Interfaces\WorkbenchDependantInterface;
  * - `nodes` - complete list of nodes. Each item is the UXON of a node prototype + `class` and `attributes`
  * - `edges` - complete list of edges. Each item is the UXON of an edge prototype + `class` and `attributes`
  * - `diagram` - graph-level presentation data
+ * - `editor_options` and `layout` - read-only options for the editor and its automatic layout (see `getLayoutRules()`)
  * 
  * Edges reference nodes and ports by their graph-local aliases - never by storage UIDs. This allows
  * to work with unsaved nodes. 
@@ -41,9 +42,11 @@ interface NodeGraphInterface extends WorkbenchDependantInterface, iCanBeConverte
     /**
      * Returns the global selector of this graph or NULL if it was not saved yet
      * 
-     * @return WorkflowSelectorInterface|NULL
+     * The type of the selector depends on the prototype: e.g. a `WorkflowSelector` for core workflows or a `BehaviorSelector` for graphs of behaviors - see `WorkflowFactory::createNodeGraph()`.
+     * 
+     * @return SelectorInterface|NULL
      */
-    public function getSelector() : ?WorkflowSelectorInterface;
+    public function getSelector() : ?SelectorInterface;
     
     /**
      * Returns TRUE if the graph was not saved to its storage yet
@@ -150,6 +153,27 @@ interface NodeGraphInterface extends WorkbenchDependantInterface, iCanBeConverte
      * @return UxonObject|NULL
      */
     public function getButtonToEditEdge() : ?UxonObject;
+    
+    /**
+     * Returns the options for the NodeEditor: what users can do with this graph
+     * 
+     * Exported for the editor as `editor_options` in the graph model. Graphs, whose nodes and edges are derived 
+     * from the configuration of another model component, restrict the editor - e.g. to prevent users from 
+     * drawing edges.
+     * 
+     * @return NodeEditorOptionsInterface
+     */
+    public function getEditorOptions() : NodeEditorOptionsInterface;
+    
+    /**
+     * Returns the rules for the automatic layout of this graph in the NodeEditor
+     * 
+     * Exported for the editor as `layout` in the graph model. Different prototypes need different layouts - e.g.
+     * a state machine puts its start and end states at the very beginning and end of the flow.
+     * 
+     * @return GraphLayoutRulesInterface
+     */
+    public function getLayoutRules() : GraphLayoutRulesInterface;
     
     /**
      * Replaces the inner model with the given UXON - without saving anything to the storage.

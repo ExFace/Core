@@ -29,6 +29,14 @@
  * - `onError(error)` - shows errors, `onChange(editor)` - called after every change, `onBusy(bool, route)`.
  * - `onEffects(effects)` - called after saving with the action effects (`effected_object`, `handles_changes`) of all 
  * objects changed on the server - allows other widgets to refresh.
+ * - `semanticColors` - CSS colors for semantic color names of the facade like `~ERROR` or `~OK`
+ * 
+ * The graph model may contain `editor_options` to restrict the editor (all allowed by default): `draw_edges`, 
+ * `delete_edges`, `add_nodes`, `delete_nodes`. If `render_graph_on_change` is `true`, the server renders the whole
+ * graph (route `workflow/render`) after every change made in an editor dialog - e.g. because the edges are derived
+ * from the configuration of the nodes. Edges with `editable: false` cannot be edited.
+ * 
+ * The optional `layout` of the graph model contains the rules for the automatic layout - see `layoutRulesOf()`.
  * 
  * Usage:
  * 
@@ -49,6 +57,8 @@
 
     var NODE_WIDTH = 220;
     var NODE_HEIGHT = 88;
+    // Distance between parallel edges spread apart by the layout rule `avoid_edge_overlaps`
+    var EDGE_LANE_SPACING = 20;
     var GROUP_HEADER = 40;
     var GROUP_PADDING = 24;
     var GROUP_MIN_WIDTH = 320;
@@ -77,6 +87,11 @@
     var IMPLICATION_PITCH = 26;
     var COLOR_IMPLICATION = '#475569';
     var COLOR_TETHER = '#94a3b8';
+    // Edge labels: long names are wrapped to two lines of this width, icons are drawn in a bubble of this size
+    var EDGE_LABEL_MAX_WIDTH = 160;
+    var EDGE_LABEL_LINE_HEIGHT = 12;
+    var EDGE_ICON_SIZE = 16;
+    var EDGE_ICON_DEFAULT = 'bolt';
     var COLOR_DEFAULT = '#2563eb';
     var COLOR_GROUP = '#7c3aed';
     var COLOR_EDGE = '#64748b';
@@ -96,7 +111,7 @@
         PASTE_INVALID: 'This is not the JSON of a workflow!',
         ZOOM_IN: 'Zoom in', ZOOM_OUT: 'Zoom out', FIT: 'Fit to screen', MAXIMIZE: 'Maximize', RESTORE: 'Restore size',
         LIBRARY: 'Nodes', LIBRARY_HINT: 'Drag a node onto the canvas or click it to add it.', LIBRARY_EMPTY: 'No node templates available',
-        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GATES: 'Gates', IMPLICATIONS: 'Implications', GROUP: 'Group',
+        DETAILS: 'Details', TYPE: 'Type', ALIAS: 'Alias', NAME: 'Name', DESCRIPTION: 'Description', PORTS: 'Ports', GATES: 'Gates', IMPLICATIONS: 'Implications', GROUP: 'Group', ACTION: 'Action',
         FROM: 'From', TO: 'To', VERSION: 'Version', NODES: 'Nodes', EDGES: 'Connections',
         PORT_IN: 'in', PORT_OUT: 'out',
         PORT_POSITION: 'Move port to', PORT_LEFT: 'Left', PORT_RIGHT: 'Right', PORT_TOP: 'Top', PORT_BOTTOM: 'Bottom',
@@ -246,6 +261,17 @@
     var oWrapContext = null;
 
     /**
+     * Returns the width of the text in px in the given CSS font
+     */
+    function measureText(sText, sFont) {
+        if (!oWrapContext) {
+            oWrapContext = document.createElement('canvas').getContext('2d');
+        }
+        oWrapContext.font = sFont;
+        return oWrapContext.measureText(String(sText === null || sText === undefined ? '' : sText)).width;
+    }
+
+    /**
      * Wraps text at word boundaries into at most iMaxLines lines no wider than fMaxWidth (px) in the given
      * CSS font. Words longer than a line are broken by characters. If the text does not fit, the last line
      * ends with an ellipsis. Returns the lines joined by "\n" (the format SVG text attributes understand).
@@ -292,6 +318,178 @@
             aLines.push(sLast);
         }
         return aLines.join('\n');
+    }
+
+    /**
+     * Returns the approximate size of the label of an edge for the automatic layout (Dagre `width`, `height`, `labelpos`)
+     */
+    function estimateEdgeLabelSize(oEdge) {
+        if (!oEdge || (!oEdge.name && !oEdge.icon)) {
+            return {};
+        }
+        var fTextWidth = oEdge.name ? Math.min(EDGE_LABEL_MAX_WIDTH, String(oEdge.name).length * 5.5) : 0;
+        var bTwoLines = oEdge.name && String(oEdge.name).length * 5.5 > EDGE_LABEL_MAX_WIDTH;
+        return {
+            width: fTextWidth + (oEdge.icon ? EDGE_ICON_SIZE + 5 : 0) + 16,
+            height: (bTwoLines ? 2 * EDGE_LABEL_LINE_HEIGHT : EDGE_ICON_SIZE) + 10,
+            labelpos: 'c'
+        };
+    }
+
+    /**
+     * Returns the layout rules of a graph model (`layout`) with defaults for missing options
+     * 
+     * - `direction` - `LR` (left to right) or `TB` (top to bottom)
+     * - `start_nodes_first` / `end_nodes_last` - put start/end nodes in columns of their own at the beginning/end
+     * - `port_order` - `fixed` (as in the node data) or `by_position` (sorted by the position of the connected nodes)
+     * - `avoid_edge_overlaps` - spread edges sharing segments to parallel lanes (see `nudgeRoutes()`)
+     * - `node_spacing` - space between nodes across the flow, `rank_spacing` - space between columns along the flow
+     */
+    function layoutRulesOf(oGraph) {
+        var oRules = Object.assign({
+            direction: 'LR',
+            start_nodes_first: false,
+            end_nodes_last: false,
+            port_order: 'fixed',
+            avoid_edge_overlaps: false,
+            node_spacing: 50,
+            rank_spacing: 100
+        }, isPlainObject(oGraph && oGraph.layout) ? oGraph.layout : {});
+        oRules.direction = oRules.direction === 'TB' ? 'TB' : 'LR';
+        return oRules;
+    }
+
+    /**
+     * Spreads overlapping parts of orthogonal edge routes apart, so edges do not share segments
+     * 
+     * Each route is a list of points from the source to the target. Horizontal (vertical) segments of different
+     * routes with the same `y` (`x`) and overlapping extent are moved to parallel lanes `fSpacing` apart. The order
+     * of the lanes follows the direction, where the routes come from and go to, to avoid unnecessary crossings.
+     * Segments at the source or target only move after a short jog, so the edge still starts/ends at its port.
+     * Edges ending at the same port still meet right in front of it.
+     * 
+     * @param {{points: {x: number, y: number}[], fixed: boolean}[]} aRoutes - routes with `fixed: true` are not moved
+     * @param {number} fSpacing
+     * @return {Array} - the new points of every route (same order) or NULL if a route did not change
+     */
+    function nudgeRoutes(aRoutes, fSpacing) {
+        var JOG = 14;
+        var aPoints = aRoutes.map(function (oRoute) { return simplifyRoute(oRoute.points); });
+        var oBuckets = {};
+        aPoints.forEach(function (aPts, iRoute) {
+            for (var k = 0; k < aPts.length - 1; k++) {
+                var bHorizontal = Math.abs(aPts[k].y - aPts[k + 1].y) < 0.5;
+                var bVertical = Math.abs(aPts[k].x - aPts[k + 1].x) < 0.5;
+                if (bHorizontal === bVertical) {
+                    continue;
+                }
+                var sAxis = bHorizontal ? 'y' : 'x'; // the constant coordinate of the segment
+                var sAlong = bHorizontal ? 'x' : 'y';
+                var oSeg = {
+                    route: iRoute, k: k, axis: sAxis, along: sAlong, coord: aPts[k][sAxis],
+                    from: Math.min(aPts[k][sAlong], aPts[k + 1][sAlong]), to: Math.max(aPts[k][sAlong], aPts[k + 1][sAlong]),
+                    // The neighbor points show, where the route comes from and goes to across the segment
+                    side: ((k > 0 ? aPts[k - 1][sAxis] : aPts[k][sAxis]) + (k + 2 < aPts.length ? aPts[k + 2][sAxis] : aPts[k][sAxis])) / 2
+                };
+                var sKey = sAxis + Math.round(oSeg.coord);
+                (oBuckets[sKey] = oBuckets[sKey] || []).push(oSeg);
+            }
+        });
+        var aMoves = aPoints.map(function () { return []; });
+        var spread = function (aCluster) {
+            var aRouteIds = aCluster.map(function (oSeg) { return oSeg.route; });
+            if (aRouteIds.filter(function (iId, iIdx) { return aRouteIds.indexOf(iId) === iIdx; }).length < 2) {
+                return;
+            }
+            aCluster.sort(function (oA, oB) { return (oA.side - oB.side) || (oA.route - oB.route); });
+            aCluster.forEach(function (oSeg, iLane) {
+                var fOffset = (iLane - (aCluster.length - 1) / 2) * fSpacing;
+                if (fOffset !== 0 && !aRoutes[oSeg.route].fixed) {
+                    aMoves[oSeg.route].push({ k: oSeg.k, axis: oSeg.axis, along: oSeg.along, offset: fOffset });
+                }
+            });
+        };
+        Object.keys(oBuckets).forEach(function (sKey) {
+            var aCluster = [];
+            var fEnd = -Infinity;
+            oBuckets[sKey].sort(function (oA, oB) { return oA.from - oB.from; }).forEach(function (oSeg) {
+                // Segments only touching each other at a point do not overlap
+                if (aCluster.length > 0 && oSeg.from >= fEnd - 1) {
+                    spread(aCluster);
+                    aCluster = [];
+                    fEnd = -Infinity;
+                }
+                aCluster.push(oSeg);
+                fEnd = Math.max(fEnd, oSeg.to);
+            });
+            spread(aCluster);
+        });
+        return aPoints.map(function (aPts, iRoute) {
+            var aMovesOfRoute = aMoves[iRoute];
+            if (aMovesOfRoute.length === 0) {
+                return null;
+            }
+            var iLast = aPts.length - 1;
+            var aResult = aPts.map(function (oPt) { return { x: oPt.x, y: oPt.y }; });
+            // Move inner points first - source and target stay at their ports
+            aMovesOfRoute.forEach(function (oMove) {
+                if (oMove.k > 0) {
+                    aResult[oMove.k][oMove.axis] = aPts[oMove.k][oMove.axis] + oMove.offset;
+                }
+                if (oMove.k + 1 < iLast) {
+                    aResult[oMove.k + 1][oMove.axis] = aPts[oMove.k + 1][oMove.axis] + oMove.offset;
+                }
+            });
+            // Add jogs to segments at the source or the target
+            var aHead = [];
+            var aTail = [];
+            aMovesOfRoute.forEach(function (oMove) {
+                var fJog;
+                var oA;
+                var oB;
+                if (oMove.k === 0) {
+                    fJog = Math.min(JOG, Math.abs(aPts[1][oMove.along] - aPts[0][oMove.along]) / 3) * (aPts[1][oMove.along] >= aPts[0][oMove.along] ? 1 : -1);
+                    oA = {};
+                    oA[oMove.along] = aPts[0][oMove.along] + fJog;
+                    oA[oMove.axis] = aPts[0][oMove.axis];
+                    oB = {};
+                    oB[oMove.along] = oA[oMove.along];
+                    oB[oMove.axis] = aPts[0][oMove.axis] + oMove.offset;
+                    aHead = [oA, oB];
+                }
+                if (oMove.k === iLast - 1) {
+                    fJog = Math.min(JOG, Math.abs(aPts[iLast][oMove.along] - aPts[iLast - 1][oMove.along]) / 3) * (aPts[iLast][oMove.along] >= aPts[iLast - 1][oMove.along] ? 1 : -1);
+                    oA = {};
+                    oA[oMove.along] = aPts[iLast][oMove.along] - fJog;
+                    oA[oMove.axis] = aPts[iLast][oMove.axis] + oMove.offset;
+                    oB = {};
+                    oB[oMove.along] = oA[oMove.along];
+                    oB[oMove.axis] = aPts[iLast][oMove.axis];
+                    aTail = [oA, oB];
+                }
+            });
+            return [aResult[0]].concat(aHead, aResult.slice(1, iLast), aTail, [aResult[iLast]]);
+        });
+    }
+
+    /**
+     * Removes duplicate points and points in the middle of straight lines from a route
+     */
+    function simplifyRoute(aPoints) {
+        var aResult = [];
+        (aPoints || []).forEach(function (oPt) {
+            var oPrev = aResult[aResult.length - 1];
+            if (oPrev && Math.abs(oPrev.x - oPt.x) < 0.5 && Math.abs(oPrev.y - oPt.y) < 0.5) {
+                return;
+            }
+            var oPrev2 = aResult[aResult.length - 2];
+            if (oPrev && oPrev2 && ((Math.abs(oPrev2.x - oPrev.x) < 0.5 && Math.abs(oPrev.x - oPt.x) < 0.5) || (Math.abs(oPrev2.y - oPrev.y) < 0.5 && Math.abs(oPrev.y - oPt.y) < 0.5))) {
+                aResult[aResult.length - 1] = { x: oPt.x, y: oPt.y };
+                return;
+            }
+            aResult.push({ x: oPt.x, y: oPt.y });
+        });
+        return aResult;
     }
 
     /**
@@ -396,6 +594,7 @@
             translations: {},
             toolbar: null,
             iconClass: function (sIcon) { return sIcon ? 'fa fa-' + sIcon : ''; },
+            semanticColors: {},
             confirm: null
         }, oOptions || {});
         this._opts.canEdit = Object.assign({ node: true, edge: true, graph: true }, this._opts.canEdit || {});
@@ -621,7 +820,7 @@
                 return;
             }
             var oItem = this._getItem(sKind, sKey);
-            if (!oItem || (sKind === 'node' && this._isNodeBusy(sKey))) {
+            if (!oItem || oItem.editable === false || (sKind === 'node' && this._isNodeBusy(sKey))) {
                 return;
             }
             this._editTarget = { kind: sKind, key: sKey || null };
@@ -673,12 +872,19 @@
             oChanged.attributes = Object.assign({}, isPlainObject(oChanged.attributes) ? oChanged.attributes : {}, oRow);
             switch (oTarget.kind) {
                 case 'graph':
+                    var oPrevGraph = { attributes: this._graphModel.attributes, name: this._graphModel.name, description: this._graphModel.description };
                     this._graphModel.attributes = oChanged.attributes;
                     if (oRow.NAME !== undefined) {
                         this._graphModel.name = oRow.NAME;
                     }
                     if (oRow.DESCRIPTION !== undefined) {
                         this._graphModel.description = oRow.DESCRIPTION;
+                    }
+                    if (this._allows('render_graph_on_change')) {
+                        return this._renderGraph(this._selection).catch(function (oError) {
+                            Object.assign(oEditor._graphModel, oPrevGraph);
+                            throw oError;
+                        });
                     }
                     this._commit();
                     return Promise.resolve(this._graphModel);
@@ -689,6 +895,12 @@
                             oEditor._setNodeBusy(oTarget.key, false);
                             oEditor._replaceNode(oTarget.key, oNode);
                             oEditor._editTarget = { kind: 'node', key: oNode.alias };
+                            if (oEditor._allows('render_graph_on_change')) {
+                                return oEditor._renderGraph([{ kind: 'node', key: oNode.alias }]).then(function () { 
+                                    oEditor._restoreFocus();
+                                    return oEditor._findNode(oNode.alias); 
+                                });
+                            }
                             oEditor._commit([{ kind: 'node', key: oNode.alias }]);
                             oEditor._restoreFocus();
                             return oNode;
@@ -702,12 +914,54 @@
                         .then(function (oEdge) {
                             oEdge._id = oTarget.key;
                             oEditor._replaceEdge(oTarget.key, oEdge);
+                            if (oEditor._allows('render_graph_on_change')) {
+                                return oEditor._renderGraph([{ kind: 'edge', key: oTarget.key }]).then(function () {
+                                    oEditor._restoreFocus();
+                                    return oEdge;
+                                });
+                            }
                             oEditor._commit([{ kind: 'edge', key: oTarget.key }]);
                             oEditor._restoreFocus();
                             return oEdge;
                         });
             }
             return Promise.resolve(null);
+        },
+
+        /**
+         * Lets the server render the whole graph (e.g. because edges are derived from nodes) and takes over the result
+         * 
+         * Used after changes in editor dialogs if the graph has the editor option `render_graph_on_change`. Nodes
+         * keep their positions. Selected edges stay selected as long as they still connect the same ports.
+         * 
+         * @param {object[]} aSelection
+         * @return {Promise}
+         */
+        _renderGraph: function (aSelection) {
+            var oEditor = this;
+            // Remember the connections of selected edges - their internal ids change when the graph is replaced
+            var aEdgeKeys = (aSelection || []).filter(function (oSel) { return oSel.kind === 'edge'; }).map(function (oSel) {
+                var oEdge = oEditor._findEdge(oSel.key);
+                return oEdge ? [oEdge.from_node_alias, oEdge.from_port_alias, oEdge.to_node_alias, oEdge.to_port_alias].join('|') : null;
+            });
+            return this._call('workflow/render', { data: this.getData() }, true)
+                .then(function (oGraph) {
+                    oEditor._graphModel = oEditor._normalizeGraph(oGraph);
+                    var aNewSelection = (aSelection || []).filter(function (oSel) {
+                        return oSel.kind === 'node' && oEditor._findNode(oSel.key);
+                    });
+                    oEditor._graphModel.edges.forEach(function (oEdge) {
+                        if (aEdgeKeys.indexOf([oEdge.from_node_alias, oEdge.from_port_alias, oEdge.to_node_alias, oEdge.to_port_alias].join('|')) !== -1) {
+                            aNewSelection.push({ kind: 'edge', key: oEdge._id });
+                        }
+                    });
+                    if (oEditor._editTarget && oEditor._editTarget.kind === 'edge') {
+                        var oEdited = aNewSelection.find(function (oSel) { return oSel.kind === 'edge'; });
+                        oEditor._editTarget = oEdited ? { kind: 'edge', key: oEdited.key } : null;
+                    }
+                    oEditor._commit(aNewSelection);
+                    return oEditor._graphModel;
+                });
         },
 
         /**
@@ -719,7 +973,7 @@
          */
         addNode: function (oTemplate, oPoint) {
             var oEditor = this;
-            if (this.isReadOnly()) {
+            if (this.isReadOnly() || !this._allows('add_nodes')) {
                 return Promise.resolve(null);
             }
             var oNode = clone(oTemplate);
@@ -758,7 +1012,7 @@
         cloneSelected: function () {
             var oEditor = this;
             var oSel = this._getSingleSelection('node');
-            if (!oSel || this.isReadOnly()) {
+            if (!oSel || this.isReadOnly() || !this._allows('add_nodes')) {
                 return Promise.resolve(null);
             }
             var oNode = clone(this._findNode(oSel.key));
@@ -779,7 +1033,7 @@
          * Deletes the selected nodes and edges
          * 
          * Edges connected to deleted nodes are deleted too. Members of deleted groups are moved to the parent
-         * of the group.
+         * of the group. Nodes and edges are only deleted if the graph allows it (see `editor_options`).
          */
         deleteSelected: function () {
             if (this.isReadOnly() || this._selection.length === 0) {
@@ -787,8 +1041,11 @@
             }
             var oEditor = this;
             var oGraph = this._graphModel;
-            var aNodeAliases = this._selection.filter(function (oSel) { return oSel.kind === 'node'; }).map(function (oSel) { return oSel.key; });
-            var aEdgeIds = this._selection.filter(function (oSel) { return oSel.kind === 'edge'; }).map(function (oSel) { return oSel.key; });
+            var aNodeAliases = this._allows('delete_nodes') ? this._selection.filter(function (oSel) { return oSel.kind === 'node'; }).map(function (oSel) { return oSel.key; }) : [];
+            var aEdgeIds = this._allows('delete_edges') ? this._selection.filter(function (oSel) { return oSel.kind === 'edge'; }).map(function (oSel) { return oSel.key; }) : [];
+            if (aNodeAliases.length === 0 && aEdgeIds.length === 0) {
+                return;
+            }
             aNodeAliases.forEach(function (sAlias) {
                 var oNode = oEditor._findNode(sAlias);
                 if (!oNode) {
@@ -819,7 +1076,7 @@
         saveSelectedAsTemplate: function () {
             var oEditor = this;
             var oSel = this._getSingleSelection('node');
-            if (!oSel || this.isReadOnly()) {
+            if (!oSel || this.isReadOnly() || !this._allows('add_nodes')) {
                 return Promise.resolve(null);
             }
             return this._prompt(this._t.SAVE_AS_TEMPLATE, this._t.TEMPLATE_GROUP_PROMPT, this._lastTemplateGroup || this._t.TEMPLATE_GROUP_DEFAULT)
@@ -849,7 +1106,10 @@
             if (this.isReadOnly()) {
                 return;
             }
-            this._layoutDirection = sDirection || this._layoutDirection;
+            if (sDirection) {
+                this._layoutDirection = sDirection;
+                this._layoutDirectionChosen = true;
+            }
             exfNodeEditorLayout.arrange(this._graphModel, this._layoutDirection);
             this._commit(this._selection);
             this._fit();
@@ -989,7 +1249,7 @@
         pasteGraph: function () {
             var oEditor = this;
             var oT = this._t;
-            if (this.isReadOnly()) {
+            if (this.isReadOnly() || !this._allows('add_nodes') || !this._allows('delete_nodes')) {
                 return Promise.resolve(null);
             }
             return this._modal(oT.PASTE_GRAPH, [{ name: 'json', label: oT.PASTE_LABEL, value: '', multiline: true, rows: 14, code: true, validate: function (sVal) {
@@ -1014,7 +1274,7 @@
          */
         importGraph: function (oImported) {
             var oEditor = this;
-            if (this.isReadOnly()) {
+            if (this.isReadOnly() || !this._allows('add_nodes') || !this._allows('delete_nodes')) {
                 return Promise.resolve(null);
             }
             return this._call('workflow/import', { data: this.getData(), import: oImported }, true)
@@ -1070,6 +1330,10 @@
             oGraph.edges.forEach(function (oEdge) {
                 oEdge._id = oEditor._newEdgeId();
             });
+            // The graph prototype defines the default direction unless the user chose one explicitly
+            if (!this._layoutDirectionChosen) {
+                this._layoutDirection = layoutRulesOf(oGraph).direction;
+            }
             var aUnplaced = oGraph.nodes.filter(function (oNode) {
                 return !isPlainObject(oNode.diagram) || typeof oNode.diagram.x !== 'number' || typeof oNode.diagram.y !== 'number';
             });
@@ -1110,6 +1374,51 @@
 
         _isGroup: function (oNode) {
             return !!(oNode && oNode.is_group);
+        },
+
+        /**
+         * Returns TRUE if the graph allows the given editor option (see `editor_options` of the graph model)
+         * 
+         * @param {string} sOption - `draw_edges`, `delete_edges`, `add_nodes`, `delete_nodes` or `render_graph_on_change`
+         * @return {boolean}
+         */
+        _allows: function (sOption) {
+            var oOptions = isPlainObject(this._graphModel.editor_options) ? this._graphModel.editor_options : {};
+            if (oOptions[sOption] !== undefined && oOptions[sOption] !== null) {
+                return oOptions[sOption] === true;
+            }
+            return sOption !== 'render_graph_on_change';
+        },
+
+        /**
+         * Returns TRUE if the element can be edited in a dialog
+         * 
+         * @param {string} sKind
+         * @param {string} [sKey]
+         * @return {boolean}
+         */
+        _canEdit: function (sKind, sKey) {
+            if (this.isReadOnly() || this._opts.canEdit[sKind] === false) {
+                return false;
+            }
+            var oItem = sKind === 'graph' ? this._graphModel : this._getItem(sKind, sKey);
+            return !!oItem && oItem.editable !== false;
+        },
+
+        /**
+         * Returns the CSS color for a color of the model: semantic colors like `~ERROR` are resolved via facade options
+         * 
+         * @param {string|null} sColor
+         * @return {string|null}
+         */
+        _resolveColor: function (sColor) {
+            if (!sColor) {
+                return null;
+            }
+            if (String(sColor).charAt(0) === '~') {
+                return this._opts.semanticColors[sColor] || null;
+            }
+            return sColor;
         },
 
         _getChildren: function (sAlias) {
@@ -1613,10 +1922,10 @@
                 save: { icon: 'floppy-o', title: oT.SAVE, hidden: bRO, cls: 'exf-ne-btn-save', active: function () { return oEditor.isDirty(); }, run: function () { oEditor.save().catch(fnIgnore); } },
                 reset: { icon: 'refresh', title: oT.RESET, hidden: bRO, run: function () { oEditor._confirmReset(); } },
                 editGraph: { icon: 'cog', title: oT.EDIT_GRAPH, hidden: bRO || oEditor._opts.canEdit.graph === false, run: function () { oEditor.edit('graph'); } },
-                edit: { icon: 'pencil', title: oT.EDIT, hidden: bRO, enabled: function () { var o = oEditor._getSingleSelection(); return o !== null && oEditor._opts.canEdit[o.kind] !== false; }, run: function () { oEditor.editSelected(); } },
-                clone: { icon: 'clone', title: oT.CLONE, hidden: bRO, enabled: function () { return oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.cloneSelected().catch(fnIgnore); } },
-                'delete': { icon: 'trash', title: oT.DELETE, hidden: bRO, enabled: function () { return oEditor._selection.length > 0; }, run: function () { oEditor.deleteSelected(); } },
-                template: { icon: 'bookmark-o', title: oT.SAVE_AS_TEMPLATE, hidden: bRO, enabled: function () { return oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.saveSelectedAsTemplate().catch(fnIgnore); } },
+                edit: { icon: 'pencil', title: oT.EDIT, hidden: bRO, enabled: function () { var o = oEditor._getSingleSelection(); return o !== null && oEditor._canEdit(o.kind, o.key); }, run: function () { oEditor.editSelected(); } },
+                clone: { icon: 'clone', title: oT.CLONE, hidden: bRO, enabled: function () { return oEditor._allows('add_nodes') && oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.cloneSelected().catch(fnIgnore); } },
+                'delete': { icon: 'trash', title: oT.DELETE, hidden: bRO, enabled: function () { return oEditor._selection.some(function (o) { return oEditor._allows(o.kind === 'node' ? 'delete_nodes' : 'delete_edges'); }); }, run: function () { oEditor.deleteSelected(); } },
+                template: { icon: 'bookmark-o', title: oT.SAVE_AS_TEMPLATE, hidden: bRO, enabled: function () { return oEditor._allows('add_nodes') && oEditor._getSingleSelection('node') !== null; }, run: function () { oEditor.saveSelectedAsTemplate().catch(fnIgnore); } },
                 layout: { icon: 'sitemap', title: oT.AUTO_LAYOUT, hidden: bRO, menu: [
                     { title: oT.LAYOUT_LR, run: function () { oEditor.autoLayout('LR'); } },
                     { title: oT.LAYOUT_TB, run: function () { oEditor.autoLayout('TB'); } }
@@ -1631,7 +1940,7 @@
                     { title: oT.ALIGN_BOTTOM, run: function () { oEditor.align('bottom'); } }
                 ] },
                 copyGraph: { icon: function () { return oEditor._copied ? 'check' : 'files-o'; }, title: function () { return oEditor._copied ? oT.COPIED : oT.COPY_GRAPH; }, run: function () { oEditor.copyToClipboard().catch(fnIgnore); } },
-                pasteGraph: { icon: 'clipboard', title: oT.PASTE_GRAPH, hidden: bRO, run: function () { oEditor.pasteGraph().catch(fnIgnore); } },
+                pasteGraph: { icon: 'clipboard', title: oT.PASTE_GRAPH, hidden: bRO, enabled: function () { return oEditor._allows('add_nodes') && oEditor._allows('delete_nodes'); }, run: function () { oEditor.pasteGraph().catch(fnIgnore); } },
                 'export': { icon: 'download', title: oT.EXPORT, menu: [
                     { title: oT.EXPORT_PNG, run: function () { oEditor.exportPng(); } },
                     { title: oT.EXPORT_JSON, run: function () { oEditor.exportJson(); } }
@@ -1804,11 +2113,11 @@
                 return;
             }
             this._openMenu([
-                { title: oT.EDIT, hidden: this._opts.canEdit[oSel.kind] === false, run: function () { oEditor.edit(oSel.kind, oSel.key); } },
-                { title: oT.CLONE, hidden: oSel.kind !== 'node', run: function () { oEditor.cloneSelected().catch(fnIgnore); } },
-                { title: oT.SAVE_AS_TEMPLATE, hidden: oSel.kind !== 'node', run: function () { oEditor.saveSelectedAsTemplate().catch(fnIgnore); } },
+                { title: oT.EDIT, hidden: !this._canEdit(oSel.kind, oSel.key), run: function () { oEditor.edit(oSel.kind, oSel.key); } },
+                { title: oT.CLONE, hidden: oSel.kind !== 'node' || !this._allows('add_nodes'), run: function () { oEditor.cloneSelected().catch(fnIgnore); } },
+                { title: oT.SAVE_AS_TEMPLATE, hidden: oSel.kind !== 'node' || !this._allows('add_nodes'), run: function () { oEditor.saveSelectedAsTemplate().catch(fnIgnore); } },
                 { title: oT.RESET_ROUTES, hidden: oSel.kind !== 'edge', run: function () { oEditor.resetRoutes(); } },
-                { title: oT.DELETE, danger: true, run: function () { oEditor.deleteSelected(); } }
+                { title: oT.DELETE, danger: true, hidden: !this._allows(oSel.kind === 'node' ? 'delete_nodes' : 'delete_edges'), run: function () { oEditor.deleteSelected(); } }
             ], null, { x: oEvent.clientX, y: oEvent.clientY });
         },
 
@@ -2064,6 +2373,7 @@
                     sHtml += row(oT.TYPE, shortClassName(oEdge['class']));
                     sHtml += row(oT.FROM, sFromName + ' : ' + oEdge.from_port_alias);
                     sHtml += row(oT.TO, sToName + ' : ' + oEdge.to_port_alias);
+                    sHtml += row(oT.ACTION, oEdge.action_alias);
                     sHtml += row(oT.DESCRIPTION, oEdge.description);
                 }
             } else {
@@ -2077,7 +2387,7 @@
             }
             var oSingle = this._getSingleSelection();
             var sKind = oSingle ? oSingle.kind : (aSel.length === 0 ? 'graph' : null);
-            if (!this.isReadOnly() && sKind && this._opts.canEdit[sKind] !== false) {
+            if (sKind && this._canEdit(sKind, oSingle ? oSingle.key : null)) {
                 sHtml += '<div class="exf-ne-details-actions"><button type="button" class="exf-ne-btn exf-ne-btn-text" data-action="edit">'
                     + '<i class="' + escapeHtml(this._opts.iconClass(sKind === 'graph' ? 'cog' : 'pencil')) + '"></i> '
                     + escapeHtml(sKind === 'graph' ? oT.EDIT_GRAPH : oT.EDIT) + '</button></div>';
@@ -2253,7 +2563,7 @@
                     connector: { name: 'rounded', args: { radius: 10 } },
                     validateMagnet: function (oArgs) {
                         // Gates can start edges on both sides of the border, so they are always magnetic
-                        return !bRO && (oArgs.magnet.getAttribute('data-direction') === 'out' || oArgs.magnet.getAttribute('data-gate') === 'true');
+                        return !bRO && oEditor._allows('draw_edges') && (oArgs.magnet.getAttribute('data-direction') === 'out' || oArgs.magnet.getAttribute('data-gate') === 'true');
                     },
                     validateConnection: function (oArgs) {
                         if (bRO || !oArgs.sourcePort || !oArgs.targetPort || !oArgs.targetCell) {
@@ -2349,6 +2659,21 @@
             oGraph.on('blank:dblclick', function () {
                 oEditor.edit('graph');
             });
+            // Selected edges are covered by their waypoint/segment tools: the second click of a double-click lands on a
+            // tool, which swallows it (and would add a waypoint), so `edge:dblclick` is never fired. Catch it before.
+            this._dom.graph.addEventListener('mousedown', function (oEvent) {
+                if (oEvent.detail !== 2 || oEvent.button !== 0) {
+                    return;
+                }
+                var domTool = oEvent.target && oEvent.target.closest ? oEvent.target.closest('.x6-cell-tools') : null;
+                var domCell = domTool ? domTool.closest('[data-cell-id]') : null;
+                var oCell = domCell ? oGraph.getCellById(domCell.getAttribute('data-cell-id')) : null;
+                if (oCell && oCell.isEdge() && !(oCell.getData() || {}).tether) {
+                    oEvent.stopPropagation();
+                    oEvent.preventDefault();
+                    oEditor.edit('edge', oCell.id);
+                }
+            }, true);
             oGraph.on('node:contextmenu', function (oArgs) {
                 oArgs.e.preventDefault();
                 // Right-clicking a port opens the menu of the port
@@ -2376,6 +2701,10 @@
                 oEditor._updateToolbar();
             });
             oGraph.on('node:moving', function (oArgs) {
+                // Spread edges would not follow the node - route them regularly until the next rendering
+                if (oEditor._nudgedEdges && Object.keys(oEditor._nudgedEdges).length > 0) {
+                    oEditor._restoreEdgeRoutes();
+                }
                 // Implications stay with their node - they cannot be dropped into groups
                 oEditor._highlightDropTarget((oArgs.node.getData() || {}).implication ? null : oArgs.node);
             });
@@ -2851,6 +3180,55 @@
         },
 
         /**
+         * Sorts the ports of each side by the position of the nodes they are connected to - to avoid crossing edges
+         * 
+         * Ports on the left and right are sorted top-down, ports on the top and bottom left-to-right. Ports without
+         * edges keep their position relative to each other and are placed after the connected ones.
+         * 
+         * @param {object} oNode
+         * @param {object[]} aPorts
+         * @return {object[]}
+         */
+        _sortPortsByPosition: function (oNode, aPorts) {
+            var oEditor = this;
+            var centerOf = function (sAlias, sAxis) {
+                var oOther = oEditor._findNode(sAlias);
+                var oDiagram = oOther && isPlainObject(oOther.diagram) ? oOther.diagram : null;
+                if (!oDiagram || typeof oDiagram[sAxis] !== 'number') {
+                    return null;
+                }
+                var fSize = sAxis === 'x' ? (oDiagram.width || NODE_WIDTH) : (oDiagram.height || NODE_HEIGHT);
+                return oDiagram[sAxis] + fSize / 2;
+            };
+            var aKeyed = aPorts.map(function (oPort, iIdx) {
+                var sSide = portSide(oPort);
+                var sAxis = (sSide === 'left' || sSide === 'right') ? 'y' : 'x';
+                var aCenters = [];
+                oEditor._graphModel.edges.forEach(function (oEdge) {
+                    var sOther = null;
+                    if (oEdge.from_node_alias === oNode.alias && oEdge.from_port_alias === oPort.alias) {
+                        sOther = oEdge.to_node_alias;
+                    } else if (oEdge.to_node_alias === oNode.alias && oEdge.to_port_alias === oPort.alias) {
+                        sOther = oEdge.from_node_alias;
+                    }
+                    var fCenter = sOther !== null && sOther !== oNode.alias ? centerOf(sOther, sAxis) : null;
+                    if (fCenter !== null) {
+                        aCenters.push(fCenter);
+                    }
+                });
+                var fKey = aCenters.length > 0 ? aCenters.reduce(function (fSum, fVal) { return fSum + fVal; }, 0) / aCenters.length : Infinity;
+                return { port: oPort, side: sSide, key: fKey, index: iIdx };
+            });
+            aKeyed.sort(function (oA, oB) {
+                if (oA.side !== oB.side) {
+                    return oA.index - oB.index;
+                }
+                return (oA.key === oB.key ? 0 : (oA.key < oB.key ? -1 : 1)) || (oA.index - oB.index);
+            });
+            return aKeyed.map(function (oItem) { return oItem.port; });
+        },
+
+        /**
          * Builds the X6 ports of a node: small dots for ports and bubbles with an icon inside for gates
          * 
          * A gate is a connector of a group, that is used on both sides of the border: from the outside like a regular
@@ -2871,6 +3249,9 @@
             var aPorts = connectorsOf(oNode);
             var oGateIcons = isPlainObject(oNode.gate_icons) ? oNode.gate_icons : {};
             var bGates = (oNode.gates || []).length > 0;
+            if (!bGates && layoutRulesOf(this._graphModel).port_order === 'by_position') {
+                aPorts = this._sortPortsByPosition(oNode, aPorts);
+            }
             var oLabelPositions = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
             var oSideCounts = {};
             aPorts.forEach(function (oPort) {
@@ -2914,7 +3295,7 @@
                         args: bGates ? oAt : undefined,
                         attrs: {
                             circle: { magnet: oPort.direction === 'out' ? true : 'passive', 'data-direction': oPort.direction, 'data-alias': oPort.alias },
-                            text: { text: (oSideCounts[sSide] > 1 || !!oPort.name) ? (oPort.name || oPort.alias) : '' }
+                            text: { text: (!oNode.hide_port_labels && (oSideCounts[sSide] > 1 || !!oPort.name)) ? (oPort.name || oPort.alias) : '' }
                         }
                     });
                     return;
@@ -3060,7 +3441,7 @@
 
         _buildNodeCell: function (oNode, oRect) {
             var bGroup = this._isGroup(oNode);
-            var sColor = oNode.color || (bGroup ? COLOR_GROUP : COLOR_DEFAULT);
+            var sColor = this._resolveColor(oNode.color) || (bGroup ? COLOR_GROUP : COLOR_DEFAULT);
             var iDepth = this._getDepth(oNode);
             var sType = oNode.type_caption || oNode.type_name || shortClassName(oNode['class']);
             var sNodeIcon = oNode.icon || (bGroup ? 'object-group' : 'square-o');
@@ -3089,7 +3470,7 @@
                     // The rectangle stays (transparent) for pointed shapes, so the whole bounding box remains clickable
                     body: sOutline
                         ? { fill: 'transparent', stroke: 'none', rx: 0, ry: 0 }
-                        : Object.assign({ rx: 10, ry: 10, strokeDasharray: (bGroup && !bLoop) ? '6 4' : '' }, oBodyStyle),
+                        : Object.assign({ rx: oNode.shape === 'rect' ? 2 : 10, ry: oNode.shape === 'rect' ? 2 : 10, strokeDasharray: (bGroup && !bLoop) ? '6 4' : '' }, oBodyStyle),
                     outline: sOutline
                         ? Object.assign({ d: sOutline }, oBodyStyle)
                         : { d: '', fill: 'none', stroke: 'none' },
@@ -3184,6 +3565,216 @@
             return { name: this._router.name, args: oArgs };
         },
 
+        /**
+         * Builds the label of an edge: its name (wrapped to two lines at most) and its icon in a small bubble
+         * 
+         * Icons are drawn as SVG text or image (not HTML), so they are included in PNG exports too. Icons, that
+         * the icon font of the facade does not know (e.g. from other icon sets), are replaced by a default icon.
+         * 
+         * @param {object} oEdge
+         * @return {object[]}
+         */
+        _buildEdgeLabels: function (oEdge) {
+            var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';
+            var sFont = '10px ' + sFontFamily;
+            var sText = oEdge.name ? wrapText(oEdge.name, EDGE_LABEL_MAX_WIDTH, 2, sFont) : '';
+            if (!sText && !oEdge.icon) {
+                return [];
+            }
+            if (!oEdge.icon) {
+                return [{
+                    position: { distance: 0.5 },
+                    attrs: {
+                        label: { text: sText, fontSize: 10, fill: '#475569', lineHeight: EDGE_LABEL_LINE_HEIGHT },
+                        body: { fill: '#fff', stroke: '#e2e8f0', strokeWidth: 1, rx: 4, ry: 4 }
+                    }
+                }];
+            }
+            var aLines = sText ? sText.split('\n') : [];
+            var fTextWidth = 0;
+            aLines.forEach(function (sLine) { fTextWidth = Math.max(fTextWidth, measureText(sLine, sFont)); });
+            var iGap = sText ? 5 : 0;
+            var iPad = 4;
+            var fWidth = EDGE_ICON_SIZE + iGap + fTextWidth;
+            var fHeight = Math.max(EDGE_ICON_SIZE, aLines.length * EDGE_LABEL_LINE_HEIGHT);
+            var fLeft = -fWidth / 2;
+            var sColor = this._resolveColor(oEdge.color) || COLOR_EDGE;
+            var oGlyphAttrs = { text: '' };
+            var oSvgAttrs = { href: '', width: 0, height: 0 };
+            var iIconSize = EDGE_ICON_SIZE - 6;
+            if (isSvgIcon(oEdge.icon, oEdge.icon_set)) {
+                oSvgAttrs = { href: svgImageUrl(oEdge.icon, '#ffffff'), x: fLeft + 3, y: -iIconSize / 2, width: iIconSize, height: iIconSize };
+            } else {
+                // Icons of other icon sets (e.g. `sap-icon://...`) cannot be drawn with the icon font of the facade
+                var oGlyph = this._getIconGlyph(oEdge.icon.indexOf('://') === -1 ? oEdge.icon : EDGE_ICON_DEFAULT);
+                if (oGlyph.char === '\u2022') {
+                    oGlyph = this._getIconGlyph(EDGE_ICON_DEFAULT);
+                }
+                oGlyphAttrs = {
+                    text: oGlyph.char, x: fLeft + EDGE_ICON_SIZE / 2, y: 0, textAnchor: 'middle', textVerticalAnchor: 'middle',
+                    fontFamily: oGlyph.family, fontWeight: oGlyph.weight, fontSize: iIconSize, fill: '#ffffff'
+                };
+            }
+            return [{
+                markup: [
+                    { tagName: 'rect', selector: 'body' },
+                    { tagName: 'circle', selector: 'bubble' },
+                    { tagName: 'text', selector: 'glyph' },
+                    { tagName: 'image', selector: 'svg' },
+                    { tagName: 'text', selector: 'label' }
+                ],
+                position: { distance: 0.5 },
+                attrs: {
+                    // Reset the defaults of X6 for labels, that size the body by the text
+                    rect: { ref: null, refWidth: null, refHeight: null, refX: null, refY: null },
+                    text: { textAnchor: null, textVerticalAnchor: null },
+                    body: { 
+                        x: fLeft - iPad, y: -fHeight / 2 - 2, width: fWidth + (sText ? 2 * iPad : iPad), height: fHeight + 4, 
+                        rx: 4, ry: 4, fill: sText ? '#fff' : 'none', stroke: sText ? '#e2e8f0' : 'none', strokeWidth: 1 
+                    },
+                    bubble: { cx: fLeft + EDGE_ICON_SIZE / 2, cy: 0, r: EDGE_ICON_SIZE / 2, fill: sColor, stroke: 'none' },
+                    glyph: Object.assign({ pointerEvents: 'none' }, oGlyphAttrs),
+                    svg: Object.assign({ pointerEvents: 'none' }, oSvgAttrs),
+                    label: {
+                        text: sText, x: fLeft + EDGE_ICON_SIZE + iGap, y: 0, textAnchor: 'start', textVerticalAnchor: 'middle',
+                        fontSize: 10, fill: '#475569', lineHeight: EDGE_LABEL_LINE_HEIGHT, pointerEvents: 'none'
+                    }
+                }
+            }];
+        },
+
+        /**
+         * Moves overlapping parts of automatically routed edges to parallel lanes (layout rule `avoid_edge_overlaps`)
+         * 
+         * The new routes are only applied to the canvas - they are not part of the graph model. Edges with manual
+         * waypoints keep their routes. When a node is dragged, the regular routing is restored (see
+         * `_restoreEdgeRoutes()`) and the next rendering spreads the edges again.
+         */
+        _avoidEdgeOverlaps: function () {
+            var oEditor = this;
+            this._nudgedEdges = {};
+            if (!layoutRulesOf(this._graphModel).avoid_edge_overlaps) {
+                return;
+            }
+            var aCells = [];
+            var aRoutes = [];
+            this._graphModel.edges.forEach(function (oEdge) {
+                var oCell = oEditor._x6.getCellById(oEdge._id);
+                var oView = oCell ? oEditor._x6.findViewByCell(oCell) : null;
+                if (!oView || !oView.sourcePoint || !oView.targetPoint) {
+                    return;
+                }
+                aCells.push(oCell);
+                aRoutes.push({
+                    points: [oView.sourcePoint].concat(oView.routePoints || [], [oView.targetPoint]).map(function (oPt) { return { x: oPt.x, y: oPt.y }; }),
+                    fixed: oCell.getVertices().length > 0
+                });
+            });
+            nudgeRoutes(aRoutes, EDGE_LANE_SPACING).forEach(function (aPoints, iIdx) {
+                if (aPoints === null) {
+                    return;
+                }
+                var oCell = aCells[iIdx];
+                oEditor._nudgedEdges[oCell.id] = oCell.getRouter();
+                // The points are the complete route already - no further routing needed
+                oCell.setRouter({ name: 'normal' });
+                oCell.setVertices(aPoints.slice(1, -1));
+            });
+            this._placeEdgeLabels();
+        },
+
+        /**
+         * Moves edge labels along their edges, so they do not cover other labels or nodes
+         * 
+         * Tries positions around the middle of each edge and takes the first free one (or the one with the least
+         * overlap). Edges are processed from short to long as short edges have less room for their labels.
+         */
+        _placeEdgeLabels: function () {
+            var oEditor = this;
+            var RATIOS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85];
+            var aTaken = this._x6.getNodes().map(function (oNode) { return oNode.getBBox(); });
+            var overlap = function (oA, oB) {
+                var fW = Math.min(oA.x + oA.width, oB.x + oB.width) - Math.max(oA.x, oB.x);
+                var fH = Math.min(oA.y + oA.height, oB.y + oB.height) - Math.max(oA.y, oB.y);
+                return fW > 0 && fH > 0 ? fW * fH : 0;
+            };
+            var aItems = [];
+            this._graphModel.edges.forEach(function (oEdge) {
+                var oCell = oEditor._x6.getCellById(oEdge._id);
+                var oView = oCell && oCell.getLabels().length > 0 ? oEditor._x6.findViewByCell(oCell) : null;
+                // Edges with manual waypoints keep their labels where they are
+                if (oView && !(isPlainObject(oEdge.diagram) && (oEdge.diagram.vertices || []).length > 0)) {
+                    aItems.push({ cell: oCell, view: oView, size: estimateEdgeLabelSize(oEdge), length: oView.getConnectionLength() || 0 });
+                }
+            });
+            aItems.sort(function (oA, oB) { return oA.length - oB.length; });
+            aItems.forEach(function (oItem) {
+                var oBest = null;
+                RATIOS.some(function (fRatio) {
+                    var oPt = oItem.view.getPointAtRatio(fRatio);
+                    if (!oPt) {
+                        return false;
+                    }
+                    var oRect = { x: oPt.x - oItem.size.width / 2, y: oPt.y - oItem.size.height / 2, width: oItem.size.width, height: oItem.size.height };
+                    var fOverlap = aTaken.reduce(function (fSum, oTaken) { return fSum + overlap(oRect, oTaken); }, 0);
+                    if (oBest === null || fOverlap < oBest.overlap) {
+                        oBest = { ratio: fRatio, rect: oRect, overlap: fOverlap };
+                    }
+                    return fOverlap === 0;
+                });
+                if (oBest) {
+                    aTaken.push(oBest.rect);
+                    if (oBest.ratio !== 0.5) {
+                        oItem.cell.prop('labels/0/position/distance', oBest.ratio);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Restores the regular routing of edges spread by `_avoidEdgeOverlaps()` - e.g. while dragging nodes
+         */
+        _restoreEdgeRoutes: function () {
+            var oEditor = this;
+            var oNudged = this._nudgedEdges || {};
+            this._nudgedEdges = {};
+            Object.keys(oNudged).forEach(function (sId) {
+                var oCell = oEditor._x6.getCellById(sId);
+                if (oCell) {
+                    oCell.setVertices([]);
+                    oCell.setRouter(oNudged[sId]);
+                }
+            });
+        },
+
+        /**
+         * Adds a tooltip with the full name, the description and the action to every edge of the canvas
+         */
+        _renderEdgeTooltips: function () {
+            var oEditor = this;
+            var oT = this._t;
+            this._graphModel.edges.forEach(function (oEdge) {
+                var oCell = oEditor._x6.getCellById(oEdge._id);
+                var oView = oCell ? oEditor._x6.findViewByCell(oCell) : null;
+                var aLines = [];
+                if (oEdge.name) {
+                    aLines.push(oEdge.name);
+                }
+                if (oEdge.description && oEdge.description !== oEdge.name) {
+                    aLines.push(oEdge.description);
+                }
+                if (oEdge.action_alias) {
+                    aLines.push(oT.ACTION + ': ' + oEdge.action_alias);
+                }
+                if (!oView || aLines.length === 0) {
+                    return;
+                }
+                var domTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+                domTitle.textContent = aLines.join('\n');
+                oView.container.appendChild(domTitle);
+            });
+        },
+
         _buildEdgeCell: function (oEdge) {
             var aVertices = ((isPlainObject(oEdge.diagram) && oEdge.diagram.vertices) || []).map(function (oPoint) { return { x: oPoint.x, y: oPoint.y }; });
             var sLine = oEdge.line || 'solid';
@@ -3198,18 +3789,12 @@
                 connector: { name: 'rounded', args: { radius: 10 } },
                 attrs: {
                     line: {
-                        stroke: oEdge.color || COLOR_EDGE, strokeWidth: 1.8,
+                        stroke: this._resolveColor(oEdge.color) || COLOR_EDGE, strokeWidth: 1.8,
                         strokeDasharray: sLine === 'dotted' ? '2 5' : (sLine === 'dashed' ? '7 5' : ''),
                         targetMarker: { name: 'block', width: 8, height: 6 }
                     }
                 },
-                labels: oEdge.name ? [{
-                    position: { distance: 0.5 },
-                    attrs: {
-                        label: { text: oEdge.name, fontSize: 10, fill: '#475569' },
-                        body: { fill: '#fff', stroke: '#e2e8f0', strokeWidth: 1, rx: 4, ry: 4 }
-                    }
-                }] : []
+                labels: this._buildEdgeLabels(oEdge)
             };
             // Edges end at the boundary of gate bubbles instead of covering their icons
             if (this._findGate(this._findNode(oEdge.from_node_alias), oEdge.from_port_alias)) {
@@ -3253,7 +3838,7 @@
                 var sFontFamily = window.getComputedStyle(this._dom.root).fontFamily || 'sans-serif';
                 var aTethers = [];
                 this._graphModel.nodes.forEach(function (oNode) {
-                    var sNodeColor = oNode.color || (oEditor._isGroup(oNode) ? COLOR_GROUP : COLOR_DEFAULT);
+                    var sNodeColor = oEditor._resolveColor(oNode.color) || (oEditor._isGroup(oNode) ? COLOR_GROUP : COLOR_DEFAULT);
                     var oImplCells = oEditor._buildImplicationCells(oNode, oRects[oNode.alias], sNodeColor, sFontFamily);
                     aNodeCells = aNodeCells.concat(oImplCells.nodes);
                     aTethers = aTethers.concat(oImplCells.edges);
@@ -3312,6 +3897,9 @@
                     }
                 }
                 this._dom.empty.hidden = this._graphModel.nodes.length > 0 || this.isReadOnly();
+                this._dom.root.classList.toggle('exf-ne-no-library', !this._allows('add_nodes'));
+                this._avoidEdgeOverlaps();
+                this._renderEdgeTooltips();
             } finally {
                 this._rendering = false;
             }
@@ -3442,10 +4030,16 @@
             var GraphClass = (oDagre.graphlib && oDagre.graphlib.Graph) || (oRoot.graphlib && oRoot.graphlib.Graph);
             var aNodes = oGraph.nodes || [];
             var aEdges = oGraph.edges || [];
+            var oRules = layoutRulesOf(oGraph);
             var oByAlias = {};
             var oSizes = {};
             var oRelative = {};
-            sDirection = sDirection === 'TB' ? 'TB' : 'LR';
+            sDirection = (sDirection === 'TB' || sDirection === 'LR') ? sDirection : oRules.direction;
+            // Main axis = direction of the flow, cross axis = across the flow
+            var sMain = sDirection === 'TB' ? 'y' : 'x';
+            var sCross = sDirection === 'TB' ? 'x' : 'y';
+            var sMainSize = sDirection === 'TB' ? 'height' : 'width';
+            var sCrossSize = sDirection === 'TB' ? 'width' : 'height';
             aNodes.forEach(function (oNode) { oByAlias[oNode.alias] = oNode; });
             var childrenOf = function (sParent) {
                 return aNodes.filter(function (oNode) { return (oNode.group_parent_alias || null) === sParent; });
@@ -3490,27 +4084,110 @@
                 if (aScope.length === 0) {
                     return oResult;
                 }
+                // Start and end nodes may get columns of their own at the beginning and the end of the flow
+                var aFirst = oRules.start_nodes_first ? aScope.filter(function (oNode) { return oNode.shape === 'start'; }) : [];
+                var aLast = oRules.end_nodes_last ? aScope.filter(function (oNode) { return oNode.shape === 'end' && aFirst.indexOf(oNode) === -1; }) : [];
+                var aMiddle = aScope.filter(function (oNode) { return aFirst.indexOf(oNode) === -1 && aLast.indexOf(oNode) === -1; });
+                if (aMiddle.length === 0) {
+                    aFirst = [];
+                    aLast = [];
+                    aMiddle = aScope;
+                }
+                var aMiddleAliases = aMiddle.map(function (oNode) { return oNode.alias; });
                 var oG = new GraphClass({ multigraph: true });
-                oG.setGraph({ rankdir: sDirection, nodesep: 50, ranksep: 100, marginx: 0, marginy: 0 });
+                oG.setGraph({ rankdir: sDirection, nodesep: oRules.node_spacing, ranksep: oRules.rank_spacing, edgesep: 40, marginx: 0, marginy: 0 });
                 oG.setDefaultEdgeLabel(function () { return {}; });
-                aScope.forEach(function (oNode) { oG.setNode(oNode.alias, { width: oSizes[oNode.alias].width, height: oSizes[oNode.alias].height }); });
+                aMiddle.forEach(function (oNode) { oG.setNode(oNode.alias, { width: oSizes[oNode.alias].width, height: oSizes[oNode.alias].height }); });
                 aEdges.forEach(function (oEdge, iIdx) {
                     // Project edges between members of different groups onto the members of this scope
-                    var sFrom = memberOf(oEdge.from_node_alias, aScopeAliases);
-                    var sTo = memberOf(oEdge.to_node_alias, aScopeAliases);
+                    var sFrom = memberOf(oEdge.from_node_alias, aMiddleAliases);
+                    var sTo = memberOf(oEdge.to_node_alias, aMiddleAliases);
                     if (sFrom && sTo && sFrom !== sTo) {
-                        oG.setEdge(sFrom, sTo, {}, 'e' + iIdx);
+                        // Reserve space for labels, so they do not cover nodes
+                        oG.setEdge(sFrom, sTo, estimateEdgeLabelSize(oEdge), 'e' + iIdx);
                     }
                 });
                 oDagre.layout(oG);
-                aScope.forEach(function (oNode) {
+                aMiddle.forEach(function (oNode) {
                     var oPos = oG.node(oNode.alias);
                     var oSize = oSizes[oNode.alias];
                     oRelative[oNode.alias] = { x: oPos.x - oSize.width / 2, y: oPos.y - oSize.height / 2 };
-                    oResult.width = Math.max(oResult.width, oRelative[oNode.alias].x + oSize.width);
-                    oResult.height = Math.max(oResult.height, oRelative[oNode.alias].y + oSize.height);
+                });
+                placeColumn(aFirst, -1, aScopeAliases, aMiddle);
+                placeColumn(aLast, 1, aScopeAliases, aMiddle);
+                // Columns before the flow have negative coordinates - move everything to 0/0
+                var fMinX = Infinity;
+                var fMinY = Infinity;
+                aScope.forEach(function (oNode) {
+                    fMinX = Math.min(fMinX, oRelative[oNode.alias].x);
+                    fMinY = Math.min(fMinY, oRelative[oNode.alias].y);
+                });
+                aScope.forEach(function (oNode) {
+                    var oRel = oRelative[oNode.alias];
+                    var oSize = oSizes[oNode.alias];
+                    oRel.x -= fMinX;
+                    oRel.y -= fMinY;
+                    oResult.width = Math.max(oResult.width, oRel.x + oSize.width);
+                    oResult.height = Math.max(oResult.height, oRel.y + oSize.height);
                 });
                 return oResult;
+            };
+            /**
+             * Places the given nodes in a column before (-1) or after (1) the arranged middle nodes of a scope
+             * 
+             * Each node is placed close to the nodes it is connected to without overlapping the other nodes of the column.
+             */
+            var placeColumn = function (aColumn, iSide, aScopeAliases, aMiddle) {
+                if (aColumn.length === 0) {
+                    return;
+                }
+                var fMin = Infinity;
+                var fMax = -Infinity;
+                var fCrossMin = Infinity;
+                var fCrossMax = -Infinity;
+                aMiddle.forEach(function (oNode) {
+                    var oRel = oRelative[oNode.alias];
+                    var oSize = oSizes[oNode.alias];
+                    fMin = Math.min(fMin, oRel[sMain]);
+                    fMax = Math.max(fMax, oRel[sMain] + oSize[sMainSize]);
+                    fCrossMin = Math.min(fCrossMin, oRel[sCross]);
+                    fCrossMax = Math.max(fCrossMax, oRel[sCross] + oSize[sCrossSize]);
+                });
+                var fColumnSize = 0;
+                var fLabelSize = 0;
+                var aItems = aColumn.map(function (oNode, iIdx) {
+                    fColumnSize = Math.max(fColumnSize, oSizes[oNode.alias][sMainSize]);
+                    var aCenters = [];
+                    aEdges.forEach(function (oEdge) {
+                        var sFrom = memberOf(oEdge.from_node_alias, aScopeAliases);
+                        var sTo = memberOf(oEdge.to_node_alias, aScopeAliases);
+                        var sOther = sFrom === oNode.alias ? sTo : (sTo === oNode.alias ? sFrom : null);
+                        if (sOther && sOther !== oNode.alias) {
+                            fLabelSize = Math.max(fLabelSize, estimateEdgeLabelSize(oEdge)[sMainSize] || 0);
+                            if (aMiddle.indexOf(oByAlias[sOther]) !== -1) {
+                                aCenters.push(oRelative[sOther][sCross] + oSizes[sOther][sCrossSize] / 2);
+                            }
+                        }
+                    });
+                    var fCenter = aCenters.length > 0
+                        ? aCenters.reduce(function (fSum, fVal) { return fSum + fVal; }, 0) / aCenters.length
+                        : (fCrossMin + fCrossMax) / 2;
+                    return { node: oNode, center: fCenter, index: iIdx };
+                });
+                aItems.sort(function (oA, oB) { return (oA.center - oB.center) || (oA.index - oB.index); });
+                var fGap = oRules.rank_spacing + fLabelSize;
+                var fMainPos = iSide < 0 ? fMin - fGap - fColumnSize : fMax + fGap;
+                var fPrevEnd = -Infinity;
+                aItems.forEach(function (oItem) {
+                    var oSize = oSizes[oItem.node.alias];
+                    var fStart = Math.max(oItem.center - oSize[sCrossSize] / 2, fPrevEnd + oRules.node_spacing);
+                    var oRel = {};
+                    // Center the node in its column
+                    oRel[sMain] = fMainPos + (fColumnSize - oSize[sMainSize]) / 2;
+                    oRel[sCross] = fStart;
+                    oRelative[oItem.node.alias] = oRel;
+                    fPrevEnd = fStart + oSize[sCrossSize];
+                });
             };
             // Convert relative positions to absolute ones top-down
             var place = function (sParent, fOriginX, fOriginY) {
@@ -3554,6 +4231,7 @@
             return new NodeEditor(domHost, oOptions);
         },
         layout: exfNodeEditorLayout,
+        nudgeRoutes: nudgeRoutes,
         translations: DEFAULT_TRANSLATIONS
     };
 }(typeof globalThis !== 'undefined' ? globalThis : window));

@@ -10,8 +10,8 @@ use exface\Core\Exceptions\Workflows\NodeGraphValidationError;
  * 
  * Use this edge in graph prototypes, that do not need special edge logic. It only accepts the UXON properties
  * common to all edges (`name`, `description`, `from_node_alias`, `from_port_alias`, `to_node_alias`,
- * `to_port_alias`). The look of the edge (`line` and `color`) is not configurable via UXON: it is set by the
- * code, that creates the edge. For fully configurable edges use the `SketchEdge`.
+ * `to_port_alias`). The look of the edge (`line`, `color` and `icon`) and its editability are not configurable via 
+ * UXON: they are set by the code, that creates the edge. For fully configurable edges use the `SketchEdge`.
  * 
  * @author Andrej Kabachnik
  *
@@ -21,6 +21,88 @@ class GenericEdge extends AbstractGraphEdge
     private string $line = self::LINE_SOLID;
     
     private ?string $color = null;
+    
+    private ?string $icon = null;
+    
+    private ?string $iconSet = null;
+    
+    private bool $editable = true;
+    
+    /**
+     * Returns FALSE if the edge cannot be opened in an edge editor - e.g. because it is part of the configuration of a node
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\CommonLogic\Workflows\AbstractGraphEdge::isEditable()
+     */
+    public function isEditable() : bool
+    {
+        return $this->editable;
+    }
+    
+    /**
+     * Tells the editor, if the edge can be opened in an edge editor (default: yes)
+     * 
+     * Use FALSE for edges, that merely visualize something configured elsewhere - e.g. a transition of a state
+     * machine, which is part of the configuration of its state.
+     * 
+     * This is not a UXON property - it is meant to be set by the code creating the edge.
+     * 
+     * @param bool $value
+     * @return GenericEdge
+     */
+    public function setEditable(bool $value) : GenericEdge
+    {
+        $this->editable = $value;
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphEdgeInterface::getIcon()
+     */
+    public function getIcon() : ?string
+    {
+        return $this->icon;
+    }
+    
+    /**
+     * Sets the icon shown in the middle of the edge (next to its name)
+     * 
+     * This is not a UXON property - it is meant to be set by the code creating the edge.
+     * 
+     * @param string|NULL $value
+     * @return GenericEdge
+     */
+    public function setIcon(?string $value) : GenericEdge
+    {
+        $this->icon = ($value === '' ? null : $value);
+        return $this;
+    }
+    
+    /**
+     * 
+     * {@inheritDoc}
+     * @see \exface\Core\Interfaces\Workflows\GraphEdgeInterface::getIconSet()
+     */
+    public function getIconSet() : ?string
+    {
+        return $this->iconSet;
+    }
+    
+    /**
+     * Sets the icon set of the `icon` if it is not from the default icon set
+     * 
+     * This is not a UXON property - it is meant to be set by the code creating the edge.
+     * 
+     * @param string|NULL $value
+     * @return GenericEdge
+     */
+    public function setIconSet(?string $value) : GenericEdge
+    {
+        $this->iconSet = ($value === '' ? null : $value);
+        return $this;
+    }
     
     /**
      * 
@@ -87,6 +169,12 @@ class GenericEdge extends AbstractGraphEdge
         }
         if ($this->color !== null) {
             $uxon->setProperty('color', $this->color);
+        }
+        if ($this->icon !== null) {
+            $uxon->setProperty('icon', $this->icon);
+        }
+        if ($this->iconSet !== null) {
+            $uxon->setProperty('icon_set', $this->iconSet);
         }
         return $uxon;
     }

@@ -301,7 +301,10 @@ class NodeEditor extends Value implements iFillEntireContainer
         if ($fixed !== null && $selector !== $fixed) {
             throw new WidgetConfigurationError($this, 'NodeEditor "' . $this->getId() . '" can only show the graph "' . $fixed . '"!');
         }
-        return WorkflowFactory::createNodeGraph($this->getWorkbench(), $class, $selector);
+        // The storage may define a more specific prototype (e.g. the graph of a behavior), so check the result
+        $graph = WorkflowFactory::createNodeGraph($this->getWorkbench(), $class, $selector);
+        $this->checkPrototypeAllowed(get_class($graph));
+        return $graph;
     }
     
     /**
@@ -349,16 +352,13 @@ class NodeEditor extends Value implements iFillEntireContainer
     /**
      * Creates a new empty graph of the prototype of this widget
      * 
+     * Abstract prototypes (e.g. the base class of a storage) create an empty graph of a suitable concrete prototype.
+     * 
      * @return NodeGraphInterface
      */
     public function createNodeGraphEmpty() : NodeGraphInterface
     {
-        $class = $this->getGraphPrototypeClass();
-        // Abstract prototypes (e.g. the storage base class) cannot be instantiated
-        if ((new \ReflectionClass($class))->isAbstract() && is_a(GenericWorkflow::class, $class, true)) {
-            $class = GenericWorkflow::class;
-        }
-        return WorkflowFactory::createWorkflowFromPrototype($this->getWorkbench(), $class);
+        return WorkflowFactory::createEmptyNodeGraph($this->getWorkbench(), $this->getGraphPrototypeClass());
     }
     
     /**

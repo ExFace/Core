@@ -75,3 +75,21 @@ Implications (`GraphImplicationInterface`) are things a node causes besides the 
 - Implications are only *configurable* if the node prototype has a `setImplications()` method - like the `SketchNode`, which accepts `SketchImplication`s to plan implications of future prototypes. Other prototypes produce `GenericImplication`s from their own configuration (e.g. a state machine state with notifications) and ignore the `implications` sent back by the editor.
 - Each implication has an `alias`, that is unique within its node. Sketch implications without alias get one generated from their name.
 - Their position relative to the node is presentation data of the node: `diagram.implications.<alias>` = `{"x": ..., "y": ...}` (center of the circle relative to the top left corner of the node). Implications without position are placed in a row on the top border of the node.
+
+## Graphs of behaviors and other model components
+
+Model components can be shown as graphs if they implement `NodeGraphImplementationInterface`. The graph prototype decides, how its `selector` is interpreted: e.g. `StateMachineBehaviorGraph` expects the UID of the behavior (`BehaviorSelector`), while core workflows use a `WorkflowSelector`.
+
+`AbstractBehaviorGraph` is the base for graphs stored inside the configuration of a behavior:
+
+- The graph is rebuilt from the behavior configuration on every `update()`: the editor sends its model, the graph takes the configuration from the nodes and edges and builds nodes and edges again from the result. The NodeEditor re-renders the whole graph after each change because of the editor option `render_graph_on_change`.
+- Positions are stored in the `_diagram` property of the behavior configuration: `graph`, `nodes` by node alias and `edges` by `from_node:from_port>to_node:to_port`.
+- Nothing is written before the graph is saved. Action edges are edited in the default editor of `exface.Core.OBJECT_ACTION`; changed actions are saved together with the behavior in one transaction. Edges of actions without a model (e.g. `exface.Core.UpdateData`) cannot be edited.
+- The graph properties are edited in the default editor of `exface.Core.OBJECT_BEHAVIORS` with the complete configuration (without `_diagram`). The graph attributes contain a hash of the graph-owned configuration (`GRAPH_CONFIG_HASH`): if it does not match the configuration from the dialog anymore, the dialog wins and nodes and edges are rebuilt. Otherwise nodes and edges win.
+- Subclasses implement the conversion between the behavior configuration and the graph (`buildGraphUxon()`, `buildConfigFromGraph()`) and the node editor dialog.
+
+Graphs can restrict the NodeEditor via `getEditorOptions()` (`NodeEditorOptions`): `draw_edges`, `delete_edges`, `add_nodes`, `delete_nodes` and `render_graph_on_change`. Edges, that cannot be edited, export `editable: false` - for generic edges this is set via `GenericEdge::setEditable()`.
+
+Each prototype also defines the rules for its automatic layout via `getLayoutRules()` (`GraphLayoutRules`): direction, start/end nodes in separate columns, port order and avoiding overlapping edges. `StateMachineBehaviorGraph` puts start states on the very left and end states on the very right. See [automatic layout](../Facades/Common_JS_libraries/NodeEditor.md#automatic-layout).
+
+Use the object action `exface.Core.BehaviorGraphDialog` to show a behavior graph. Its button is hidden for behaviors without graph via `=IsA(BEHAVIOR, 'exface/Core/Interfaces/Workflows/NodeGraphImplementationInterface')`.

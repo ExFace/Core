@@ -8,6 +8,7 @@ use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
  * Enumeration of shapes, that nodes of workflows and other node graphs can have in the NodeEditor.
  * 
  * - `rounded` - a rectangle with rounded corners: the default for regular nodes
+ * - `rect` - a rectangle with (almost) sharp corners: used for things, that are not steps of a process - e.g. states
  * - `start` - pointed to the right like an arrow: used for nodes, that start a workflow
  * - `end` - pointed to the left: used for nodes, that end a workflow
  * 
@@ -15,6 +16,7 @@ use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
  * drawn by the NodeEditor too (see `nodeOutlinePath()` in `exfNodeEditor.js`).
  * 
  * @method NodeShapeDataType ROUNDED(\exface\Core\CommonLogic\Workbench $workbench)
+ * @method NodeShapeDataType RECT(\exface\Core\CommonLogic\Workbench $workbench)
  * @method NodeShapeDataType START(\exface\Core\CommonLogic\Workbench $workbench)
  * @method NodeShapeDataType END(\exface\Core\CommonLogic\Workbench $workbench)
  * 
@@ -29,6 +31,11 @@ class NodeShapeDataType extends StringDataType implements EnumDataTypeInterface
      * Rectangle with rounded corners - the default for regular nodes
      */
     const ROUNDED = 'rounded';
+    
+    /**
+     * Rectangle with (almost) sharp corners - for nodes, that are not steps of a process (e.g. states)
+     */
+    const RECT = 'rect';
     
     /**
      * Pointed to the right like an arrow - for nodes, that start a workflow
@@ -49,6 +56,7 @@ class NodeShapeDataType extends StringDataType implements EnumDataTypeInterface
     {
         return [
             self::ROUNDED => 'Rounded',
+            self::RECT => 'Rectangle',
             self::START => 'Start',
             self::END => 'End'
         ];

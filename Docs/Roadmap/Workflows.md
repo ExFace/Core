@@ -314,7 +314,8 @@ Implement
 - NodeGraphImplementationInterface
 - Prototype-specific graph selectors: the payload `class` (graph prototype) defines, how the `selector` is interpreted - e.g. `StateMachineBehaviorGraph` + behavior UID. No universal graph selector.
   - `NodeGraphInterface::getSelector()` and the graph constructors use `SelectorInterface` instead of `WorkflowSelectorInterface`
-  - prototypes create their own selector from a string (e.g. static `createSelector()` called by `WorkflowFactory::createNodeGraph()`): `WorkflowSelector` for core workflows, `BehaviorSelector` for `StateMachineBehaviorGraph`
+  - `WorkflowFactory::createNodeGraph()` knows, how to find the graph for each kind of prototype: `WorkflowSelector` and the core workflow storage for `AbstractCoreWorkflow`, `BehaviorSelector` and the behavior itself (`createFromBehavior()`) for `AbstractBehaviorGraph`. Prototypes do not create selectors or load themselves via static methods.
+  - Empty graphs of abstract prototypes (e.g. for the editor buttons) are created by the factory too (`createEmptyNodeGraph()`, see `EMPTY_GRAPH_PROTOTYPES`)
   - `NodeEditor` passes selectors of prototypes not based on `AbstractCoreWorkflow` to the prototype as-is
 - StateMachineBehaviorGraph - graph prototype, that renders the behavior as a graph and allows editing via NodeEditor
   - StateMachineStateNode.
@@ -345,6 +346,32 @@ Editing actions of `ActionEdge`s uses the same mechanism as node editors: the de
 - `save()` writes the behavior UXON and all changed OBJECT_ACTION rows in a single transaction with regular `TimeStampingBehavior` checks.
 - Edges need an `editable` flag respected by the editor: plain and named transitions as well as actions without an OBJECT_ACTION row (e.g. `exface.Core.UpdateData`) are not editable.
 - If the same action is used by multiple transitions, changes from one edge must be applied to all of them before saving to avoid conflicting updates of the same record.
+
+#### P3 implementation status
+
+Implemented:
+
+- `AbstractBehaviorGraph` - generic base for graphs stored in a behavior (`OBJECT_BEHAVIORS` row): selector = `BehaviorSelector` with the behavior UID, `WorkflowFactory::createFromBehavior()` asks the behavior for its graph via `NodeGraphImplementationInterface::getNodeGraph()`. Shared logic for behaviors is in `NodeGraphBehaviorTrait`.
+  - The server is the single source of truth: every `update()` rebuilds the graph canonically from the resulting behavior config and the editor re-renders the whole graph after each change (editor option `render_graph_on_change`).
+  - `_diagram` holds `graph`, `nodes` (by alias) and `edges` (by `from:port>to:port`). Saving writes only changed rows and keeps the order of properties in the stored config.
+  - Graph properties dialog = the regular default editor of the behavior with the complete config incl. `states` (without `_diagram`). Changes of `states` there rebuild the graph - detected via a hash of the graph-owned config in the graph attributes.
+  - Action edges: the default editor of `OBJECT_ACTION` (via `SendToWidget`), shared changes for edges of the same action, conflicting edits are rejected, renaming the action alias renames all transitions.
+- `StateMachineBehaviorGraph` with `StateMachineStateNode`, `ActionEdge` and plain `GenericEdge`s for named/plain transitions (dashed, `editable: false` - set by code via `GenericEdge::setEditable()`).
+  - Nodes: one in-port on the left, one out-port per transition named `to_<state id>` (port labels hidden), shapes start/end/rect. Plain self-transitions are not drawn. States without `transitions` (= all transitions allowed) have no edges.
+  - Implications: `CommunicationImplication` per notification, one `LockImplication` for `disable_editing`, `disable_delete` and `disabled_attributes_aliases`.
+  - Node editor: `InputUxon` with the `StateMachineState` UXON.
+  - Adding/removing states and drawing/deleting edges is disabled via `editor_options`: states are added in the graph properties or behavior editor.
+- Graph `editor_options` (`NodeEditorOptions`: `draw_edges`, `delete_edges`, `add_nodes`, `delete_nodes`, `render_graph_on_change`) and edge properties `editable`, `icon`, `icon_set` respected by the NodeEditor.
+- Route `workflow/render` in `NodeEditorApi` to rebuild the graph from the editor model.
+- Layout rules per graph prototype (`getLayoutRules()`, `GraphLayoutRules`): start states in the first and end states in the last column, ports sorted by the position of connected nodes, overlapping edges spread to parallel lanes and edge labels kept apart. Still based on Dagre - see [automatic layout](../developer_docs/Facades/Common_JS_libraries/NodeEditor.md#automatic-layout).
+- Formula `=IsA()` (slashes accepted as namespace separators), object action `exface.Core.BehaviorGraphDialog` and "Graph" button in `Administration > Metamodel > Objects > Behaviors` and `Object editor > Behaviors`.
+
+Open:
+
+- Adding/removing states directly in the graph.
+- Changing the app of an action in the action edge editor does not change the namespace of the transition.
+- Transitions to unknown states are not drawn, but still produce an out-port.
+- Edges can still cross. If Dagre is not good enough, ELK layered (`elkjs`) would offer port-aware layouts with integrated orthogonal routing - but it is large and licensed under EPL-2.0/GPL-3.0.
 
 ## Node editor
 
@@ -1138,15 +1165,11 @@ Just a line with optional arrow, color, weight and dashes.
 
 #### GenericEdge
 
-Fully configurable, but without logic.
+A regular connection without logic of its own. The code creating it sets its look (line, color, icon) and whether the editor can open it (`setEditable(false)` for edges, that merely visualize configuration of a node - e.g. the plain and named transitions of a state machine).
 
 #### ActionEdge
 
 An edge, that represents an action triggered by a button. The edge shows the circle with the icon of the action in the middle. The edge editor is the default editor for the action.
-
-#### StateTransitionEdge
-
-Do we need a separate class? Or will an ActionNode be enough?
 
 ## Generic workflow storage
 

@@ -17,6 +17,7 @@ use exface\Core\Interfaces\WorkbenchDependantInterface;
  * - `attributes` - the data of the storage record behind the edge. This is also the prefill/input
  * data for the editor dialog of the edge.
  * - `diagram` - presentation information like waypoints
+ * - `editable` - read-only flag for the editor: only exported if the edge cannot be edited (`false`)
  * 
  * @author Andrej Kabachnik
  *
@@ -85,6 +86,25 @@ interface GraphEdgeInterface extends WorkbenchDependantInterface, iCanBeConverte
      * @return string|NULL
      */
     public function getColor() : ?string;
+    
+    /**
+     * Returns the icon shown in the middle of the edge or NULL for no icon
+     * 
+     * @return string|NULL
+     */
+    public function getIcon() : ?string;
+    
+    /**
+     * @return string|NULL
+     */
+    public function getIconSet() : ?string;
+    
+    /**
+     * Returns FALSE if the edge cannot be edited in the NodeEditor (e.g. because there is nothing to edit)
+     * 
+     * @return bool
+     */
+    public function isEditable() : bool;
     
     /**
      * Returns the data of the storage record behind the edge (incl. system attributes)

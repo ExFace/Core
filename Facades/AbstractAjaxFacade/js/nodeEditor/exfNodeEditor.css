@@ -61,6 +61,9 @@
 .exf-ne-body { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr) 210px; flex: 1; min-height: 0; }
 .exf-ne-readonly .exf-ne-body { grid-template-columns: minmax(0, 1fr) 210px; }
 .exf-ne-readonly .exf-ne-library { display: none; }
+/* Graphs, that do not allow adding nodes, have no library */
+.exf-ne-no-library .exf-ne-body { grid-template-columns: minmax(0, 1fr) 210px; }
+.exf-ne-no-library .exf-ne-library { display: none; }
 .exf-ne-panel-title { margin: 2px 0 8px; font-size: 12px; font-weight: bold; color: #444; }
 .exf-ne-muted { color: var(--exf-ne-muted); line-height: 1.5; }
 
@@ -154,5 +157,5 @@
 @media (max-width: 760px) {
     .exf-ne-body { grid-template-columns: 130px minmax(0, 1fr); }
     .exf-ne-sidebar { display: none; }
-    .exf-ne-readonly .exf-ne-body { grid-template-columns: minmax(0, 1fr); }
+    .exf-ne-readonly .exf-ne-body, .exf-ne-no-library .exf-ne-body { grid-template-columns: minmax(0, 1fr); }
 }

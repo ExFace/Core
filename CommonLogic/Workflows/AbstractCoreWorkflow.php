@@ -171,7 +171,8 @@ abstract class AbstractCoreWorkflow extends AbstractNodeGraph
         if (null !== $uid = $this->getUid()) {
             return new WorkflowSelector($this->getWorkbench(), $uid);
         }
-        return parent::getSelector();
+        $selector = parent::getSelector();
+        return $selector instanceof WorkflowSelectorInterface ? $selector : null;
     }
     
     /**
@@ -218,7 +219,8 @@ abstract class AbstractCoreWorkflow extends AbstractNodeGraph
     public function reload() : NodeGraphInterface
     {
         $uid = $this->getUid();
-        $selector = $uid !== null ? new WorkflowSelector($this->getWorkbench(), $uid) : parent::getSelector();
+        $original = parent::getSelector();
+        $selector = $uid !== null ? new WorkflowSelector($this->getWorkbench(), $uid) : ($original instanceof WorkflowSelectorInterface ? $original : null);
         if ($selector === null) {
             // Nothing to reload for a graph, that was never saved
             return $this;

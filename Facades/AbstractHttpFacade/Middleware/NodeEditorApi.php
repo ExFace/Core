@@ -43,6 +43,9 @@ use Psr\Http\Server\RequestHandlerInterface;
  * - `workflow/import` - replaces the contents of the graph in `data` by the exported graph in `import` (e.g.
  * copied from another workflow or installation) and returns the result without saving it. The identity of
  * the graph is kept, nodes and edges become new records on the next save.
+ * - `workflow/render` - returns the canonical model of the graph in `data` without saving it. Used for graphs,
+ * that need to be rendered as a whole after every change (editor option `render_graph_on_change`) - e.g. because
+ * their edges are derived from the configuration of their nodes.
  * - `node/render` - applies the `attributes` of the `node` (e.g. from an editor dialog) to its properties
  * without saving anything. Generates a unique alias for new nodes.
  * - `edge/render` - same for `edge`
@@ -67,6 +70,7 @@ class NodeEditorApi implements MiddlewareInterface
     const ROUTE_WORKFLOW_LOAD = 'workflow/load';
     const ROUTE_WORKFLOW_SAVE = 'workflow/save';
     const ROUTE_WORKFLOW_IMPORT = 'workflow/import';
+    const ROUTE_WORKFLOW_RENDER = 'workflow/render';
     const ROUTE_WORKFLOW_EXPAND = 'workflow/expand';
     const ROUTE_NODE_RENDER = 'node/render';
     const ROUTE_EDGE_RENDER = 'edge/render';
@@ -128,6 +132,9 @@ class NodeEditorApi implements MiddlewareInterface
                 $this->checkWritable($widget);
                 $graph = $this->getGraphFromParams($widget, $params);
                 $result = $graph->replaceContents($this->getUxonParam($params, 'import'))->exportUxonObject();
+                break;
+            case self::ROUTE_WORKFLOW_RENDER:
+                $result = $this->getGraphFromParams($widget, $params, true)->exportUxonObject();
                 break;
             case self::ROUTE_NODE_RENDER:
                 $graph = $this->getGraphFromParams($widget, $params);
