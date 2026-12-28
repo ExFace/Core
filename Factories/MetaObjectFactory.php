@@ -28,6 +28,12 @@ use exface\Core\Interfaces\Selectors\MetaObjectSelectorInterface;
  * This factory maintains an internal cache, so objects are only really loaded once. Every subsequent
  * request to create the object will return the existing instance.
  * 
+ * The cache is kept separately for every workbench. Long-running processes like MCP servers or
+ * installers may run multiple workbenches one after another or even in parallel. Objects of one
+ * workbench must never be handed to another one: they would use data connections and the model
+ * state of a workbench, that may already be stopped. Caches of workbenches, that are gone or not
+ * running anymore are dropped as soon as another workbench starts using the factory.
+ * 
  * In rare cases, it might be necessary to reload the object from the meta model via `reload()`. This
  * might have side-effects though. Similarly you can `clearCache()` entirely.
  * 
@@ -36,10 +42,14 @@ use exface\Core\Interfaces\Selectors\MetaObjectSelectorInterface;
  */
 abstract class MetaObjectFactory extends AbstractStaticFactory
 {
-    private static $cacheByAlias = [];
-    private static $cacheByUid = [];
+    private const BUCKET_WORKBENCH = 'workbench';
+    private const BUCKET_BY_ALIAS = 'alias';
+    private const BUCKET_BY_UID = 'uid';
+    private const BUCKET_LOADING = 'loading';
+    
+    /** @var array<int, array{workbench: \WeakReference<WorkbenchInterface>, alias: MetaObjectInterface[], uid: MetaObjectInterface[], loading: MetaObjectInterface[]}> */
+    private static $caches = [];
     private static $tempObjects = [];
-    private static $cacheLoading = [];
 
     /**
      * 
@@ -63,7 +73,7 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
                 throw new MetaObjectNotFoundError('Invalid meta object selector provided: expecting string or instantiated MetaObjectSelector, received ' . gettype($selectorOrString));
         }
 
-        if (null !== $cache = static::getCache($selectorString)) {
+        if (null !== $cache = static::getCache($workbench, $selectorString)) {
             return $cache;
         }
 
@@ -114,7 +124,7 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
     public static function createFromAliasAndNamespace(WorkbenchInterface $workbench, string $alias, string $namespace) : MetaObjectInterface
     {
         $fullAlias = $namespace . AliasSelectorInterface::ALIAS_NAMESPACE_DELIMITER . $alias;
-        if (null !== $cache = static::getCache($fullAlias)) {
+        if (null !== $cache = static::getCache($workbench, $fullAlias)) {
             return $cache;
         }
         try {
@@ -140,7 +150,7 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
      */
     public static function createFromUid(WorkbenchInterface $workbench, string $uid) : MetaObjectInterface
     {
-        if (null !== $cache = static::getCache($uid)) {
+        if (null !== $cache = static::getCache($workbench, $uid)) {
             return $cache;
         }
 
@@ -300,21 +310,28 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
 
     /**
      * 
+     * @param WorkbenchInterface $workbench
      * @param string $uidOrAlias
+     * @return MetaObjectInterface|null
      */
-    private static function getCache(string $uidOrAlias) : ?MetaObjectInterface
+    private static function getCache(WorkbenchInterface $workbench, string $uidOrAlias) : ?MetaObjectInterface
     {
-        // Check cache
-        if (null !== $cache = (static::$cacheByUid[static::getCacheKey($uidOrAlias)] ?? null)) {
+        $bucketKey = static::getBucketKey($workbench);
+        $bucket = static::$caches[$bucketKey] ?? null;
+        if ($bucket === null) {
+            return null;
+        }
+        $cacheKey = static::getCacheKey($uidOrAlias);
+        if (null !== $cache = ($bucket[self::BUCKET_BY_UID][$cacheKey] ?? null)) {
             return $cache;
         }
-        if (null !== $cache = (static::$cacheByAlias[static::getCacheKey($uidOrAlias)] ?? null)) {
+        if (null !== $cache = ($bucket[self::BUCKET_BY_ALIAS][$cacheKey] ?? null)) {
             return $cache;
         }
         // If not found in the regular caches, check the temporary cache for loading objects.
         // We don't have keys here, so we iterate over the entire array. Since it is a temporary
         // array, it should not be more than a few objects.
-        foreach (static::$cacheLoading as $obj) {
+        foreach ($bucket[self::BUCKET_LOADING] as $obj) {
             if ($obj->getAliasWithNamespace() === $uidOrAlias || $obj->getId() === $uidOrAlias) {
                 return $obj;
             }
@@ -330,12 +347,13 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
      */
     private static function setCache(MetaObjectInterface $obj, bool $notFullyLoaded = false) : void
     {
+        $bucketKey = static::initBucket($obj->getWorkbench());
         if ($notFullyLoaded === false) {
-            static::$cacheByAlias[static::getCacheKey($obj->getAliasWithNamespace())] = $obj;
-            static::$cacheByUid[static::getCacheKey($obj->getId())] = $obj;
-            foreach (static::$cacheLoading as $key => $loadingObj) {
+            static::$caches[$bucketKey][self::BUCKET_BY_ALIAS][static::getCacheKey($obj->getAliasWithNamespace())] = $obj;
+            static::$caches[$bucketKey][self::BUCKET_BY_UID][static::getCacheKey($obj->getId())] = $obj;
+            foreach (static::$caches[$bucketKey][self::BUCKET_LOADING] as $key => $loadingObj) {
                 if ($loadingObj->getAliasWithNamespace() === $obj->getAliasWithNamespace() || $loadingObj->getId() === $obj->getId()) {
-                    unset(static::$cacheLoading[$key]);
+                    unset(static::$caches[$bucketKey][self::BUCKET_LOADING][$key]);
                 }
             }
         } else {
@@ -343,9 +361,59 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
             // its UID or its alias, but not both. We keep these objects in a separate small array,
             // that can be searched on getCache(). After the object is loaded completely, it will be
             // cached in the regular key-value arrays.
-            static::$cacheLoading[] = $obj;
+            static::$caches[$bucketKey][self::BUCKET_LOADING][] = $obj;
         }
         return;
+    }
+    
+    /**
+     * Returns the key of the cache bucket for the given workbench or NULL if there is no bucket yet
+     * 
+     * Object ids are reused by PHP after an object is destroyed, so the bucket is only valid if it
+     * still references exactly the same workbench instance.
+     * 
+     * @param WorkbenchInterface $workbench
+     * @return int|null
+     */
+    private static function getBucketKey(WorkbenchInterface $workbench) : ?int
+    {
+        $key = spl_object_id($workbench);
+        $bucket = static::$caches[$key] ?? null;
+        if ($bucket === null || $bucket[self::BUCKET_WORKBENCH]->get() !== $workbench) {
+            return null;
+        }
+        return $key;
+    }
+    
+    /**
+     * Makes sure, there is a cache bucket for the given workbench and returns its key
+     * 
+     * When a new bucket is created, buckets of workbenches, that are gone or not running anymore,
+     * are dropped. Their objects must not be reused anyway and would otherwise keep the stopped
+     * workbenches in memory.
+     * 
+     * @param WorkbenchInterface $workbench
+     * @return int
+     */
+    private static function initBucket(WorkbenchInterface $workbench) : int
+    {
+        if (null !== $key = static::getBucketKey($workbench)) {
+            return $key;
+        }
+        foreach (static::$caches as $otherKey => $bucket) {
+            $other = $bucket[self::BUCKET_WORKBENCH]->get();
+            if ($other === null || ($other !== $workbench && ! $other->isStarted())) {
+                unset(static::$caches[$otherKey]);
+            }
+        }
+        $key = spl_object_id($workbench);
+        static::$caches[$key] = [
+            self::BUCKET_WORKBENCH => \WeakReference::create($workbench),
+            self::BUCKET_BY_ALIAS => [],
+            self::BUCKET_BY_UID => [],
+            self::BUCKET_LOADING => []
+        ];
+        return $key;
     }
 
     /**
@@ -361,15 +429,20 @@ abstract class MetaObjectFactory extends AbstractStaticFactory
     public static function clearCache(MetaObjectInterface $obj = null, bool $disableBehaviors = true, bool $dropTempObjects = false) : void
     {
         if ($obj === null) {
-            foreach (static::$cacheByAlias as $obj) {
-                static::clearCache($obj, $disableBehaviors);
+            foreach (static::$caches as $bucket) {
+                foreach ($bucket[self::BUCKET_BY_ALIAS] as $cachedObj) {
+                    static::clearCache($cachedObj, $disableBehaviors);
+                }
             }
         } else {
             if ($dropTempObjects === false && in_array($obj, self::$tempObjects)) {
                 return;
             }
-            unset(static::$cacheByAlias[static::getCacheKey($obj->getAliasWithNamespace())]);
-            unset(static::$cacheByUid[static::getCacheKey($obj->getId())]);
+            if (null === $bucketKey = static::getBucketKey($obj->getWorkbench())) {
+                return;
+            }
+            unset(static::$caches[$bucketKey][self::BUCKET_BY_ALIAS][static::getCacheKey($obj->getAliasWithNamespace())]);
+            unset(static::$caches[$bucketKey][self::BUCKET_BY_UID][static::getCacheKey($obj->getId())]);
             if ($disableBehaviors === true) {
                 $obj->getBehaviors()->disableTemporarily(true);
             }
