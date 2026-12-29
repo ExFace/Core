@@ -107,22 +107,26 @@ trait ExceptionTrait {
     {
         $page = $debug_widget->getPage();
         $translator = $debug_widget->getWorkbench()->getCoreApp()->getTranslator();
+        // Exception text can contain request input; keep it literal inside the diagnostic Markdown.
+        $messageMD = MarkdownDataType::escapeString($this->getMessage());
         // Add a tab with a user-friendly error description
         if ($debug_widget->findChildById('error_tab') === false) {
             $error_tab = $debug_widget->createTab();
             $error_tab->setId('error_tab');
             $error_tab->setCaption($debug_widget->getWorkbench()->getCoreApp()->getTranslator()->translate('ERROR.CAPTION'));
             if ($msgCode = $this->getAlias()) {
+                $msgCodeMD = MarkdownDataType::escapeString($msgCode);
                 try {
                     $msgModel = $this->getMessageModel($page->getWorkbench());
                     $permalink = DebugContext::buildUrlToLogId($this->getId());
+                    $title = MarkdownDataType::escapeString($msgModel->getTitle());
                     $error_heading = WidgetFactory::create($page, 'Markdown', $error_tab)
                         ->setHideCaption(true)
                         ->setWidth(WidgetDimension::MAX)
                         ->setValue(<<<MD
-# {$translator->translate('ERROR.CAPTION')} {$msgCode}: {$msgModel->getTitle()} [&#x1F517;]({$permalink})
+# {$translator->translate('ERROR.CAPTION')} {$msgCodeMD}: {$title} [&#x1F517;]({$permalink})
 
-> {$this->getMessage()}
+> {$messageMD}
 MD);
                     $error_tab->addWidget($error_heading);
                     if ($hint = $msgModel->getHint()) {
@@ -142,19 +146,20 @@ MD);
                 } catch (\Throwable $e) {
                     $eRenderer = new RuntimeException('Cannot fetch message with code "' . $this->getAlias() . '" - falling back to simplified error display!', null, $e);
                     $debug_widget->getWorkbench()->getLogger()->logException($eRenderer);
+                    $rendererMessage = MarkdownDataType::escapeString($eRenderer->getMessage());
                     $error_heading = WidgetFactory::create($page, 'Markdown', $error_tab)
                         ->setWidth(WidgetDimension::MAX)
                         ->setHideCaption(true)
                         ->setValue(<<<MD
 # Failed to render error properly
 
-Could not format error **{$msgCode}** properly: 
+Could not format error **{$msgCodeMD}** properly: 
 
-> {$eRenderer->getMessage()} in `{$eRenderer->getFile()}` on line `{$eRenderer->getLine()}`
+> {$rendererMessage} in `{$eRenderer->getFile()}` on line `{$eRenderer->getLine()}`
 
 ## Original error
 
-> {$this->getMessage()}
+> {$messageMD}
 
 MD);
                     $error_tab->addWidget($error_heading);
@@ -166,7 +171,7 @@ MD);
                     ->setValue(<<<MD
 # Internal error
 
-> {$this->getMessage()}
+> {$messageMD}
 
 MD);
                 $error_tab->addWidget($error_heading);

@@ -13,7 +13,9 @@ use Psr\Http\Message\ServerRequestInterface;
 use exface\Core\DataTypes\ByteSizeDataType;
 
 /**
- * Helps extract useful debug information from PSR-7 requests and responses - in particular for debug widgets
+ * Helps extract useful debug information from PSR-7 requests and responses - in particular for debug widgets.
+ *
+ * Cookie headers and cookie server parameters are fully masked before inclusion in debug output.
  * 
  * @author Andrej Kabachnik
  *
@@ -159,17 +161,20 @@ MD;
                     foreach ($values as $value) {
                         // Mask sensitive data: keys, secrets, etc.
                         if ($this->isSensitiveData($header, $value)) {
-                            // For debugging purposes we still need some bits of information. So keep the authorization
-                            // type and the first 2 chars of the secret to determine, WHICH secret is used if you
-                            // actually know the secrets
-                            if (strcasecmp($header, 'Authorization') === 0) {
-                                // For Authorization headers keep the authorization type: e.g. Bearer, Basic, etc.
-                                // Mask the value only!
-                                list($type, $key) = explode(' ', $value ?? '');
-                                $value = ($type !== $value ? $type . ' ' : '') . ($key ? mb_substr($key, 0, 2) . '***' : '');
-                            } else {
-                                // Otherwise mask everything leaving only the first two chars!
-                                $value = mb_substr($value, 0, 2) . '***';
+                            switch (true) {
+                                // Hide the entire cookie value, including all session identifiers.
+                                case stripos($header, 'cookie') !== false:
+                                    $value = '***';
+                                    break;
+                                // Keep the authentication type and two secret characters to identify known credentials.
+                                case strcasecmp($header, 'Authorization') === 0:
+                                    list($type, $key) = explode(' ', $value ?? '');
+                                    $value = ($type !== $value ? $type . ' ' : '') . ($key ? mb_substr($key, 0, 2) . '***' : '');
+                                    break;
+                                // Other sensitive headers keep only two characters to identify a known secret.
+                                default:
+                                    $value = mb_substr($value, 0, 2) . '***';
+                                    break;
                             }
                         }
                         $value = $this->escapeMardownTableCellContents($value ?? '');
@@ -402,6 +407,7 @@ MD;
             case stripos($headerName, 'auth') !== false:
             case stripos($headerName, 'key') !== false:
             case stripos($headerName, 'secret') !== false:
+            case stripos($headerName, 'cookie') !== false:
                 // Only non-empty values are actually sensitive - keep empty values as is for debugging!
                 return empty($value) ? false : true;
             case is_string($value) && stripos($value, '-----BEGIN CERTIFICATE-----') === 0:
