@@ -3837,6 +3837,19 @@ JS;
     }
 
     /**
+     * Returns TRUE if unsaved user input is merged into lazy loaded data
+     * 
+     * This option exists in the DataSpreadSheet only - the DataImporter never merges user data.
+     * 
+     * @return bool
+     */
+    protected function getLazyLoadingMergesUserData() : bool
+    {
+        $widget = $this->getWidget();
+        return $widget instanceof DataSpreadSheet && $widget->getLazyLoadingMergesUserData();
+    }
+
+    /**
      * Returns JS code, that remembers the current rows including unsaved changes to merge them into the next loaded data
      * 
      * The code does nothing if the widget has `lazy_loading_merges_user_data` disabled. Otherwise it replaces
@@ -3849,7 +3862,7 @@ JS;
      */
     public function buildJsUserInputRemember() : string
     {
-        if (! $this->getWidget()->getLazyLoadingMergesUserData()) {
+        if (! $this->getLazyLoadingMergesUserData()) {
             return '';
         }
         return <<<JS
@@ -3872,7 +3885,7 @@ JS;
     protected function buildJsRowMatchingColumnNamesJson() : string
     {
         $names = [];
-        if ($this->getWidget()->getLazyLoadingMergesUserData()) {
+        if ($this->getLazyLoadingMergesUserData()) {
             foreach ($this->getWidget()->getLazyRowMatchingColumns() as $col) {
                 $names[] = $col->getDataColumnName();
             }
