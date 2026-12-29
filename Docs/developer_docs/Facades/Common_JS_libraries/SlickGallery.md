@@ -4,6 +4,7 @@
 
 ## Adding files and sizing thumbnails
 
+- `thumbnail_url_attribute_alias` takes precedence for saved thumbnails. Without it, objects with `FileBehavior` use generated thumbnails via `HttpFileServerFacade`; objects without that behavior use `image_url_attribute_alias` when configured.
 - The existing Browse action opens a native picker. `max_files: 1` makes it single-select; the configured limit also applies to drop and paste, counting loaded, queued and active files.
 - The drop overlay appears only during a file drag. Paste reads files from the clipboard while focus is inside the gallery, not while editing a text field. Clipboard support depends on what the browser and source application expose as files.
 - If `image_resize_to_max_side` is set, the gallery resizes oversized JPEG and PNG files before validating them. JPEG uses `image_resize_quality`; the browser's PNG encoder is lossless. Other formats are kept unchanged.
