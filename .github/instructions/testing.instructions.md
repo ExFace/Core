@@ -249,9 +249,20 @@ phpunit --configuration phpunit.xml.dist --testsuite unit --filter SomeTest
 
 ## Validate And Report
 
-Run the narrowest relevant PHPUnit test after each behavioral change, then the
-owning app's affected suite. Use `--filter` or `--testsuite` for focused execution.
-When reorganizing tests or changing shared fixtures, also verify randomized order.
+During implementation and debugging, run the smallest relevant test using
+`--filter`; combine related selectors in one runner invocation when needed. Do not
+rerun the owning app's entire unit and integration suites after every local change.
+Once the implementation is stable and the focused tests pass, run the affected
+suites together once for final validation, then complete any required review.
+If final validation or review requires further changes, rerun the relevant tests
+and repeat broader validation only where those changes affect it. When reorganizing
+tests or changing shared fixtures, also verify randomized order.
+
+For example, while fixing unranked scoring, run only
+`--filter testUnrankedRequirementsHaveNoScores`; while fixing requirement grouping,
+run only `--filter testRequirementGroupsCanBeCreatedAndUpdated`. Once both fixes
+are stable, run `--testsuite unit,integration` once if both suites are affected,
+rather than repeating both suites during each debugging iteration.
 
 Report the command, test result and any unverified integration requirements. Do not
 claim tests passed unless they were executed. Update documented test commands when
