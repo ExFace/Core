@@ -18,7 +18,7 @@ use exface\Core\Interfaces\Model\MetaAttributeInterface;
  * @author Andrej Kabachnik
  *
  */
-interface QueryBuilderInterface extends WorkbenchDependantInterface
+interface QueryBuilderInterface extends WorkbenchDependantInterface, UxonPrototypeInterface
 {  
     /**
      * 
@@ -68,12 +68,6 @@ interface QueryBuilderInterface extends WorkbenchDependantInterface
      * @return DataQueryResultDataInterface
      */
     public function count(DataConnectionInterface $data_connection) : DataQueryResultDataInterface;
-    
-    /**
-     * 
-     * @return string|NULL
-     */
-    public static function getUxonSchemaClass() : ?string;
     
     /**
      * 

@@ -20,7 +20,10 @@ use exface\Core\Exceptions\Selectors\SelectorInvalidError;
 use exface\Core\Exceptions\Uxon\UxonSnippetNotFoundError;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\Factories\MetaObjectFactory;
+use exface\Core\Facades\DocsFacade\MarkdownPrinters\UxonPrototypeMarkdownPrinter;
+use exface\Core\Facades\DocsFacade\MarkdownPrinters\UxonPrototypeSelector;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
+use exface\Core\Interfaces\Facades\MarkdownPrinterInterface;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Interfaces\Model\MetaAttributeGroupInterface;
 use exface\Core\Interfaces\Model\UiPageInterface;
@@ -34,7 +37,7 @@ use exface\Core\Factories\ExpressionFactory;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Interfaces\UxonSchemaInterface;
-use exface\Core\Interfaces\iCanBeConvertedToUxon;
+use exface\Core\Interfaces\UxonPrototypeInterface;
 use exface\Core\DataTypes\AggregatorFunctionsDataType;
 use exface\Core\DataTypes\UxonSchemaDataType;
 use exface\Core\DataTypes\SortingDirectionsDataType;
@@ -116,6 +119,23 @@ class UxonSchema implements UxonSchemaInterface
     {
         $this->parentSchema = $parentSchema;
         $this->workbench = $workbench;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see UxonSchemaInterface::getPrototypeDocsPrinter()
+     */
+    public function getPrototypeDocsPrinter(string $prototypeClassOrFilepath, int $headingLevel = 1) : MarkdownPrinterInterface
+    {
+        $selector = new UxonPrototypeSelector($this->getWorkbench(), $prototypeClassOrFilepath);
+        $prototypeClass = $selector->isFilepath()
+            ? PhpFilePathDataType::findClassInVendorFile($this->getWorkbench(), $prototypeClassOrFilepath)
+            : $prototypeClassOrFilepath;
+        $schema = $this->getSchemaForClass($prototypeClass);
+        if ($schema !== $this) {
+            return $schema->getPrototypeDocsPrinter($prototypeClass, $headingLevel);
+        }
+        return new UxonPrototypeMarkdownPrinter($this->getWorkbench(), $prototypeClass, $headingLevel, $this);
     }
     
     /**
@@ -1243,7 +1263,7 @@ class UxonSchema implements UxonSchemaInterface
     public function getSchemaForClass(string $prototypeClass) : UxonSchema
     {
         $class = null;
-        if (is_subclass_of($prototypeClass, iCanBeConvertedToUxon::class)) {
+        if (is_subclass_of($prototypeClass, UxonPrototypeInterface::class)) {
             $class = $prototypeClass::getUxonSchemaClass();
         } 
         

@@ -2,6 +2,7 @@
 namespace exface\Core\Interfaces;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\Interfaces\Facades\MarkdownPrinterInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Interfaces\Model\UiPageInterface;
 
@@ -16,6 +17,15 @@ interface UxonSchemaInterface extends WorkbenchDependantInterface
      * @return string
      */
     public static function getSchemaName() : string;
+
+    /**
+     * Creates the documentation printer for a prototype, delegating to its specialized schema when needed.
+     *
+     * @param string $prototypeClassOrFilepath PHP class or vendor-relative PHP file path.
+     * @param int $headingLevel
+     * @return MarkdownPrinterInterface
+     */
+    public function getPrototypeDocsPrinter(string $prototypeClassOrFilepath, int $headingLevel = 1) : MarkdownPrinterInterface;
     
     /**
      * 

@@ -5,9 +5,9 @@ use exface\Core\DataTypes\MarkdownDataType;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\DataTypes\UrlDataType;
 use exface\Core\Exceptions\Facades\HttpBadRequestError;
-use exface\Core\Facades\DocsFacade\MarkdownPrinters\UxonPrototypeMarkdownPrinter;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\Interfaces\Selectors\FileSelectorInterface;
+use exface\Core\Uxon\UxonSchema;
 use kabachello\FileRoute\Interfaces\FileReaderInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use exface\Core\Interfaces\Facades\HttpFacadeInterface;
@@ -72,7 +72,7 @@ class UxonPrototypePrinterMiddleware extends AbstractMarkdownPrinterMiddleware
         if (! str_starts_with($selector, '\\') && stripos($selector, '\\') !== false && ! StringDataType::endsWith($selector, '.' . FileSelectorInterface::PHP_FILE_EXTENSION, false)) {
             $selector = '\\' . $selector;
         }
-        $printer = new UxonPrototypeMarkdownPrinter($this->getWorkbench(), $selector);
+        $printer = (new UxonSchema($this->getWorkbench()))->getPrototypeDocsPrinter($selector);
         return $printer->getMarkdown();
     }
 
