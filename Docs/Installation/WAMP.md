@@ -21,6 +21,15 @@ To install the model DB on SQL server your MUST enable the [sqlsrv PHP extension
 
 Use the following configuration in addition to the server-independent [recommendations](Recommended_PHP_settings.md).
 
+## Disable directory listing for Apache icons
+
+WAMP's Apache configuration exposes its built-in icons at `/icons/` and enables directory listing there by default. This alias points outside the application's document root, so the application's `.htaccess` does not control it.
+
+1. Open `conf\extra\httpd-autoindex.conf` inside your active Apache folder, for example `C:\wamp\bin\apache\apache2.4.59`.
+2. In the `<Directory "${SRVROOT}/icons">` block, change `Options Indexes MultiViews` to `Options MultiViews`.
+3. Restart Apache using the WAMP tray menu.
+4. Verify that `http://127.0.0.1/icons/` returns **403 Forbidden** instead of a directory listing. Individual icon files remain accessible.
+
 ## Installing additional PHP extensions
 
 TODO
