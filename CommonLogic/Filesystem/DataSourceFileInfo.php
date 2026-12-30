@@ -301,10 +301,7 @@ class DataSourceFileInfo implements FileInfoInterface, FileStreamInterface
                 if (! is_string($val) || trim($val) === '') {
                     throw new FileNotReadableError('URL-backed file contents require a nonempty download URL.');
                 }
-                $connection = $this->getMetaObject()->getDataConnection();
-                if (! $connection instanceof FileDownloadConnectionInterface) {
-                    throw new FileNotReadableError('URL-backed file contents require a data connection that supports file downloads.');
-                }
+                $connection = $behavior->getContentsUrlConnection();
                 $mimeType = $this->getMimetype();
                 if ($mimeType === null || $mimeType === '') {
                     throw new FileNotReadableError('URL-backed file contents require a MIME type.');

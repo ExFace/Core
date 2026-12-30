@@ -9,13 +9,13 @@ use exface\Core\Interfaces\Filesystem\FileInterface;
 interface FileDownloadConnectionInterface extends DataConnectionInterface
 {
     /**
-     * Downloads a file and verifies it against the expected MIME type and size limit.
+     * Downloads a file, detects its MIME type and enforces the size limit.
      *
      * @param string $url Absolute or relative to the connection's base address.
      * @param string $filename
-     * @param string $mimeType
+     * @param string|null $mimeType Expected MIME type, or NULL to detect it from the downloaded bytes.
      * @param int $maxBytes
      * @return FileInterface
      */
-    public function downloadFile(string $url, string $filename, string $mimeType, int $maxBytes) : FileInterface;
+    public function downloadFile(string $url, string $filename, ?string $mimeType, int $maxBytes) : FileInterface;
 }

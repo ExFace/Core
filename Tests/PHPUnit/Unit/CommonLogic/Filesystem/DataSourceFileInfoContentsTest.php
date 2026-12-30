@@ -4,6 +4,7 @@ namespace exface\Core\Tests\PHPUnit\Unit\CommonLogic\Filesystem;
 use exface\Core\Behaviors\FileBehavior;
 use exface\Core\CommonLogic\Filesystem\DataSourceFileInfo;
 use exface\Core\Exceptions\FileNotReadableError;
+use exface\Core\Exceptions\Behaviors\BehaviorConfigurationError;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\Interfaces\DataSheets\DataColumnInterface;
@@ -56,8 +57,8 @@ class DataSourceFileInfoContentsTest extends TestCase
 
     public function testUrlModeRequiresADownloadCapableConnection() : void
     {
-        $this->expectException(FileNotReadableError::class);
-        $this->expectExceptionMessage('supports file downloads');
+        $this->expectException(BehaviorConfigurationError::class);
+        $this->expectExceptionMessage('does not allow file downloads');
 
         $this->createFile('file/123', true, $this->createStub(DataConnectionInterface::class))->getContent();
     }
@@ -168,7 +169,7 @@ class DataSourceFileInfoContentsTest extends TestCase
         $attribute = $this->createStub(MetaAttributeInterface::class);
         $attribute->method('getDataType')->willReturn($this->createStub(DataTypeInterface::class));
         $behavior = $this->getMockBuilder(FileBehavior::class)->disableOriginalConstructor()
-            ->onlyMethods(['getContentsAttribute', 'getMaxFileSizeInMb'])->getMock();
+            ->onlyMethods(['getContentsAttribute', 'getMaxFileSizeInMb', 'getObject'])->getMock();
         $behavior->expects($this->once())->method('getContentsAttribute')->willReturn($attribute);
         $behavior->method('getMaxFileSizeInMb')->willReturn($maxSizeMb);
         $setter = new \ReflectionMethod(FileBehavior::class, 'setContentsAreUrls');
@@ -184,7 +185,7 @@ class DataSourceFileInfoContentsTest extends TestCase
         if ($connection !== null) {
             $object = $this->createStub(MetaObjectInterface::class);
             $object->method('getDataConnection')->willReturn($connection);
-            $file->method('getMetaObject')->willReturn($object);
+            $behavior->method('getObject')->willReturn($object);
         } else {
             $file->expects($this->never())->method('getMetaObject');
         }

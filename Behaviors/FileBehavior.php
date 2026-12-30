@@ -2,10 +2,13 @@
 namespace exface\Core\Behaviors;
 
 use exface\Core\CommonLogic\Model\Behaviors\AbstractBehavior;
+use exface\Core\Interfaces\DataSources\FileDownloadConnectionInterface;
 use exface\Core\Interfaces\Model\MetaAttributeInterface;
 use exface\Core\Interfaces\Model\Behaviors\FileBehaviorInterface;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\Behaviors\BehaviorConfigurationError;
+use exface\Core\Factories\DataSourceFactory;
+use exface\Core\Interfaces\DataSources\DataSourceInterface;
 
 /**
  * Makes the object behave as a file regardless of its data source (e.g. files in DB, etc.)
@@ -14,8 +17,38 @@ use exface\Core\Exceptions\Behaviors\BehaviorConfigurationError;
  * this behavior. Others may work even without the behavior, but will require much more configuration:
  * e.g. widgets `ImageGallery`, `FileList`, etc.
  * 
- * For use in external libaries, there is an adapter for the `splFileinfo` class, that allows PHP code
+ * For use in external libraies, there is an adapter for the `splFileinfo` class, that allows PHP code
  * to use items from an object with `FileBehavior` as files: `DataSourceFileInfo`.
+ * 
+ * ## File content storage
+ * 
+ * The file content attribute can either contain the raw content (text or binary) or the URL to download
+ * the content. Very often file data stored in databases or published by web services will not include
+ * the content itself, but rather the URL to get if from. 
+ * 
+ * Set `file_contents_are_urls` to `true` to tell the behavior, that the files need to be downloaded. 
+ * This requires a data connection to download from. By default, the behavior will assume, that the
+ * connection of the current object is to be used, but you can also point to the connection of a
+ * separate data source explicitly via `file_contents_url_data_source`.
+ * 
+ * In any case, if `file_contents_are_urls` is used, there must be a connection supporting downloads.
+ * Technically, it must implement the `FileDownloadConnectionInterface`.
+ * 
+ * ## Examples
+ * 
+ * For URL-backed contents stored in a database, use `contents_url_data_source` to select
+ * the HTTP data source used for downloads independently of the object's data source:
+ * 
+ * ```json
+ * {
+ *     "filename_attribute": "filename",
+ *     "contents_attribute": "image_url",
+ *     "mime_type_attribute": "mime_type",
+ *     "contents_are_urls": true,
+ *     "contents_url_data_source": "my.App.image_downloads"
+ * }
+ * 
+ * ```
  * 
  * @author Andrej Kabachnik
  *
@@ -29,6 +62,8 @@ class FileBehavior extends AbstractBehavior implements FileBehaviorInterface
     private $contentsAttributeAlias = null;
 
     private $contentsAreUrls = false;
+
+    private ?string $contentsUrlDataSource = null;
     
     private $mimeTypeAttributeAlias = null;
     
@@ -113,10 +148,12 @@ class FileBehavior extends AbstractBehavior implements FileBehaviorInterface
     }
 
     /**
-     * Download contents_attribute through the object's authenticated HTTP connection.
+     * Download contents_attribute through an authenticated HTTP connection.
      *
+     * Uses contents_url_data_source if set, otherwise the object's data source.
      * Requires UrlDataConnector and a URL within the connection's configured base
-     * address. Redirects are not followed. The file MIME type is checked against
+     * address if one is configured. Without a base address, the connection accepts
+     * absolute HTTP(S) URLs to any host. Redirects are not followed. The file MIME type is checked against
      * the downloaded bytes. max_file_size_in_mb applies, with a default of 5 MiB.
      * Normal attribute contents remain unchanged when this option is false.
      *
@@ -130,6 +167,59 @@ class FileBehavior extends AbstractBehavior implements FileBehaviorInterface
     protected function setContentsAreUrls(bool $value) : FileBehavior
     {
         $this->contentsAreUrls = $value;
+        return $this;
+    }
+
+    /**
+     * Returns the data source selected for URL downloads, or NULL to use the object's data source.
+     * 
+     * @return DataSourceInterface|null
+     */
+    public function getContentsUrlDataSource() : ?DataSourceInterface
+    {
+        return $this->contentsUrlDataSource === null
+            ? null
+            : DataSourceFactory::createFromModel($this->getWorkbench(), $this->contentsUrlDataSource);
+    }
+
+    /**
+     * Return the data connection to be used to download the files referenced by URL
+     * 
+     * Returns NULL if contents_are_urls is FALSE. 
+     * 
+     * @return FileDownloadConnectionInterface|null
+     */
+    public function getContentsUrlConnection() : ?FileDownloadConnectionInterface
+    {
+        if ($this->getContentsAreUrls() === false) {
+            return null;
+        }
+        $dataSource = $this->getContentsUrlDataSource();
+        $connection =  $dataSource !== null ? $dataSource->getConnection() : $this->getObject()->getDataConnection();
+        if (! $connection instanceof FileDownloadConnectionInterface) {
+            throw new BehaviorConfigurationError($this, 'The connection "' . $connection->getAliasWithNamespace() . '" does not allow file downloads. A FileBehavior with contents_are_urls must either belong to an object with a download-compatible connection or have a contents_url_data_source set explicitly');
+        }
+        return $connection;
+    }
+
+    /**
+     * Data source whose connection downloads URL-backed file contents.
+     * 
+     * Set its alias with namespace or UID when file metadata is stored in a different
+     * data source, such as a database. The selected source must support file downloads.
+     * If its connection has no base URL, absolute HTTP(S) download URLs are accepted.
+     * If omitted, the object's own data connection is used. Only applies when
+     * contents_are_urls is true; it does not change where metadata is read or written.
+     * 
+     * @uxon-property contents_url_data_source
+     * @uxon-type metamodel:data_source
+     * 
+     * @param string $value
+     * @return FileBehavior
+     */
+    protected function setContentsUrlDataSource(string $value) : FileBehavior
+    {
+        $this->contentsUrlDataSource = $value;
         return $this;
     }
     
