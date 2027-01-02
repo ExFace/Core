@@ -92,6 +92,8 @@ abstract class AbstractDataConnector implements DataConnectionInterface
     }
 
     /**
+     * Creates the connection renderer with JSON escaping for environment and server values.
+     *
      * @return BracketHashStringTemplateRenderer
      */
     protected function getTemplateRenderer() : BracketHashStringTemplateRenderer
@@ -108,8 +110,8 @@ abstract class AbstractDataConnector implements DataConnectionInterface
         // properties.
         $renderer->addPlaceholder(
             new SelectivePlaceholders([
-                new EnvironmentVariablePlaceholders(),
-                new SystemVariablePlaceholders(),
+                (new EnvironmentVariablePlaceholders())->setSanitizeAsUxon(true),
+                (new SystemVariablePlaceholders())->setSanitizeAsUxon(true),
                 new ConfigPlaceholders($workbench),
                 new FormulaPlaceholders($workbench)
             ])

@@ -143,7 +143,21 @@ class DataJoinMapping extends AbstractDataSheetMapping
                 throw new DataMappingConfigurationError($this, 'Use either join_on_columns or the legacy single-key JOIN properties, not both.');
             }
             $joinSheet = $this->readJoinDataSheet($toSheet, $logbook);
-            $rules = DataSheetJoinRules::createForEnrichment()->setJoinType($this->getJoinType());
+            // Default rules of `join_on_columns` - one rule per line, see DataSheetJoinRules for details
+            $rules = (new DataSheetJoinRules())
+                // Both sheets must be of the same object and keys are required
+                ->setRequireSameObject(true)
+                ->setRequireKeyPair(true)
+                // Rows without a match get null in the columns of the other side
+                ->setFillMissingCells(true)
+                // Original values win on a match - even if they are null
+                ->setOverwriteLeftValues(false)
+                // Keys are parsed by the data type of the left key and compared case-sensitively
+                ->setNormalizeKeys(true)
+                ->setCaseSensitive(true)
+                // Null keys never match each other
+                ->setMatchNullKeys(false)
+                ->setJoinType($this->getJoinType());
             foreach ($this->joinOnColumns as $pair) {
                 $left = $toSheet->getColumns()->getByExpression($pair['left']);
                 $right = $joinSheet->getColumns()->getByExpression($pair['right']);

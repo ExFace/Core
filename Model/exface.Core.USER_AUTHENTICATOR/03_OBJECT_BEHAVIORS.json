@@ -63,9 +63,9 @@
         {
             "_EXPORT_SUMMARY": "Username unique per authenticator",
             "CREATED_ON": "2021-10-04 08:10:34",
-            "MODIFIED_ON": "2021-10-04 08:10:34",
+            "MODIFIED_ON": "2026-12-10 14:42:26",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
-            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x11f1bb1fdc86b958bb1f025041000001",
             "UID": "0x11ec972ec9a59654972e025041000001",
             "BEHAVIOR": "exface/core/Behaviors/PreventDuplicatesBehavior.php",
             "CONFIG_UXON": {
@@ -74,12 +74,63 @@
                 "compare_attributes": [
                     "AUTHENTICATOR_USERNAME",
                     "AUTHENTICATOR"
-                ]
+                ],
+                "compare_with_conditions": {
+                    "operator": "AND",
+                    "conditions": [
+                        {
+                            "expression": "AUTHENTICATOR_USER_ID",
+                            "comparator": "==",
+                            "value": null
+                        }
+                    ]
+                }
             },
             "OBJECT": "0x11ea8619c8d1453697940205857feb80",
             "APP": "0x31000000000000000000000000000000",
             "NAME": "Username unique per authenticator",
-            "DESCRIPTION": "Should the same authenticator-username be assigned to a new user for some reason, this behavior will \"move\" it to the new user instead of creating a duplicate",
+            "DESCRIPTION": [
+                "// Multiline text delimited by `\n`",
+                "Should the same authenticator-username be assigned to a new user for some reason, this behavior will \"move\" it to the new user instead of creating a duplicate. It applies only if the entry has no external id.",
+                "(Works in combination with the \"Authenticator-user-id unique per authenticator\" behavior)"
+            ],
+            "DISABLED_FLAG": 0,
+            "PRIORITY": null
+        },
+        {
+            "_EXPORT_SUMMARY": "Authenticator-user-id unique per authenticator",
+            "CREATED_ON": "2026-12-10 09:44:46",
+            "MODIFIED_ON": "2026-12-10 14:42:40",
+            "CREATED_BY_USER": "0x11f1bb1fdc86b958bb1f025041000001",
+            "MODIFIED_BY_USER": "0x11f1bb1fdc86b958bb1f025041000001",
+            "UID": "0x11f1b46d55929792b46d025041000001",
+            "BEHAVIOR": "exface/core/Behaviors/PreventDuplicatesBehavior.php",
+            "CONFIG_UXON": {
+                "on_duplicate_multi_row": "update",
+                "on_duplicate_single_row": "update",
+                "compare_attributes": [
+                    "AUTHENTICATOR_USER_ID",
+                    "AUTHENTICATOR"
+                ],
+                "compare_with_conditions": {
+                    "operator": "AND",
+                    "conditions": [
+                        {
+                            "expression": "AUTHENTICATOR_USER_ID",
+                            "comparator": "!==",
+                            "value": "NULL"
+                        }
+                    ]
+                }
+            },
+            "OBJECT": "0x11ea8619c8d1453697940205857feb80",
+            "APP": "0x31000000000000000000000000000000",
+            "NAME": "Authenticator-user-id unique per authenticator",
+            "DESCRIPTION": [
+                "// Multiline text delimited by `\n`",
+                "Should the same authenticator-user-id (external id) be assigned to a new user for some reason, this behavior will \"move\" it to the new user instead of creating a duplicate. It applies only if the entry has an external id.",
+                "(Works in combination with the \"Username unique per authenticator\" behavior) "
+            ],
             "DISABLED_FLAG": 0,
             "PRIORITY": null
         }

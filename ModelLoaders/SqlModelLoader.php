@@ -8,6 +8,7 @@ use exface\Core\Events\Model\OnBeforeDataTypeLoadedEvent;
 use exface\Core\Events\Model\OnBeforeMetaObjectBehaviorLoadedEvent;
 use exface\Core\Events\Model\OnBeforeSnippetLoadedEvent;
 use exface\Core\Exceptions\DataSources\DataQueryFailedError;
+use exface\Core\Exceptions\DataSources\DataSourceHasNoConnectionError;
 use exface\Core\Exceptions\DataTypes\DataTypeCastingError;
 use exface\Core\Exceptions\Uxon\UxonSnippetNotFoundError;
 use exface\Core\Factories\AttributeGroupFactory;
@@ -818,7 +819,7 @@ SQL;
         }
 
         if (! $ds['data_connection_alias']) {
-            throw new DataConnectionNotFoundError('No data connection found for data source "' . $ds['data_source_name'] . '" (' . $ds['data_source_alias'] . ')');
+            throw new DataSourceHasNoConnectionError($data_source, 'No data connection found for data source "' . $ds['data_source_name'] . '" (' . $ds['data_source_alias'] . ')');
         }
 
         // Give the data source a connection

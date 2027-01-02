@@ -60,88 +60,89 @@ use exface\Core\Templates\Modifiers\IfNullModifier;
 
 /**
  * A query builder for generic SQL syntax.
- *
+ * 
  * ## Data addresses
- *
+ * 
  * Object data addresses can be a table or view name or any custom SQL usable within the FROM clause.
- *
+ * 
  * Attribute addresses can be column names or any custom SQL usable in the SELECT clause.
- *
- * Custom SQL must be enclosed in parentheses `(``)` to ensure it is correctly
+ * 
+ * Custom SQL must be enclosed in parentheses `(` and `)` to ensure it is correctly
  * distinguished from table/column names. Custom SQLs may include placeholders as described
  * below.
- *
+ * 
  * ### Placeholders
- *
+ * 
  * Placeholders can be used within custom SQL data addresses to include reuse other parts of the
  * model or include runtime information of the query builder like the current set of filters. They
  * will be replaced by their values when the query is built, so the data source will never get to
  * see them.
- *
+ * 
  * #### Object-level placeholders
- *
+ * 
  * On object level the `[#~alias#]` placeholder will be replaced by the alias of
  * the current object. This is especially useful to prevent table alias collisions
  * in custom subselects:
- *
+ * 
  * `(SELECT mt_[#~alias#].my_column FROM my_table mt_[#~alias#] WHERE ... )`
- *
+ * 
  * This way you can control which uses of my_table are unique within the
  * generated SQL.
- *
+ * 
  * You can also use placeholders for filters like in many other query builders:
  * e.g. `[#my_attribute_alias#]` for the value of a filter on the
  * `attribute my_attribute_alias` of the current object - making it a
  * mandatory filter).
- *
+ * 
  * #### Attribute-level placeholders
- *
+ * 
  * On attribute level any other attribute alias can be used as placeholder
  * additionally to `[#~alias#]`. Thus, attribute addresses can be reused. This
  * is handy if an attribute builds upon other attributes. E.g. a percentage
  * would be an attribute being calculated from two other attributes. This can
  * easily be done via attribute placeholders in it's data address:
- *
+ * 
  * `([#RELATION_TO_OBJECT1__ATTRIBUTE1#]/[#RELATION_TO_OBJECT2__ATTRIBUTE2#])`
- *
+ * 
  * You can even use relation paths here! It will even work if the placeholders
  * point to attributes, that are based on custom SQL statements themselves.
  * Just keep in mind, that these expressions may easily become complex and
  * kill query performance if used carelessly.
- *
+ * 
  * ### Multi-dialect data addresses
- *
+ * 
  * If an app is meant to run on different database engines, custom SQL addresses may
  * require engine-specific syntax. In this case, dialect tags like `@T-SQL:` or `@PL/SQL:`
  * can be used to define variants of SQL statements in a single address field.
- *
+ * 
  * Here is an example from the `exface.Core.QUEUED_TASK` object, which uses
  * JSON function with different syntax in MySQL and Microsoft's T-SQL:
- *
- * ```
+ * 
+ * ```sql
  *  |@MySQL: JSON_UNQUOTE(JSON_EXTRACT([#~alias#].task_uxon, '$.action'))
  *  |@T-SQL: JSON_VALUE([#~alias#].task_uxon, '$.action')
  *  |
+ * 
  * ```
- *
+ * 
  * Multi-dialect statements MUST start with an `@`. Every dialect-tag (e.g. `@T-SQL:`)
  * MUST be placed at the beginning of a new line (illustrated by the pipes in the example
  * above - don't actually use the pipes!). Everything until the next dialect-tag or the end of the field is considered to
  * be the data address in this dialect.
- *
+ * 
  * Every SQL query builder supports one or more dialects listed in the respective
  * documentation: e.g. a MariaDB query builder would support `@MariaDB:` and `@MySQL`.
  * Should a data address contain multiple supported dialects, the query builder will
  * use it's internal priority to select the best fit.
- *
+ * 
  * The default dialect-tag and `@OTHER:` can be used to define a fallback for all
  * dialects not explicitly addressed.
- *
+ * 
  * ### JSON support
- *
+ * 
  * You can use JSON path expressions in data addresses to access data inside JSON columns: e.g.
  * `myColumn::$.prop1` will select the value of `prop1` saved in a JSON inside `myColumn`.
- *
+ * 
  * Most SQL databases support JSON path queries to access data inside JSON columns. However, every
  * SQL dialect has its own syntax - typically functions like `JSON_VALUE(column, jsonPath)` or
  * `JSON_SET(column, jsonPath, value)` or similar. The common syntax introduced above will be
@@ -152,12 +153,15 @@ use exface\Core\Templates\Modifiers\IfNullModifier;
  * To give SQL skilled users more flexibility, SQL builders support "techie-mode" filter values: e.g. `sql:like:%[0-9]`.
  * These special values can be used with `=` and `!=` comparators and allow to securely pass advanced SQL commands.
  * Such a value consists of three parts separated by colons:
+ * 
  * 1. SQL dialect - `sql` by default
+ * 
  * 2. SQL function - `like` in this example - each query builder can provide different function with different syntax
+ * 
  * 3. the actual value - `%[0-9]` in this example - this must be compatible with the corresponding function
- *
+ * 
  * @author Andrej Kabachnik
- *
+ * 
  */
 abstract class AbstractSqlBuilder extends AbstractQueryBuilder
 {

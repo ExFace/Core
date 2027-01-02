@@ -3,6 +3,7 @@
 namespace exface\Core\Templates\Placeholders;
 
 use exface\Core\CommonLogic\TemplateRenderer\AbstractPlaceholderResolver;
+use exface\Core\CommonLogic\TemplateRenderer\Traits\SanitizedPlaceholderTrait;
 use exface\Core\Exceptions\TemplateRenderer\PlaceholderValueInvalidError;
 
 /**
@@ -18,7 +19,14 @@ use exface\Core\Exceptions\TemplateRenderer\PlaceholderValueInvalidError;
  */
 class EnvironmentVariablePlaceholders extends AbstractPlaceholderResolver
 {
-    function __construct(string $prefix = '~env:')
+    use SanitizedPlaceholderTrait;
+
+    /**
+     * Creates a resolver for environment variables using the given placeholder prefix.
+     *
+     * @param string $prefix
+     */
+    public function __construct(string $prefix = '~env:')
     {
         $this->setPrefix($prefix);
     }
@@ -35,7 +43,7 @@ class EnvironmentVariablePlaceholders extends AbstractPlaceholderResolver
         foreach ($placeholders as $placeholder) {
             $key = $this->stripPrefix($placeholder);
             if(key_exists($key, $envVars)) {
-                $result[$placeholder] = $envVars[$key];
+                $result[$placeholder] = $this->sanitizeValue($envVars[$key]);
             } else {
                 throw new PlaceholderValueInvalidError($placeholder, 'Could not find environment variable "' . $key . '". Make sure the variable is defined on your system and is spelled correctly!');
             }

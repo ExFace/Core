@@ -466,6 +466,9 @@
                                                                 "attribute_alias": "AUTHENTICATOR_USERNAME"
                                                             },
                                                             {
+                                                            "attribute_alias": "AUTHENTICATOR_USER_ID"
+                                                            },
+                                                            {
                                                                 "attribute_alias": "DISABLED_FLAG"
                                                             },
                                                             {

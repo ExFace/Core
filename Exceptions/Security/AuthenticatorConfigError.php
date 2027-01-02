@@ -4,6 +4,7 @@ namespace exface\Core\Exceptions\Security;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\Interfaces\Exceptions\AuthenticationExceptionInterface;
 use exface\Core\Interfaces\Security\AuthenticationProviderInterface;
+use exface\Core\Interfaces\Security\AuthenticationTokenInterface;
 
 /**
  * Exception thrown if an authentication provider was improperly configured
@@ -39,5 +40,14 @@ class AuthenticatorConfigError extends RuntimeException implements Authenticatio
     public function getAuthenticationProvider() : AuthenticationProviderInterface
     {
         return $this->provider;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see AuthenticationExceptionInterface::getAuthenticationToken()
+     */
+    public function getAuthenticationToken() : ?AuthenticationTokenInterface
+    {
+        return null;
     }
 }

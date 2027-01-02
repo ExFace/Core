@@ -22,6 +22,7 @@ use exface\Core\Exceptions\Widgets\WidgetConfigurationError;
 use exface\Core\CommonLogic\Constants\Icons;
 use exface\Core\Actions\DownloadFile;
 use exface\Core\Widgets\DataButton;
+use exface\Core\Interfaces\Model\Behaviors\FileBehaviorInterface;
 
 /**
  * Helps implement ImageCarousel widgets with jQuery and the slick.
@@ -739,6 +740,10 @@ JS;
             }
             return "'{$base}' + {$oRowJs}['{$col->getDataColumnName()}']";
         } 
+        if ($widget->getImageUrlColumn() !== null
+            && $widget->getMetaObject()->getBehaviors()->getByPrototypeClass(FileBehaviorInterface::class)->isEmpty()) {
+            return $this->buildJsUrlForImage($oRowJs);
+        }
         return $this->buildJsUrlForHttpFileFacade($oRowJs, $widthJs, $heightJs);
     }
     

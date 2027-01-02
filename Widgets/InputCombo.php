@@ -297,7 +297,7 @@ class InputCombo extends InputSelect implements iSupportLazyLoading
                     if (($colAttr = $column->getAttribute()) && $colAttr->isRelation()) {
                         $colRel = $colAttr->getRelation();
                         // Make sure, the column relation actually points to our object
-                        if (! $colRel->getRightObject()->is($this->getRelation()->getRightObject())) {
+                        if ($colRel->getRightObject()->is($this->getRelation()->getRightObject())) {
                             // TODO It is also quite clear, what to do with aggregated columns. If it is a single-select
                             // combo, it cannot handle multiple values. On the other hand, it would theoretically be able to
                             // handle MAX(MYRELATION) - resulting in max. UID - or similar aggregations. But is that usefull?

@@ -14,6 +14,7 @@ use exface\Core\DataConnectors\TransparentConnector;
 use exface\Core\DataTypes\NumberDataType;
 use exface\Core\Exceptions\DataSheets\DataMappingFailedError;
 use exface\Core\Exceptions\DataSheets\DataSheetJoinError;
+use exface\Core\Exceptions\DataSheets\DataSheetMergeError;
 use exface\Core\Exceptions\DataSheets\DataMappingConfigurationError;
 use exface\Core\Factories\DataConnectionFactory;
 use exface\Core\Factories\DataTypeFactory;
@@ -21,6 +22,7 @@ use exface\Core\Factories\ConditionGroupFactory;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Factories\MetaObjectFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\QueryBuilders\DummyQueryBuilder;
 use PHPUnit\Framework\TestCase;
@@ -78,6 +80,20 @@ class DataSheetJoinTest extends TestCase
     }
 
     /**
+     * Replaces the logger of the test workbench by a mock to check logged exceptions.
+     *
+     * @param \PHPUnit\Framework\MockObject\Rule\InvocationOrder $expectedCalls
+     * @return \PHPUnit\Framework\MockObject\Builder\InvocationMocker
+     */
+    private function mockLogger(\PHPUnit\Framework\MockObject\Rule\InvocationOrder $expectedCalls)
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $expectation = $logger->expects($expectedCalls)->method('logException');
+        (new ReflectionProperty(Workbench::class, 'logger'))->setValue($this->workbench, $logger);
+        return $expectation;
+    }
+
+    /**
      * Multiple key pairs are conjunctive and each match produces a row for every join type.
      *
      * @return void
@@ -94,7 +110,7 @@ class DataSheetJoinTest extends TestCase
             ['A' => 'new', 'B' => 'y', 'NAME' => 'template', 'EXTRA' => 'third']
         ]);
         foreach (['left', 'right', 'inner'] as $type) {
-            $rules = DataSheetJoinRules::createForEnrichment()->addKeyPair('A', 'A')->addKeyPair('B', 'B')->setJoinType($type);
+            $rules = (new DataSheetJoinRules())->addKeyPair('A', 'A')->addKeyPair('B', 'B')->setJoinType($type)->setOverwriteLeftValues(false);
             $result = $left->copy()->join($right, $rules);
             $this->assertSame($type === 'inner' ? 2 : 3, $result->countRows());
             $this->assertSame('original', $result->getCellValue('NAME', 0));
@@ -121,7 +137,7 @@ class DataSheetJoinTest extends TestCase
             foreach ([null, '', 0, false] as $value) {
                 $left = $this->sheet(['A', 'NAME'], [['A' => 'x', 'NAME' => $value]]);
                 $right = $this->sheet(['A', 'NAME'], [['A' => 'x', 'NAME' => 'default']]);
-                $result = $left->join($right, DataSheetJoinRules::createForEnrichment('A', 'A')->setJoinType($type));
+                $result = $left->join($right, (new DataSheetJoinRules('A', 'A'))->setJoinType($type)->setOverwriteLeftValues(false));
                 $this->assertSame($value, $result->getCellValue('NAME', 0));
             }
         }
@@ -136,8 +152,129 @@ class DataSheetJoinTest extends TestCase
     {
         $left = $this->sheet(['A'], [['A' => null]]);
         $right = $this->sheet(['A'], [['A' => null]]);
-        $this->assertSame(0, $left->copy()->join($right, DataSheetJoinRules::createForEnrichment('A', 'A')->setJoinType('inner'))->countRows());
-        $this->assertSame(1, $left->join($right, DataSheetJoinRules::createForEnrichment('A', 'A'))->countRows());
+        $this->assertSame(0, $left->copy()->join($right, (new DataSheetJoinRules('A', 'A'))->setJoinType('inner')->setMatchNullKeys(false))->countRows());
+        $this->assertSame(1, $left->join($right, (new DataSheetJoinRules('A', 'A'))->setMatchNullKeys(false))->countRows());
+    }
+
+    /**
+     * Merging rows without UIDs must not multiply them - e.g. calculated values for new rows before creating them.
+     *
+     * @return void
+     */
+    public function testMergeRowsWithoutUidsByPosition() : void
+    {
+        // Matching by position is unambiguous, so nothing is logged
+        $this->mockLogger($this->never());
+        $input = $this->sheet(['ID', 'A', 'NAME'], [
+            ['ID' => '', 'A' => '1', 'NAME' => ''],
+            ['ID' => '', 'A' => '2', 'NAME' => ''],
+            ['ID' => '5', 'A' => '3', 'NAME' => '']
+        ]);
+        $calculated = $this->sheet(['ID', 'NAME'], [
+            ['ID' => '', 'NAME' => 'one'],
+            ['ID' => '', 'NAME' => 'two'],
+            ['ID' => '5', 'NAME' => 'three']
+        ]);
+        $input->merge($calculated);
+        $this->assertSame(['one', 'two', 'three'], $input->getColumns()->get('NAME')->getValues(false));
+        $this->assertSame(['1', '2', '3'], $input->getColumns()->get('A')->getValues(false));
+    }
+
+    /**
+     * Rows without UIDs, that cannot be matched by position, are still joined by UID like before - this
+     * does not throw an error, but logs a warning because the rows may be duplicated.
+     *
+     * @return void
+     */
+    public function testMergeAmbiguousRowsWithoutUidsDoesNotThrow() : void
+    {
+        $this->mockLogger($this->once())->with(
+            $this->callback(static fn (\Throwable $e) : bool => $e instanceof DataSheetMergeError && str_contains($e->getMessage(), 'cannot be matched unambiguously')),
+            LoggerInterface::WARNING
+        );
+        $input = $this->sheet(['ID', 'NAME'], [['ID' => '', 'NAME' => ''], ['ID' => '', 'NAME' => '']]);
+        $calculated = $this->sheet(['ID', 'NAME'], [['ID' => '', 'NAME' => 'one']]);
+        $input->merge($calculated);
+        $this->assertGreaterThan(0, $input->countRows());
+        $this->assertContains('one', $input->getColumns()->get('NAME')->getValues(false));
+    }
+
+    /**
+     * iPrefillWidgetTrait merges input data into prefill data and keeps working if that is ambiguous:
+     * the merge does not throw errors for rows without UIDs.
+     *
+     * @return void
+     */
+    public function testMergeAsUsedByPrefillWidgetTrait() : void
+    {
+        // Rows with UIDs are matched by UID regardless of their order, existing values are kept. No warning here.
+        $this->mockLogger($this->never());
+        $prefill = $this->sheet(['ID', 'A'], [['ID' => '1', 'A' => 'a1'], ['ID' => '2', 'A' => 'a2']]);
+        $fresh = $this->sheet(['ID', 'NAME'], [['ID' => '2', 'NAME' => 'n2'], ['ID' => '1', 'NAME' => 'n1']]);
+        $prefill->merge($fresh, false);
+        // The rows may be reordered, but every value stays with its UID
+        $byUid = array_column($prefill->getRows(), 'A', 'ID');
+        $byUidName = array_column($prefill->getRows(), 'NAME', 'ID');
+        ksort($byUid);
+        ksort($byUidName);
+        $this->assertSame(['1' => 'a1', '2' => 'a2'], $byUid);
+        $this->assertSame(['1' => 'n1', '2' => 'n2'], $byUidName);
+        
+        // A single new row without UID is matched with a single new row
+        $newRow = $this->sheet(['ID', 'A'], [['ID' => '', 'A' => 'x']]);
+        $newRow->merge($this->sheet(['ID', 'NAME'], [['ID' => '', 'NAME' => 'y']]));
+        $this->assertSame(['y'], $newRow->getColumns()->get('NAME')->getValues(false));
+        $this->assertSame(1, $newRow->countRows());
+        
+        // Multiple new rows, that cannot be matched, do not throw an error, but a warning is logged
+        $this->mockLogger($this->once());
+        $input = $this->sheet(['ID', 'A'], [['ID' => '', 'A' => '1'], ['ID' => '', 'A' => '2']]);
+        $merged = $this->sheet(['ID', 'A'], [['ID' => '', 'A' => 'p']])->merge($input);
+        $this->assertGreaterThan(0, $merged->countRows());
+    }
+
+    /**
+     * CreateData with `ignore_related_objects_in_input_data` merges the created rows back into the full input data.
+     *
+     * @return void
+     */
+    public function testMergeAsUsedByCreateData() : void
+    {
+        $input = $this->sheet(['ID', 'A', 'NAME'], [
+            ['ID' => '', 'A' => '1', 'NAME' => 'first'],
+            ['ID' => '', 'A' => '2', 'NAME' => 'second']
+        ]);
+        $created = $input->copy();
+        // The data source assigns UIDs to the clean sheet (dataCreate())...
+        $created->getUidColumn()->setValues(['10', '20']);
+        // ... CreateData copies them to the input data and merges both sheets
+        $input->getUidColumn()->setValues(['10', '20']);
+        $input->merge($created);
+        $this->assertSame(['10', '20'], $input->getUidColumn()->getValues(false));
+        $this->assertSame(['first', 'second'], $input->getColumns()->get('NAME')->getValues(false));
+        $this->assertSame(2, $input->countRows());
+    }
+
+    /**
+     * CallActionBehavior writes values of the action result into the event data without adding new columns.
+     *
+     * @return void
+     */
+    public function testMergeAsUsedByCallActionBehavior() : void
+    {
+        $event = $this->sheet(['ID', 'A'], [['ID' => '', 'A' => 'a'], ['ID' => '', 'A' => 'b']]);
+        // The action result has the same rows in the same order, but already contains UIDs and more columns
+        $result = $this->sheet(['ID', 'A', 'NAME'], [['ID' => '', 'A' => 'a2', 'NAME' => 'n1'], ['ID' => '', 'A' => 'b2', 'NAME' => 'n2']]);
+        $event->merge($result, true, false);
+        $this->assertSame(['a2', 'b2'], $event->getColumns()->get('A')->getValues(false));
+        $this->assertNull($event->getColumns()->get('NAME'));
+        $this->assertSame(2, $event->countRows());
+        
+        // Rows with UIDs are matched by UID even if the action returned them in a different order
+        $event = $this->sheet(['ID', 'A'], [['ID' => '1', 'A' => 'a'], ['ID' => '2', 'A' => 'b']]);
+        $result = $this->sheet(['ID', 'A'], [['ID' => '2', 'A' => 'b2'], ['ID' => '1', 'A' => 'a2']]);
+        $event->merge($result, true, false);
+        $this->assertSame(['a2', 'b2'], $event->getColumns()->get('A')->getValues(false));
     }
 
     /**
@@ -149,12 +286,12 @@ class DataSheetJoinTest extends TestCase
     {
         $empty = $this->sheet(['A', 'ID']);
         $right = $this->sheet(['B'], [['B' => 'new']]);
-        $rules = DataSheetJoinRules::createForEnrichment('A', 'B')->setJoinType('right');
+        $rules = (new DataSheetJoinRules('A', 'B'))->setJoinType('right')->setFillMissingCells(true);
         $result = $empty->copy()->join($right, $rules);
         $this->assertSame('new', $result->getCellValue('A', 0));
         $this->assertNull($result->getCellValue('ID', 0));
         $this->assertSame(0, $empty->join($this->sheet(['B']), $rules)->countRows());
-        $this->assertSame(0, $right->join($empty, DataSheetJoinRules::createForEnrichment('B', 'A')->setJoinType('right'))->countRows());
+        $this->assertSame(0, $right->join($empty, (new DataSheetJoinRules('B', 'A'))->setJoinType('right'))->countRows());
     }
 
     /**
@@ -166,7 +303,7 @@ class DataSheetJoinTest extends TestCase
     {
         $left = $this->sheet(['A', 'B'], [['A' => 'a|b', 'B' => 'c']]);
         $right = $this->sheet(['A', 'B'], [['A' => 'a', 'B' => 'b|c']]);
-        $rules = DataSheetJoinRules::createForEnrichment()->addKeyPair('A', 'A')->addKeyPair('B', 'B')->setJoinType('inner');
+        $rules = (new DataSheetJoinRules())->addKeyPair('A', 'A')->addKeyPair('B', 'B')->setJoinType('inner');
         $this->assertSame(0, $left->join($right, $rules)->countRows());
     }
 
@@ -179,7 +316,7 @@ class DataSheetJoinTest extends TestCase
     {
         $left = $this->sheet(['A', 'B']);
         $right = $this->sheet(['A', 'B'], [['A' => 'one', 'B' => 'two']]);
-        $rules = DataSheetJoinRules::createForEnrichment()->addKeyPair('A', 'B')->addKeyPair('B', 'A')->setJoinType('right');
+        $rules = (new DataSheetJoinRules())->addKeyPair('A', 'B')->addKeyPair('B', 'A')->setJoinType('right');
         $result = $left->join($right, $rules);
         $this->assertSame(['A' => 'two', 'B' => 'one'], $result->getRow(0));
         $this->assertSame(['A' => 'one', 'B' => 'two'], $right->getRow(0));
@@ -195,7 +332,7 @@ class DataSheetJoinTest extends TestCase
         $left = $this->sheet(['A'], [['A' => 1]]);
         $left->getColumns()->get('A')->setDataType(DataTypeFactory::createFromPrototype($this->workbench, NumberDataType::class));
         $right = $this->sheet(['B'], [['B' => '1.00']]);
-        $this->assertSame(1, $left->join($right, DataSheetJoinRules::createForEnrichment('A', 'B')->setJoinType('inner'))->countRows());
+        $this->assertSame(1, $left->join($right, (new DataSheetJoinRules('A', 'B'))->setJoinType('inner')->setNormalizeKeys(true))->countRows());
     }
 
     /**
@@ -244,7 +381,12 @@ class DataSheetJoinTest extends TestCase
      */
     public function testJoinLeftAndJoinUseTheSameRules() : void
     {
-        foreach ([new DataSheetJoinRules('A', 'B'), DataSheetJoinRules::createForEnrichment('A', 'B')] as $rules) {
+        $strictRules = (new DataSheetJoinRules('A', 'B'))
+            ->setOverwriteLeftValues(false)
+            ->setNormalizeKeys(true)
+            ->setCaseSensitive(true)
+            ->setMatchNullKeys(false);
+        foreach ([new DataSheetJoinRules('A', 'B'), $strictRules] as $rules) {
             $left = $this->sheet(['A', 'NAME'], [
                 ['A' => 'KEY', 'NAME' => 'original'],
                 ['A' => null, 'NAME' => 'null-key'],
@@ -288,7 +430,7 @@ class DataSheetJoinTest extends TestCase
             ])->setFresh(true)->setCounterForRowsInDataSource(80);
             $rightBefore = $right->exportUxonObject()->toArray();
             $rightStamp = $right->getFreshStamp();
-            $rules = DataSheetJoinRules::createForEnrichment('A', 'B')->setJoinType($type);
+            $rules = (new DataSheetJoinRules('A', 'B'))->setJoinType($type);
 
             $this->assertSame($left, $left->join($right, $rules));
             $this->assertSame($type === 'inner' ? 2 : 3, $left->countRows());
@@ -318,7 +460,7 @@ class DataSheetJoinTest extends TestCase
         $subsheet->addRows([['A' => 'k1', 'NAME' => 'original'], ['A' => 'k2', 'NAME' => 'unmatched']]);
         $right = $this->sheet(['B', 'EXTRA'], [['B' => 'k1', 'EXTRA' => 'joined']]);
 
-        $result = $subsheet->join($right, DataSheetJoinRules::createForEnrichment('A', 'B'));
+        $result = $subsheet->join($right, (new DataSheetJoinRules('A', 'B'))->setFillMissingCells(true));
         $this->assertSame($subsheet, $result);
         $this->assertInstanceOf(DataSheetSubsheet::class, $result);
         $this->assertSame(2, $subsheet->countRows());
@@ -330,12 +472,12 @@ class DataSheetJoinTest extends TestCase
         $pivot->getColumns()->addFromExpression('A');
         $pivot->getColumns()->addFromExpression('NAME');
         $pivot->addRows([['A' => 'k1', 'NAME' => 'original']]);
-        $this->assertSame($pivot, $pivot->join($right, DataSheetJoinRules::createForEnrichment('A', 'B')));
+        $this->assertSame($pivot, $pivot->join($right, new DataSheetJoinRules('A', 'B')));
         $this->assertSame('joined', $pivot->getCellValue('EXTRA', 0));
         $this->assertSame('original', $pivot->getCellValue('NAME', 0));
 
         $plain = $this->sheet(['B', 'NAME'], [['B' => 'k1', 'NAME' => 'plain']]);
-        $plain->join($this->sheet(['A', 'EXTRA'], [['A' => 'k1', 'EXTRA' => 'from-pivot']]), DataSheetJoinRules::createForEnrichment('B', 'A'));
+        $plain->join($this->sheet(['A', 'EXTRA'], [['A' => 'k1', 'EXTRA' => 'from-pivot']]), new DataSheetJoinRules('B', 'A'));
         $this->assertSame('from-pivot', $plain->getCellValue('EXTRA', 0));
     }
 
@@ -350,7 +492,7 @@ class DataSheetJoinTest extends TestCase
         $original = $left->exportUxonObject()->toArray();
         $right = $this->sheet(['B', 'EXTRA'], [['B' => 'one', 'EXTRA' => 'joined']]);
 
-        $result = $left->copy()->join($right, DataSheetJoinRules::createForEnrichment('A', 'B'));
+        $result = $left->copy()->join($right, new DataSheetJoinRules('A', 'B'));
 
         $this->assertNotSame($left, $result);
         $this->assertSame('joined', $result->getCellValue('EXTRA', 0));
@@ -368,7 +510,7 @@ class DataSheetJoinTest extends TestCase
     {
         $left = $this->sheet(['A'])->setFresh(true);
         $right = $this->sheet(['B', 'EXTRA'], [['B' => 'one', 'EXTRA' => 'joined']])->setFresh(true);
-        $rules = DataSheetJoinRules::createForEnrichment('A', 'B')->setJoinType('right');
+        $rules = (new DataSheetJoinRules('A', 'B'))->setJoinType('right');
 
         $this->assertSame($left, $left->join($right, $rules));
         $this->assertSame('joined', $left->getCellValue('EXTRA', 0));
@@ -474,7 +616,7 @@ class DataSheetJoinTest extends TestCase
                 ['RIGHT_KEY' => 'one', 'NAME' => 'matched'],
                 ['RIGHT_KEY' => 'two', 'NAME' => 'right-only']
             ]);
-            $rules = DataSheetJoinRules::createForEnrichment('A', 'B')->setJoinType($type);
+            $rules = (new DataSheetJoinRules('A', 'B'))->setJoinType($type);
             $result = $left->copy()->join($right, $rules);
             $this->assertSame('matched', $result->getCellValue('NAME', 0));
             if ($type === 'left') {
@@ -623,10 +765,13 @@ class DataSheetJoinTest extends TestCase
      */
     public function testIndependentStructureFlags() : void
     {
-        $enrichment = DataSheetJoinRules::createForEnrichment('A', 'B');
-        $this->assertTrue($enrichment->getRequireSameObject());
-        $this->assertTrue($enrichment->getRequireKeyPair());
-        $this->assertTrue($enrichment->getFillMissingCells());
+        $strict = (new DataSheetJoinRules('A', 'B'))
+            ->setRequireSameObject(true)
+            ->setRequireKeyPair(true)
+            ->setFillMissingCells(true);
+        $this->assertTrue($strict->getRequireSameObject());
+        $this->assertTrue($strict->getRequireKeyPair());
+        $this->assertTrue($strict->getFillMissingCells());
         $legacy = new DataSheetJoinRules('A', 'B');
         $this->assertFalse($legacy->getRequireSameObject());
         $this->assertFalse($legacy->getRequireKeyPair());
@@ -935,6 +1080,71 @@ class DataSheetJoinTest extends TestCase
             $this->assertSame(['219', '219'], $result->getColumnValues('B'));
         }
         $this->assertSame(2, $reads);
+    }
+
+    /**
+     * `join_on_columns` of a DataJoinMapping applies its default rules: original values win (even null), keys
+     * are compared case-sensitively and null keys never match - see the rules set in `DataJoinMapping::map()`.
+     *
+     * @return void
+     */
+    public function testJoinMappingAppliesDefaultRules() : void
+    {
+        foreach (['left', 'right'] as $type) {
+            $mapper = new DataSheetMapper($this->workbench);
+            $mapper->setFromMetaObject($this->object)->setToMetaObject($this->object);
+            $join = new DataJoinMapping($mapper, new UxonObject([
+                'join' => $type,
+                'join_on_columns' => [['left' => 'A', 'right' => 'A'], ['left' => 'B', 'right' => 'B']],
+                'join_data_sheet' => [
+                    'object_alias' => $this->object->getAliasWithNamespace(),
+                    'columns' => [['attribute_alias' => 'A'], ['attribute_alias' => 'B'], ['attribute_alias' => 'NAME'], ['attribute_alias' => 'EXTRA']],
+                    'rows' => [
+                        ['A' => 'x', 'B' => 'y', 'NAME' => 'replacement', 'EXTRA' => 'matched'],
+                        ['A' => 'key', 'B' => 'y', 'NAME' => 'other-case', 'EXTRA' => 'case'],
+                        ['A' => null, 'B' => 'y', 'NAME' => 'null-key', 'EXTRA' => 'null'],
+                        ['A' => 'new', 'B' => 'y', 'NAME' => 'template', 'EXTRA' => 'right-only']
+                    ]
+                ],
+                'join_data_sheet_mapper' => [
+                    'from_object_alias' => $this->object->getAliasWithNamespace(),
+                    'to_object_alias' => $this->object->getAliasWithNamespace(),
+                    'inherit_columns' => false,
+                    'read_missing_from_data' => false,
+                    'column_to_column_mappings' => [
+                        ['from' => 'A', 'to' => 'A'],
+                        ['from' => 'B', 'to' => 'B'],
+                        ['from' => 'NAME', 'to' => 'NAME'],
+                        ['from' => 'EXTRA', 'to' => 'EXTRA']
+                    ]
+                ]
+            ]));
+            $left = $this->sheet(['A', 'B', 'NAME'], [
+                ['A' => 'x', 'B' => 'y', 'NAME' => null],
+                ['A' => 'Key', 'B' => 'y', 'NAME' => 'case-sensitive'],
+                ['A' => null, 'B' => 'y', 'NAME' => 'null-key']
+            ]);
+
+            $result = $join->map($left, $left);
+
+            $this->assertSame($type === 'right' ? 4 : 3, $result->countRows());
+            // Original values win on a match - also null
+            $this->assertNull($result->getCellValue('NAME', 0));
+            $this->assertSame('matched', $result->getCellValue('EXTRA', 0));
+            // Different case and null keys do not match
+            if ($type === 'left') {
+                // A left join keeps the unmatched left rows
+                $this->assertSame('case-sensitive', $result->getCellValue('NAME', 1));
+                $this->assertNull($result->getCellValue('EXTRA', 1));
+                $this->assertSame('null-key', $result->getCellValue('NAME', 2));
+                $this->assertNull($result->getCellValue('EXTRA', 2));
+            } else {
+                // A right join keeps all right rows in their order and drops the unmatched left rows
+                $this->assertSame(['x', 'key', null, 'new'], $result->getColumnValues('A'));
+                $this->assertSame(['matched', 'case', 'null', 'right-only'], $result->getColumnValues('EXTRA'));
+                $this->assertSame([null, 'other-case', 'null-key', 'template'], $result->getColumnValues('NAME'));
+            }
+        }
     }
 
     /**

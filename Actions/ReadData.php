@@ -24,8 +24,7 @@ use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Factories\DataSheetMapperFactory;
 use exface\Core\Factories\RelationPathFactory;
 use exface\Core\Interfaces\Debug\LogBookInterface;
-use exface\Core\Templates\BracketHashStringTemplateRenderer;
-use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
+use exface\Core\DataTypes\BooleanDataType;
 
 /**
  * Reads data required for its widget or explicitly requestend in the config of the action.
@@ -115,10 +114,7 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  * got real events. This is done by JOINing plan data to events with a RIGHT JOIN - very similar to SQL, but using
  * DataSheets instead of SQL tables.
  * 
- * Such a read action with JOINs would be used in a data widget as `lazy_loading_action`. In the case of an editable
- * widget like `DataSpreadSheet`, we could also include current UI data in the JOIN. This is what the second JOIN
- * is for with `[#~task:prefill#]` for `join_data_sheet`. The data widget needs to be configured to send its current
- * data to the server as a task parameter - in this case, as prefill data. 
+ * Such a read action with JOINs would be used in a data widget as `lazy_loading_action`.
  * 
  * ```json
  *  {
@@ -141,15 +137,7 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  *       "join_on_filters": [
  *         {"left": "REPORT", "right": "REPORT"}
  *       ]
- *     },
- *     {
- *        "join": "inner",
- *        "join_on_columns": [
- *          {"left": "REPORT", "right": "REPORT"},
- *          {"left": "TASK", "right": "TASK"}
- *        ],
- *        "join_data_sheet": "[#~task:prefill#]"
- *      }
+ *     }
  *   ]
  * }
  * 
@@ -191,11 +179,31 @@ use exface\Core\Templates\Placeholders\TaskParamsPlaceholders;
  * 
  * ```
  * 
+ * ## Filter context
+ * 
+ * By default, every read without aggregation saves its filters in the filter context of the current window.
+ * This context is used by subsequent actions on the same object - e.g. `UpdateData`, `ShowMassEditDialog`
+ * or prefills. Use the UXON property `update_filter_context` to change this for an action in general.
+ * 
+ * Facades can also skip the context for a single request by passing the task parameter `skip_filter_context=1`.
+ * This is meant for auxiliary background reads, whose filters do not reflect what the user is looking at - e.g.
+ * checking, which of the selected rows of a table can still be found. Saving filters like `UID IN (...)` in
+ * the context would affect all subsequent operations of the user on that object.
+ * 
  * @author Andrej Kabachnik
  * 
  */
 class ReadData extends AbstractAction implements iReadData
 {
+    /**
+     * Task parameter to prevent saving the filters of this read in the window filter context.
+     * 
+     * Use it for auxiliary reads, whose filters do not belong into the context - see isFilterContextSkipped().
+     * 
+     * @var string
+     */
+    const TASK_PARAM_SKIP_FILTER_CONTEXT = 'skip_filter_context';
+    
     private $update_filter_context = null;
     
     private $widgetToReadFor = null;
@@ -291,7 +299,6 @@ class ReadData extends AbstractAction implements iReadData
         $data_sheet = $this->getInputDataSheet($task);
         $data_sheet->removeRows();
         $dataWidget = $this->getWidgetToReadFor($task);
-        $dataPrefill = $task->getPrefillData();
         
         // If reading for a specific widget, ask the widget, what columns it needs.
         // Note: there may also be cases, where data is read for another object - e.g. if the ReadData
@@ -304,35 +311,12 @@ class ReadData extends AbstractAction implements iReadData
             throw new ActionRuntimeError($this, 'Cannot read data for ' . $data_sheet->getMetaObject() . ' - no columns to read specified!');
         }
         
-        $joinsUxon = $this->joinsUxon;
-        /* TODO auto-join prefill data if it is there?
-        if ($dataPrefill && ! $dataPrefill->isEmpty()) {
-            $joinsUxon ??= new UxonObject();
-            $prefillJoinUxon = new UxonObject([
-                'join' => 'left',
-                'join_on_columns' => [
-                    // TODO How doe we join?
-                    // If the row has a UID value, we can join on that
-                    // If not UID we could join over all columns, that are relation keys
-                ],
-                'join_data_sheet' => $dataPrefill->exportUxonObject()
-            ]);
-            $joinsUxon->append($prefillJoinUxon);
-        }*/
-        
         // TODO rewrite this if-else-else to a sequence of steps. We should read data with all configuration
         // and do the joins after this if there are any.
         
         // Read from the data source
-        if ($joinsUxon !== null && ! $joinsUxon->isEmpty()) {
-            // Render placeholders in JOINs config
-            $joinsJson = $joinsUxon->toJson();
-            $joinsRenderer = new BracketHashStringTemplateRenderer($this->getWorkbench());
-            $joinsRenderer->addPlaceholder(new TaskParamsPlaceholders($task, '~task:'));
-            $joinsJson = $joinsRenderer->render($joinsJson);
-            $joinsUxon = UxonObject::fromJson($joinsJson);
-            // Read data
-            $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task), $joinsUxon);
+        if ($this->joinsUxon !== null && ! $this->joinsUxon->isEmpty()) {
+            $data_sheet = $this->readWithJoins($data_sheet, $this->getLogBook($task));
             $affected_rows = $data_sheet->countRows();
         } elseif ($this->filtersUxon === null) {
             $affected_rows = $data_sheet->dataRead();
@@ -358,7 +342,7 @@ class ReadData extends AbstractAction implements iReadData
         // It is important to do it after the data had been read, because otherwise the newly set
         // context filters would affect the result of the read operation (context filters are automatically
         // applied to the query, each time, data is fetched)
-        if ($this->getUpdateFilterContext($data_sheet)) {
+        if ($this->getUpdateFilterContext($data_sheet) && ! $this->isFilterContextSkipped($task)) {
             $this->updateFilterContext($data_sheet);
         }
         
@@ -376,18 +360,45 @@ class ReadData extends AbstractAction implements iReadData
     /**
      * Reads and joins a copy of the input, then applies result sorting and paging to that copy.
      * 
+     * Unlike joining an ordinary read result, this reads all matching main rows before paging:
+     * joins can add, remove or multiply rows and change their final sort values. The page and
+     * total therefore belong to the joined result, not to the initial data-source result.
+     * Join mappings handle the joins themselves; this method coordinates the read lifecycle.
+     * 
      * Fixed action filters constrain the read on the copy but are excluded from the result.
+     * 
+     * For stable pagination, left-side join keys and the main object's UID (if available) are
+     * appended as tie-breaker sorters after the requested or automatic model sorters. Each
+     * missing criterion is added ascending; an existing sorter's priority and direction stay
+     * unchanged. For example, sorting by DATE with join keys REPORT and TASK becomes:
+     * 
+     * ```text
+     * DATE -> REPORT -> TASK -> UID
+     * 
+     * ```
+     * 
+     * Rows sharing a date are then ordered by their keys and UID, reducing movement between
+     * pages on refresh. These criteria serve sorting only, not join matching. They do not
+     * guarantee a unique order: a one-to-many join can produce rows with identical left keys
+     * and UID. Tie-breakers are appended even when automatic sorting is disabled.
      * 
      * @param DataSheetInterface $sheet
      * @param LogBookInterface $logbook
      * @return DataSheetInterface
      */
-    protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook, UxonObject $joinsUxon) : DataSheetInterface
+    protected function readWithJoins(DataSheetInterface $sheet, LogBookInterface $logbook) : DataSheetInterface
     {
+        // Reject results whose groups or totals would become invalid when joins change the rows.
         if ($sheet->hasAggregations() || $sheet->hasColumTotals()) {
             throw new ActionRuntimeError($this, 'ReadData joins do not support aggregations or footer totals.');
         }
+
+        // Work on a copy: adding helper columns, sorters and temporary read settings must not
+        // mutate the caller's sheet. The returned copy contains the final joined result.
         $sheet = $sheet->copy();
+
+        // Keep request filters separately so fixed action restrictions can constrain both the
+        // main read and join_on_filters without becoming filters saved in the window context.
         $requestFilters = $sheet->getFilters();
         if ($this->filtersUxon !== null) {
             $filters = ConditionGroupFactory::createAND($sheet->getMetaObject());
@@ -399,16 +410,23 @@ class ReadData extends AbstractAction implements iReadData
             ));
             $sheet->setFilters($filters);
         }
+        // Remember the requested page; it will be selected only after joining and sorting.
         $limit = $sheet->getRowsLimit();
         $offset = $sheet->getRowsOffset();
-        $mapper = DataSheetMapperFactory::createFromUxon(
+
+        // Reuse the mapper's JOIN configuration and mapping implementations for the same object.
+        // Only the individual mappings are executed below, not the full mapper lifecycle.
+        $joinsMapper = DataSheetMapperFactory::createFromUxon(
             $this->getWorkbench(),
-            new UxonObject(['joins' => $joinsUxon]),
+            new UxonObject(['joins' => $this->joinsUxon->toArray()]),
             $sheet->getMetaObject(),
             $sheet->getMetaObject()
         );
         /** @var DataJoinMapping[] $joins */
-        $joins = $mapper->getMappings();
+        $joins = $joinsMapper->getMappings();
+
+        // Select missing left keys and fallback columns for join_on_filters before the main read.
+        // A restriction already available in the effective filters needs no fallback column.
         $tieBreakers = [];
         foreach ($joins as $join) {
             foreach ($join->getLeftRequiredExpressions($sheet) as $expression) {
@@ -416,16 +434,21 @@ class ReadData extends AbstractAction implements iReadData
                     $sheet->getColumns()->addFromExpression($expression, null, true);
                 }
             }
+            // Reuse join keys as secondary sort criteria for the final in-memory result.
             $tieBreakers = array_merge($tieBreakers, $join->getLeftKeyExpressions());
         }
+
+        // Existing records also have a UID to distinguish rows sharing the same join keys.
         if ($sheet->getMetaObject()->hasUidAttribute()) {
             $tieBreakers[] = $sheet->getMetaObject()->getUidAttribute()->getAliasWithRelationPath();
         }
+        // Make automatic model sorters explicit so the final in-memory sort uses them too.
         if ($sheet->getSorters()->isEmpty() && $sheet->getAutoSort()) {
             foreach ($sheet->getMetaObject()->getDefaultSorters() as $sorter) {
                 $sheet->getSorters()->addFromString($sorter->getAttributeAlias(), $sorter->getDirection());
             }
         }
+        // Preserve the requested sort priority and append only missing tie-breaker criteria.
         $used = [];
         foreach ($sheet->getSorters() as $sorter) {
             $used[] = $sorter->getAttributeAlias();
@@ -436,27 +459,43 @@ class ReadData extends AbstractAction implements iReadData
                 $used[] = $alias;
             }
         }
+        // In-memory sorting needs actual cell values, including hidden sorting attributes.
         foreach ($sheet->getSorters() as $sorter) {
             if (! $sheet->getColumns()->getByAttribute($sorter->getAttribute())) {
                 $sheet->getColumns()->addFromAttribute($sorter->getAttribute(), true);
             }
         }
+        // Read every matching main row. Joining a source page could lose matches and would
+        // produce incorrect page boundaries and totals, especially for right and inner joins.
         $sheet->setRowsLimit(null)->setRowsOffset(0);
         $sheet->dataRead();
-        // Execute mappings directly: mapper preparation would reread an already-read empty main sheet.
+
+        // Apply joins in configuration order, feeding each result into the next join.
+        // Bypass mapper preparation (which can reread an already-read empty sheet) and mapper
+        // post-processing (which can remove duplicate rows and thus change join multiplicity).
         foreach ($joins as $join) {
             $sheet = $join->map($sheet, $sheet, $logbook);
         }
+
+        // Right-only rows can have relation keys but no main-object UID or requested related
+        // labels. Fill missing related cells through those keys without rereading the main rows.
         $this->reloadMissingRelatedColumns($sheet, $logbook);
+
+        // Sort the complete joined result: joined rows and values did not exist at main-read time.
         $sheet->sort();
+
+        // Count before slicing so pagination describes joined rows, not main-source records.
         $total = $sheet->countRows();
         $rows = array_slice($sheet->getRows(), $offset, $limit > 0 ? $limit : null);
         $sheet->removeRows()->addRows($rows, false, false);
+
+        // Restore the requested page settings and replace source metadata with joined-result
+        // metadata. Mark the completed result fresh so it is not treated as data needing a read.
         $sheet->setRowsLimit($limit)->setRowsOffset($offset);
         $sheet->setCounterForRowsInDataSource($total);
         $sheet->setPaged($offset + count($rows) < $total);
         $sheet->setFresh(true);
-        // Fixed filters must not become request filters in the result or window context.
+        // Expose only the original request filters to the result and subsequent context update.
         $sheet->setFilters($requestFilters);
         return $sheet;
     }
@@ -464,12 +503,43 @@ class ReadData extends AbstractAction implements iReadData
     /**
      * Collects missing related cells through relation keys, never through a template row's absent UID.
      * 
+     * For example, both sheets represent events joined on TASK.
+     * 
+     * Left sheet (existing events):
+     * 
+     * | UID | TASK | TASK__LABEL |
+     * |----|-----|-------------|
+     * | E1 | 101 | Inspection  |
+     * | E2 | 102 | Cleaning    |
+     * 
+     * Right sheet (planned tasks, without labels):
+     * 
+     * | TASK |
+     * |------|
+     * | 101  |
+     * | 103  |
+     * 
+     * A RIGHT JOIN on TASK produces:
+     * 
+     * | UID  | TASK | TASK__LABEL |
+     * |------|-----|--------------|
+     * | E1   | 101 | Inspection   |
+     * | null | 103 | null         |
+     * 
+     * Task 101 matches the existing event; task 102 is dropped. Task 103 is retained from the
+     * right sheet, but neither sheet supplied its label. The in-memory join cannot fetch it.
+     * This method can load "Maintenance" through TASK = 103 if that task exists in the data
+     * source, even though the new event has no UID. If the right sheet already supplied the
+     * label, no additional read is needed for that cell.
+     * 
      * @param DataSheetInterface $sheet
      * @param LogBookInterface $logbook
      * @return void
      */
     protected function reloadMissingRelatedColumns(DataSheetInterface $sheet, LogBookInterface $logbook) : void
     {
+        // TODO Why not use $collector->enrich here???
+        // What is wrong with these column anyway? Why do we need to read them???
         foreach ($sheet->getColumns() as $column) {
             if (! $column->isAttribute() || ! $column->getAttribute()->isRelated()) {
                 continue;
@@ -503,6 +573,8 @@ class ReadData extends AbstractAction implements iReadData
             if ($indexes === []) {
                 continue;
             }
+            // TODO why a separate collector for every column (= separate read). 
+            // It is always the same object - why not a single read for all the columns?
             $collector = new DataCollector($sheet->getMetaObject());
             $collector->addExpression($column->getExpressionObj());
             $data = $collector->enrich($collection, $logbook)->getRequiredData();
@@ -528,6 +600,31 @@ class ReadData extends AbstractAction implements iReadData
             } 
         }
         return $this;
+    }
+
+    /**
+     * Returns TRUE if the task explicitly asks not to save its filters in the window filter context.
+     * 
+     * Facades set the task parameter `skip_filter_context` (see TASK_PARAM_SKIP_FILTER_CONTEXT) for
+     * auxiliary reads, whose filters do not reflect what the user is looking at - e.g. a background
+     * check, which of the selected rows can still be found in a table (not deleted and still matching
+     * the fixed filters). Saving such filters (like `UID IN (...)`) in the context would affect all
+     * subsequent reads, updates and prefills of the object.
+     * 
+     * @param TaskInterface $task
+     * @return bool
+     */
+    protected function isFilterContextSkipped(TaskInterface $task) : bool
+    {
+        if (! $task->hasParameter(self::TASK_PARAM_SKIP_FILTER_CONTEXT)) {
+            return false;
+        }
+        $value = $task->getParameter(self::TASK_PARAM_SKIP_FILTER_CONTEXT);
+        // The parameter comes from the request, so it may be anything. Only scalar values can be a valid flag.
+        if (! is_scalar($value)) {
+            return false;
+        }
+        return BooleanDataType::cast($value) === true;
     }
 
     /**

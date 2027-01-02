@@ -21,6 +21,15 @@ To install the model DB on SQL server your MUST enable the [sqlsrv PHP extension
 
 Use the following configuration in addition to the server-independent [recommendations](Recommended_PHP_settings.md).
 
+## Disable directory listing for Apache icons
+
+WAMP's Apache configuration exposes its built-in icons at `/icons/` and enables directory listing there by default. This alias points outside the application's document root, so the application's `.htaccess` does not control it.
+
+1. Open `conf\extra\httpd-autoindex.conf` inside your active Apache folder, for example `C:\wamp\bin\apache\apache2.4.59`.
+2. In the `<Directory "${SRVROOT}/icons">` block, change `Options Indexes MultiViews` to `Options MultiViews`.
+3. Restart Apache using the WAMP tray menu.
+4. Verify that `http://127.0.0.1/icons/` returns **403 Forbidden** instead of a directory listing. Individual icon files remain accessible.
+
 ## Installing additional PHP extensions
 
 TODO
@@ -63,7 +72,7 @@ DNS.2 = yourserver
 
 ### httpd.conf
 
-Open `c:/wamp/bin/apache/apache2.x.xx/conf/httpd.conf` and un-comment (remove the #) the following 3 lines:
+Open `c:/wamp/bin/apache/apache2.x.xx/conf/httpd.conf`, find and un-comment (remove the #) the following 3 lines:
 
 ```
 LoadModule ssl_module modules/mod_ssl.so
@@ -73,58 +82,15 @@ LoadModule socache_shmcb_module modules/mod_socache_shmcb.so
 
 ### httpd-ssl.conf
 
-Replace the contents of `conf\extra\httpd-ssl.conf` with the following (make sure to change the names of the certificates as required!).
+Open `conf\extra\httpd-ssl.conf`, locate and edit the following lines (make sure to change the names of the certificates as required!). The file will contain a lot of other configuration, you will need to search for the lines below. The other configuration is optional.
+
+You can also move the entire `<VirtualHost *:443>...</VirtualHost>` block to `conf/extra/httpd-vhosts.conf` to have all the virtual hosts in one place. The `httpd-vhosts.conf` is also accessible directly from the WAMP tray menu.
 
 ```
-#
-# This is the Apache server configuration file providing SSL support.
-# Required modules: mod_log_config, mod_setenvif, mod_ssl,
-#          socache_shmcb_module (for default value of SSLSessionCache)
-
-# When we also provide SSL we have to listen to the
-# standard HTTP port (see above) and to the HTTPS port
-#
-Listen 0.0.0.0:443
-Listen [::0]:443
-
-#   SSL Cipher Suite:
-SSLCipherSuite HIGH:!RSA:!RC4:!3DES:!DES:!IDEA:!MD5:!aNULL:!eNULL:!EXP
-
-#   User agents such as web browsers are not configured for the user's
-#   own preference of either security or performance, therefore this
-#   must be the prerogative of the web server administrator who manages
-#   cpu load versus confidentiality, so enforce the server's cipher order.
-SSLHonorCipherOrder on
-SSLCompression      off
-SSLSessionTickets   on
-
-#   SSL Protocol support:
-#   List the protocol versions which clients are allowed to connect with.
-#   Disable SSLv3 by default (cf. RFC 7525 3.1.1).  TLSv1 (1.0) should be
-#   disabled as quickly as practical.  By the end of 2016, only the TLSv1.2
-#   protocol or later should remain in use.
-SSLProtocol all -SSLv2 -TLSv1 -TLSv1.1 -SSLv3
-
-#   Pass Phrase Dialog:
-#   Configure the pass phrase gathering process.
-#   The filtering dialog program (`builtin' is an internal
-#   terminal dialog) has to provide the pass phrase on stdout.
-SSLPassPhraseDialog  builtin
-
-#   Inter-Process Session Cache:
-#   Configure the SSL Session Cache: First the mechanism
-#   to use and second the expiring timeout (in seconds).
-SSLSessionCache        "shmcb:${INSTALL_DIR}/logs/ssl_scache(512000)"
-SSLSessionCacheTimeout  300
-
-##
-## SSL Virtual Host Context
-##
-
 <VirtualHost *:443>
 	ServerName localhost
-  DocumentRoot "c:/wamp/www"
-  ServerAdmin {your email address}
+    DocumentRoot "${INSTALL_DIR}/www"
+    ServerAdmin {your email address}
 	ErrorLog "${INSTALL_DIR}/logs/error.log"
 	TransferLog "${INSTALL_DIR}/logs/access.log"
 	SSLEngine on
@@ -132,11 +98,8 @@ SSLSessionCacheTimeout  300
 	SSLCertificateFile      "${SRVROOT}/conf/key/yourserver.2022.crt"
 	SSLCertificateKeyFile   "${SRVROOT}/conf/key/yourserver.2022.key"
 #	SSLCACertificateFile    "${SRVROOT}/conf/Certs/Cacerts/Ca.crt"
-#
-	SSLVerifyClient none
-	SSLVerifyDepth  10
 
-	<Directory "c:/wamp/www">
+	<Directory "${INSTALL_DIR}/www">
 		Options -Indexes +Includes +FollowSymLinks -MultiViews
 		AllowOverride all
 		Require all granted
@@ -145,7 +108,5 @@ SSLSessionCacheTimeout  300
 		SSLOptions +StdEnvVars
 	</FilesMatch>
 
-	BrowserMatch "MSIE [2-5]" nokeepalive ssl-unclean-shutdown downgrade-1.0 force-response-1.0
-	CustomLog "${INSTALL_DIR}/logs/custom.log" "%t %h %{SSL_PROTOCOL}x %{SSL_CIPHER}x \"%r\" %b"
 </VirtualHost>
 ```

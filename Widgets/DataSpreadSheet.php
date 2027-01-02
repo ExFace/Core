@@ -17,6 +17,7 @@ use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\Interfaces\Widgets\iCanEditData;
 use exface\Core\Interfaces\WidgetInterface;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
+use exface\Core\Interfaces\Log\LoggerInterface;
 
 /**
  * An Excel-like table with editable cells.
@@ -62,6 +63,12 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     private $rowNumberAttributeAlias = null;
     
     private $rowNumberColumn = null;
+
+    private bool $lazyLoadingMergesUserData = false;
+
+    private ?array $lazyRowMatchingAttributeAliases = null;
+
+    private bool $lazyMergeConfigChecked = false;
 
     private $doNotValidateDynamically = false;
 
@@ -153,6 +160,21 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
         parent::init();
         $this->setPaginate(false);
         $this->setEditable(true);
+    }
+
+    /**
+     * {@inheritDoc}
+     * 
+     * Validates the lazy merge configuration once all properties are imported, so errors surface when the
+     * page loads and not only when a facade renders the widget.
+     * 
+     * @see \exface\Core\Widgets\AbstractWidget::importUxonObject()
+     */
+    public function importUxonObject(UxonObject $uxon)
+    {
+        $result = parent::importUxonObject($uxon);
+        $this->checkLazyMergeConfig();
+        return $result;
     }
     
     /**
@@ -385,6 +407,137 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     }
 
     /**
+     * Set to `true` to keep unsaved user input while the data is refreshed from the server.
+     * 
+     * An editable spreadsheet with unsaved changes would normally lose them when its data is reloaded
+     * (e.g. after an action in a dialog). With this option, the spreadsheet remembers its rows before the
+     * reload and merges the changed cells back into the fresh data in the browser. The server does not
+     * know anything about the unsaved changes: the refreshed data is the initial data and cells with user
+     * input count as changed - so `input_rows: "changed"` of a save button still works.
+     * 
+     * Rows are matched by `lazy_row_matching_attribute_aliases`, which are required if this option is `true`.
+     * Rows, that are not part of the refreshed data anymore, are dropped and the user is informed.
+     * 
+     * ```json
+     * {
+     *   "widget_type": "DataSpreadSheet",
+     *   "object_alias": "my.App.PLANNED_EVENT",
+     *   "lazy_loading_merges_user_data": true,
+     *   "lazy_row_matching_attribute_aliases": ["REPORT", "TASK"],
+     *   "columns": [
+     *     {"attribute_alias": "REPORT", "hidden": true},
+     *     {"attribute_alias": "TASK", "hidden": true},
+     *     {"attribute_alias": "COMMENT"}
+     *   ]
+     * }
+     * 
+     * ```
+     * 
+     * @uxon-property lazy_loading_merges_user_data
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * @param bool $value
+     * @return DataSpreadSheet
+     */
+    public function setLazyLoadingMergesUserData(bool $value) : DataSpreadSheet
+    {
+        $this->lazyLoadingMergesUserData = $value;
+        $this->lazyMergeConfigChecked = false;
+        return $this;
+    }
+
+    /**
+     * Returns TRUE if unsaved user input is merged into lazy loaded data in the front-end
+     * 
+     * Facades remember the rows with unsaved changes before a refresh only if this is `true`. Containers like 
+     * dialogs may refresh even if the spreadsheet has unsaved changes in this case.
+     * 
+     * @return bool
+     */
+    public function getLazyLoadingMergesUserData() : bool
+    {
+        $this->checkLazyMergeConfig();
+        return $this->lazyLoadingMergesUserData;
+    }
+
+    /**
+     * Columns, that match rows of the refreshed data with the unsaved rows of the spreadsheet.
+     * 
+     * Required if `lazy_loading_merges_user_data` is `true`. Use attributes, that identify a row 
+     * uniquely - e.g. the keys of a composite key. They must be columns of the spreadsheet, but they may be 
+     * hidden. Use raw relation keys, not labels. A changed row without values in all of these columns cannot
+     * be matched - the user gets an error message in this case.
+     * 
+     * @uxon-property lazy_row_matching_attribute_aliases
+     * @uxon-type metamodel:attribute[]
+     * @uxon-template [""]
+     * 
+     * @param UxonObject|string[] $value
+     * @return DataSpreadSheet
+     */
+    public function setLazyRowMatchingAttributeAliases($value) : DataSpreadSheet
+    {
+        $this->lazyRowMatchingAttributeAliases = $value instanceof UxonObject ? $value->toArray() : $value;
+        $this->lazyMergeConfigChecked = false;
+        return $this;
+    }
+
+    /**
+     * Returns the columns, that match rows while merging user input into lazy loaded data.
+     * 
+     * @throws WidgetConfigurationError if `lazy_loading_merges_user_data` is `true`, but no valid 
+     * `lazy_row_matching_attribute_aliases` are configured
+     * @return DataColumn[]
+     */
+    public function getLazyRowMatchingColumns() : array
+    {
+        $this->checkLazyMergeConfig();
+        $cols = [];
+        foreach ($this->lazyRowMatchingAttributeAliases ?? [] as $alias) {
+            if (! $col = $this->getColumnByAttributeAlias($alias)) {
+                throw new WidgetConfigurationError($this, 'Invalid lazy_row_matching_attribute_aliases: "' . $alias . '" is not a column of the spreadsheet. Add it as a (hidden) column.');
+            }
+            $cols[] = $col;
+        }
+        return $cols;
+    }
+
+    /**
+     * Validates the combination of `lazy_loading_merges_user_data` and `lazy_row_matching_attribute_aliases`
+     * 
+     * Missing aliases are an error. Other inconsistent combinations have no effect, so they are only logged. 
+     * The check runs right after the widget was imported from UXON and once more after every change of 
+     * these properties - the getters call it too, so widgets configured in PHP are checked as well.
+     * 
+     * @throws WidgetConfigurationError
+     * @return void
+     */
+    protected function checkLazyMergeConfig() : void
+    {
+        if ($this->lazyMergeConfigChecked) {
+            return;
+        }
+        $hasAliases = ! empty($this->lazyRowMatchingAttributeAliases);
+        if ($this->lazyLoadingMergesUserData && ! $hasAliases) {
+            throw new WidgetConfigurationError($this, 'The property lazy_row_matching_attribute_aliases is required if lazy_loading_merges_user_data is true!');
+        }
+        $this->lazyMergeConfigChecked = true;
+        if (! $this->lazyLoadingMergesUserData && $hasAliases) {
+            $this->getWorkbench()->getLogger()->logException(
+                new WidgetConfigurationError($this, 'The property lazy_row_matching_attribute_aliases has no effect because lazy_loading_merges_user_data is not true.'),
+                LoggerInterface::NOTICE
+            );
+        }
+        if ($this->lazyLoadingMergesUserData && ! $this->getLazyLoading()) {
+            $this->getWorkbench()->getLogger()->logException(
+                new WidgetConfigurationError($this, 'The property lazy_loading_merges_user_data has no effect because lazy_loading is false.'),
+                LoggerInterface::NOTICE
+            );
+        }
+    }
+
+    /**
      * [EXPERIMENTAL] Set TRUE to disable validation at runtime. The data will only be validated when the DataGetter is called, for example, before an action is performed with the data.
      * This might help with performance when working with large spreadsheets.
      * 
@@ -560,6 +713,26 @@ class DataSpreadSheet extends Data implements iFillEntireContainer, iTakeInputAs
     {
         return ! $this->isPaged()
             && ! $this->hasRowNumberAttribute()
+            && $this->getConfiguratorWidget()->getFilterTab()->countWidgetsVisible() === 0;
+    }
+
+    /**
+     * Returns TRUE if data of the spreadsheet can safely replace all data matching its filters
+     * 
+     * Actions replacing data by filters (see `iReplaceData`) delete every row matching the filters, that
+     * is not part of the spreadsheet anymore. This is only safe if the spreadsheet always shows all of these
+     * rows: it must not be paged and the user must not be able to change filters without the data being
+     * reloaded - i.e. there must not be visible filters.
+     * 
+     * This is intentionally separate from `willLoadAllData()`: that method also requires the absence of a row
+     * number attribute, which matters for filtering and sorting the loaded data in the browser, but not for the
+     * question, whether all rows were loaded.
+     * 
+     * @return bool
+     */
+    public function isReplacingDataByFiltersSafe() : bool
+    {
+        return ! $this->isPaged()
             && $this->getConfiguratorWidget()->getFilterTab()->countWidgetsVisible() === 0;
     }
 }

@@ -677,6 +677,7 @@ class ImageGallery extends Data implements iCanEditData, iCanUseProxyFacade, iTa
      * Alias of the attribute, that contains a custom thumbnail URL
      * 
      * If not set, a thumbnail will be generated automatically via `HttpFileServerFacade`.
+     * Without a `FileBehavior`, the Slick gallery uses `image_url_attribute_alias` instead, if configured.
      * 
      * @uxon-property thumbnail_url_attribute_alias
      * @uxon-type metamodel:attribute

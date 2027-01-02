@@ -11,8 +11,10 @@ There is no separate template-row mechanism: these are ordinary in-memory joins.
   restrict the source read.
 - Map source objects into the destination object's shape with `join_data_sheet_mapper`.
   This mapper can contain its own joins.
-- Keep original values when rows match, even null, empty string, zero and false. Append right-only
+- For server joins, keep original values when rows match, even null, empty string, zero and false. Append right-only
   columns. On an unmatched right row, retain mapped values and copy right keys into left key columns.
+  Joins are not responsible for unsaved user input of editable widgets - see
+  [Unsaved user input](#unsaved-user-input-is-not-part-of-joins).
 - Keep one result row for every match. Joining does not deduplicate distinct records with the same keys.
 - Read through DataSheets so data access policies and behaviors remain applicable.
   The feature does not generate a single cross-source SQL query.
@@ -43,11 +45,19 @@ and strings compare case-sensitively. Both sheets must use the same object after
 The PHP API uses **column names**; UXON resolves **expressions** into column names:
 
 ```php
-$rules = DataSheetJoinRules::createForEnrichment()
+$rules = (new DataSheetJoinRules())
     ->addKeyPair('REPORT', 'REPORT')
     ->addKeyPair('EVENT_TYPE', 'EVENT_TYPE')
     ->addKeyPair('LOCATION', 'LOCATION')
-    ->setJoinType(DataSheetJoinRules::JOIN_RIGHT);
+    ->setJoinType(DataSheetJoinRules::JOIN_RIGHT)
+    // Rules applied by `DataJoinMapping` for `join_on_columns`: original values win, keys are compared normalized
+    ->setRequireSameObject(true)
+    ->setRequireKeyPair(true)
+    ->setFillMissingCells(true)
+    ->setOverwriteLeftValues(false)
+    ->setNormalizeKeys(true)
+    ->setCaseSensitive(true)
+    ->setMatchNullKeys(false);
 
 $result = $existingEvents->copy()->join($mappedTemplate, $rules);
 ```
@@ -65,17 +75,17 @@ receiving joined values are marked fresh; untouched columns keep their freshness
 counter does not describe the joined result; use `countRows()` for that. `ReadData` calculates
 joined totals separately before paging.
 
-| Rule | Default / existing `joinLeft()` behavior | `createForEnrichment()` |
+| Rule | Default / existing `joinLeft()` behavior | Set by `DataJoinMapping` for `join_on_columns` |
 |---|---|---|
-| Matching cells | Right values overwrite left values | Original left columns win, including nulls |
-| Key normalization | Compare raw scalar representations | Parse both sides with the left key data types |
-| String keys | Case-insensitive | Case-sensitive |
-| Null keys | Match null and empty string | Never match |
-| Object / row shape | Legacy cross-object column joins; sparse rows retained | Same object required; absent cells filled with null |
-| No keys | Combine rows by index for a left join without a relation path | Configuration error |
+| Matching cells (`setOverwriteLeftValues()`) | Right values overwrite left values | Original left columns win, including nulls |
+| Key normalization (`setNormalizeKeys()`) | Compare raw scalar representations | Parse both sides with the left key data types |
+| String keys (`setCaseSensitive()`) | Case-insensitive | Case-sensitive |
+| Null keys (`setMatchNullKeys()`) | Match null and empty string | Never match |
+| Object / row shape (`setRequireSameObject()`, `setFillMissingCells()`) | Legacy cross-object column joins; sparse rows retained | Same object required; absent cells filled with null |
+| No keys (`setRequireKeyPair()`) | Combine rows by index for a left join without a relation path | Configuration error |
 
-Customize comparison and precedence with `setOverwriteLeftValues()`, `setNormalizeKeys()`,
-`setCaseSensitive()` and `setMatchNullKeys()`. Use either constructor/setter keys or `addKeyPair()`,
+Every rule is independent and can be set separately. There is no preset: `DataJoinMapping` sets all rules of
+the right-hand column explicitly. Use either constructor/setter keys or `addKeyPair()`,
 not both. `getKeyPairs()` returns `left`/`right` column-name pairs.
 
 Relation paths and aggregate-like processing use the same engine. Column aggregators require a
@@ -238,6 +248,27 @@ including distinct existing events for one combination.
 Existing events keep their UID and concurrency values; unmatched templates have no event UID.
 An empty main read still produces eligible templates; empty sources do not manufacture templates.
 Joins do not save anything. Validate changed-row saving and dialog subsheets in the owning app.
+
+## Unsaved user input is not part of joins
+
+Joins only merge data from the data sources. They know nothing about values a user typed into an editable
+widget and did not save yet: the server does not see these values and must not decide, which of them win.
+Task placeholders (`[#~task:param_name#]`) are intentionally **not** resolved in `joins` anymore: task data (input data
+or prefill data of the current request) comes from the browser and resolving it would send data entered by users into
+the configuration of the action.
+
+An approach with task data in joins was implemented first: the `DataSpreadSheet` sent its rows to the server as
+`prefill` and a `ReadData` join with `join_data_sheet: "[#~task:prefill#]"` merged them. It was dropped before
+it was released in any version, so there is nothing to migrate. The server had to learn about user input everywhere
+(data sheets, mappers, joins, responses) and the facades needed to know the join configuration of the lazy loading
+action. Merging in the front-end is simpler: the spreadsheet remembers its rows before a refresh and puts the
+changed cells back into the fresh data.
+
+If an editable `DataSpreadSheet` must keep unsaved changes while it is refreshed (e.g. after the user added a new
+location in the same dialog and the spreadsheet needs new rows for it), set `lazy_loading_merges_user_data` and
+`lazy_row_matching_attribute_aliases` on the widget - see the
+[roadmap](../Roadmap/Lazy_refresh_with_user_data/index.md). The `ReadData` of the spreadsheet needs no special
+configuration.
 
 ## Filter-to-column broadcasting and positional mapping
 

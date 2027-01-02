@@ -310,6 +310,7 @@ class DataColumnList extends EntityList implements DataColumnListInterface
     public function removeByKey($column_name)
     {
         parent::removeByKey($column_name);
+        $this->columnsExpressionsCache = null;
         $this->getDataSheet()->removeRowsForColumn($column_name);
         
         // Make sure, the rows are reset if the last column is removed

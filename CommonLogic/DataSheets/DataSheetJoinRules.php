@@ -11,7 +11,6 @@ use exface\Core\Exceptions\InvalidArgumentException;
  * 
  * Configures key comparison, row retention, cell precedence and structural requirements.
  * Join keys can identify existing columns by name or expression; column names take precedence.
- * Use createForEnrichment() for same-object template joins that preserve original values.
  * Both DataSheet join entry points honor these rules and modify the left sheet in place.
  */
 class DataSheetJoinRules
@@ -43,7 +42,7 @@ class DataSheetJoinRules
      * @param null|array{
      *          columnName:string,
      *          aggregators:AggregatorInterface[]
-    }                                        $aggregatorsPerColumn
+     * }                                        $aggregatorsPerColumn
      * An optional list of aggregators per column that will only be applied, if the join requires an aggregateLike.
      * This occurs, when the LEFT key column is aggregated, while the RIGHT is not. Then, the joined sheet will contain
      * one column per aggregator in this array. If you didn't specify any aggregators, the key column will be aggregated
@@ -231,25 +230,6 @@ class DataSheetJoinRules
     public function getJoinType() : string
     {
         return $this->joinType;
-    }
-
-    /**
-     * Creates rules for same-object enrichment: original values win and normalized null keys never match.
-     *
-     * @param string|null $leftColumnName
-     * @param string|null $rightColumnName
-     * @return DataSheetJoinRules
-     */
-    public static function createForEnrichment(?string $leftColumnName = null, ?string $rightColumnName = null) : DataSheetJoinRules
-    {
-        $rules = new self($leftColumnName, $rightColumnName);
-        return $rules->setRequireSameObject(true)
-            ->setRequireKeyPair(true)
-            ->setFillMissingCells(true)
-            ->setOverwriteLeftValues(false)
-            ->setNormalizeKeys(true)
-            ->setCaseSensitive(true)
-            ->setMatchNullKeys(false);
     }
 
     /**

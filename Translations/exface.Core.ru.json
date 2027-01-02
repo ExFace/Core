@@ -107,6 +107,9 @@
     "ACTION.REFRESHWIDGET.NAME": "Refresh",
 	"ACTION.RESETWIDGET.NAME": "Reset",
 	
+	"ACTION.REPLACEDATA.RESULT": "%number% элемент создан, изменен или удален.|%number% элемента создано, изменено или удалено.|%number% элементов создано, изменено или удалено.",
+	"ACTION.REPLACEDATA.NAME": "Save",
+	
 	"ACTION.SAVEDATA.RESULT": "%number% элемент создан или изменен.|%number% элемента создано или изменено.|%number% элементов создано или изменено.",
 	"ACTION.SAVEDATA.NAME": "Save",
 	

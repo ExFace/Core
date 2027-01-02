@@ -7,13 +7,14 @@ use exface\Core\DataTypes\PhpFilePathDataType;
 use exface\Core\DataTypes\SortingDirectionsDataType;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\Exceptions\RuntimeException;
+use exface\Core\Facades\DocsFacade;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
+use exface\Core\Interfaces\Facades\MarkdownPrinterInterface;
 use exface\Core\Interfaces\Formulas\FormulaInterface;
-use exface\Core\Interfaces\iCanBeConvertedToUxon;
+use exface\Core\Interfaces\UxonPrototypeInterface;
 use exface\Core\Interfaces\Selectors\PrototypeSelectorInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
-use exface\Core\Uxon\QueryBuilderSchema;
 use exface\Core\Uxon\UxonSchema;
 
 /**
@@ -33,6 +34,7 @@ use exface\Core\Uxon\UxonSchema;
  * - the annotation title
  * - the resolved PHP class
  * - the resolved relative file path
+ * - links to ancestor classes implementing UxonPrototypeInterface, nearest parent first
  * - the annotation description
  * - a generated properties section based on UXON property annotations
  *
@@ -72,6 +74,8 @@ use exface\Core\Uxon\UxonSchema;
  * section is built.
  *
  * Extension points:
+ * - createPropertyDataSheet() can be overridden to select additional annotation columns or filters.
+ * - getPropertyAnnotationObjectAlias() selects the annotation source.
  * - buildMarkdownHeading() can be overridden to change heading formatting.
  * - buildMarkdownTableForProperties() can be overridden to change property rendering.
  * - buildMarkdownTableRowForProperties() can be overridden to change one property block.
@@ -85,14 +89,13 @@ use exface\Core\Uxon\UxonSchema;
  * Output:
  * - getMarkdown() returns the complete markdown document as string.
  */
-class UxonPrototypeMarkdownPrinter
+class UxonPrototypeMarkdownPrinter implements MarkdownPrinterInterface
 {
     private PrototypeSelectorInterface $selector;
     private int $headingLevel;
     private string $prototypeClass;
     private string $filepathRelative;
     private string $componentType;
-    private ?string $propertyObject = null;
     private string $alias = '';
     private string $title = '';
     private string $description = '';
@@ -107,14 +110,28 @@ class UxonPrototypeMarkdownPrinter
      */
     private $propertyDataSheet = null;
 
-    public function __construct(WorkbenchInterface $workbench, string $prototypeClassOrFilepath, int $headingLevel = 1)
+    /**
+     * Creates a printer, optionally reusing the schema that selected it.
+     *
+     * @param WorkbenchInterface $workbench
+     * @param string $prototypeClassOrFilepath
+     * @param int $headingLevel
+     * @param UxonSchema|null $schema
+     */
+    public function __construct(WorkbenchInterface $workbench, string $prototypeClassOrFilepath, int $headingLevel = 1, ?UxonSchema $schema = null)
     {
         $this->selector = new UxonPrototypeSelector($workbench, $prototypeClassOrFilepath);
         $this->headingLevel = $headingLevel;
-        $this->init();
+        $this->init($schema);
     }
 
-    public function init(): self
+    /**
+     * Resolves the prototype and reads its class and property annotations.
+     *
+     * @param UxonSchema|null $schema
+     * @return $this
+     */
+    public function init(?UxonSchema $schema = null): self
     {
         $selector = $this->selector;
 
@@ -130,20 +147,15 @@ class UxonPrototypeMarkdownPrinter
         }
 
         switch (true) {
-            case is_a($this->prototypeClass, iCanBeConvertedToUxon::class, true):
+            case is_a($this->prototypeClass, UxonPrototypeInterface::class, true):
                 $entityObject = 'exface.Core.UXON_ENTITY_ANNOTATION';
-                $schemaClass = $this->prototypeClass::getUxonSchemaClass() ?? UxonSchema::class;
-                $schema = new $schemaClass($selector->getWorkbench());
+                $schema = $schema ?? (new UxonSchema($this->getWorkbench()))->getSchemaForClass($this->prototypeClass);
                 $this->componentType = mb_ucfirst($schema::getSchemaName());
-                $this->propertyObject = $schema instanceof QueryBuilderSchema
-                    ? 'exface.Core.UXON_QUERY_BUILDER_ANNOTATION'
-                    : 'exface.Core.UXON_PROPERTY_ANNOTATION';
                 break;
 
             case is_a($this->prototypeClass, FormulaInterface::class, true):
                 $entityObject = 'exface.Core.UXON_ENTITY_ANNOTATION';
                 $schema = null;
-                $this->propertyObject = null;
                 $this->componentType = 'Formula';
                 break;
 
@@ -170,33 +182,46 @@ class UxonPrototypeMarkdownPrinter
         $this->title = $classInfo['TITLE'] ?? ($classInfo['NAME'] ?? '');
         $this->description = $classInfo['DESCRIPTION'] ?? '';
 
-        if ($this->propertyObject !== null) {
-            $this->propertyDataSheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), $this->propertyObject);
-            $this->propertyDataSheet->getColumns()->addMultiple([
-                'PROPERTY',
-                'TYPE',
-                'TEMPLATE',
-                'DEFAULT',
-                'TITLE',
-                'REQUIRED',
-                'DESCRIPTION'
-            ]);
-            $this->propertyDataSheet->getFilters()->addConditionFromString('FILE', $this->filepathRelative, ComparatorDataType::EQUALS);
-            $this->propertyDataSheet->getSorters()->addFromString('PROPERTY', SortingDirectionsDataType::ASC);
-
-            if ($schema instanceof QueryBuilderSchema) {
-                $this->propertyDataSheet->getColumns()->addFromExpression('TARGET');
-                $this->propertyDataSheet->getFilters()->addConditionFromString('TARGET', $schema->getLevel(), ComparatorDataType::EQUALS);
-            }
-
-            try {
-                $this->propertyDataSheet->dataRead();
-            } catch (\Throwable $e) {
-                // Keep existing behavior: do not fail rendering if property annotations cannot be read.
-            }
+        $this->propertyDataSheet = null;
+        if ($schema !== null) {
+            $this->propertyDataSheet = $this->createPropertyDataSheet($schema);
+            $this->propertyDataSheet->dataRead();
         }
 
         return $this;
+    }
+
+    /**
+     * Returns the metamodel object providing the property annotations.
+     *
+     * @return string
+     */
+    protected function getPropertyAnnotationObjectAlias(): string
+    {
+        return 'exface.Core.UXON_PROPERTY_ANNOTATION';
+    }
+
+    /**
+     * Prepares property annotations for this prototype without reading them yet.
+     *
+     * @param UxonSchema $schema
+     * @return DataSheetInterface
+     */
+    protected function createPropertyDataSheet(UxonSchema $schema): DataSheetInterface
+    {
+        $sheet = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), $this->getPropertyAnnotationObjectAlias());
+        $sheet->getColumns()->addMultiple([
+            'PROPERTY',
+            'TYPE',
+            'TEMPLATE',
+            'DEFAULT',
+            'TITLE',
+            'REQUIRED',
+            'DESCRIPTION'
+        ]);
+        $sheet->getFilters()->addConditionFromString('FILE', $this->filepathRelative, ComparatorDataType::EQUALS);
+        $sheet->getSorters()->addFromString('PROPERTY', SortingDirectionsDataType::ASC);
+        return $sheet;
     }
 
     /**
@@ -221,6 +246,10 @@ class UxonPrototypeMarkdownPrinter
         return ltrim($normalizedPath, '/');
     }
 
+    /**
+     * {@inheritDoc}
+     * @see MarkdownPrinterInterface::getMarkdown()
+     */
     public function getMarkdown(): string
     {
         $markdown = <<<MD
@@ -230,6 +259,7 @@ class UxonPrototypeMarkdownPrinter
 
 - PHP class: `{$this->getPrototypeClass()}`
 - File path: `{$this->getFilepathRelative()}`
+{$this->buildMarkdownParentClassLinks()}
 
 {$this->getDescription()}
 
@@ -239,6 +269,25 @@ class UxonPrototypeMarkdownPrinter
 
 MD;
         return $markdown;
+    }
+
+    /**
+     * Links schema-aware ancestor classes, starting with the nearest parent.
+     *
+     * @return string
+     */
+    protected function buildMarkdownParentClassLinks(): string
+    {
+        $links = [];
+        foreach (class_parents($this->getPrototypeClass()) as $parentClass) {
+            if (! is_a($parentClass, UxonPrototypeInterface::class, true)) {
+                continue;
+            }
+            $name = PhpClassDataType::findClassNameWithoutNamespace($parentClass);
+            $url = DocsFacade::buildUrlToDocsForUxonPrototype('\\' . $parentClass);
+            $links[] = '[' . $name . '](' . $url . ')';
+        }
+        return $links === [] ? '' : '- Based on: ' . implode(', ', $links);
     }
 
     /**
@@ -336,10 +385,9 @@ MD;
     /**
      * Returns the DataSheet with the UXON property annotations used for the generated properties section.
      *
-     * The sheet is created and read during init() for object "exface.Core.UXON_PROPERTY_ANNOTATION" or, for query
-     * builder schemas, "exface.Core.UXON_QUERY_BUILDER_ANNOTATION". It is filtered by the resolved FILE path and
-     * sorted by PROPERTY. Rows contain PROPERTY, TYPE, TEMPLATE, DEFAULT, TITLE, REQUIRED and DESCRIPTION. Query
-     * builder annotation rows additionally contain TARGET and are filtered by the schema level.
+     * The sheet is created and read during init() using getPropertyAnnotationObjectAlias().
+     * It is filtered by the resolved FILE path and sorted by PROPERTY. Rows contain
+     * PROPERTY, TYPE, TEMPLATE, DEFAULT, TITLE, REQUIRED and DESCRIPTION.
      *
      * @return DataSheetInterface|null DataSheet containing property annotation rows, or null for prototypes without properties such as formulas.
      */

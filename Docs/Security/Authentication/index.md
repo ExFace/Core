@@ -27,6 +27,10 @@ process. It can be accessed any time via `$workbench->getSecurity()->getAuthenti
 - [Single-Sign-On via SQL](SSO_via_SQL.md) - logging in with a password stored in any SQL database by another application.
 - [One-time-password (OTP) for two-factor authentication](Two-factor_authentication.md) on-top of any other credential set (e.g. username + password)
 
+## Linking users with external accounts
+
+- [Login cases and conflicts](Login_cases_and_conflicts.md) - how users are found during login, what happens in normal and edge cases and how to resolve conflicts
+
 ## Token types
 
 - Username and password tokens

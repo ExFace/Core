@@ -704,8 +704,12 @@ class ActionChain extends AbstractAction implements iCallOtherActions
         $effects = parent::getEffects();
         foreach ($this->getActions() as $action) {
             foreach ($action->getEffects() as $effect) {
+                // Effects count as duplicates only if they hit the same object AND are both direct or both
+                // derived (with relation path) - otherwise a derived effect would hide a direct one.
                 foreach ($effects as $chainEffect) {
-                    if ($chainEffect->getEffectedObject()->isExactly($effect->getEffectedObject())) {
+                    if ($chainEffect->getEffectedObject()->isExactly($effect->getEffectedObject())
+                        && ($chainEffect->getRelationPathToEffectedObject() === null) === ($effect->getRelationPathToEffectedObject() === null)
+                    ) {
                         continue 2;
                     }
                 }

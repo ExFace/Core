@@ -35,6 +35,12 @@ use exface\Core\Interfaces\Model\MetaObjectInterface;
  *          - <alias_of_role>
  *              - 14_USER_ROLE.json
  *              - 16_AUTHORIZATION_POLICY.json
+ * - Workflows/
+ *      - <alias_of_workflow_with_namespace>
+ *          - <version>
+ *              - 31_WORKFLOW.json
+ *              - 32_WORKFLOW_NODE.json
+ *              - 33_WORKFLOW_EDGE.json
  * - 00_APP.json <- Data of the app itself
  * - 01_DATATYPE.json <- entities without an object binding are stored as data sheet UXON
  * - ...
@@ -134,6 +140,12 @@ class MetaModelInstaller extends DataInstaller
         $this->addDataOfObject('exface.Core.MUTATION', 'CREATED_ON', 'MUTATION_SET__APP');
         $this->addDataOfObject('exface.Core.PERMALINK', 'CREATED_ON', 'APP', [], '[#OBJECT__ALIAS_WITH_NS#]/29_PERMALINK.json');
         $this->addDataOfObject('exface.Core.WIDGET_SETUP', 'CREATED_ON', 'APP');
+        // Workflows are saved in a subfolder per workflow and version. The file name indexes are explicit
+        // to make sure they are installed after objects and attributes - files are installed in the order
+        // of their names accross all folders!
+        $this->addDataOfObject('exface.Core.WORKFLOW', 'CREATED_ON', 'APP', [], 'Workflows/[#ALIAS_WITH_NS#]/[#VERSION#]/31_WORKFLOW.json');
+        $this->addDataOfObject('exface.Core.WORKFLOW_NODE', 'CREATED_ON', 'WORKFLOW__APP', [], 'Workflows/[#WORKFLOW__ALIAS_WITH_NS#]/[#WORKFLOW__VERSION#]/32_WORKFLOW_NODE.json');
+        $this->addDataOfObject('exface.Core.WORKFLOW_EDGE', 'CREATED_ON', 'WORKFLOW__APP', [], 'Workflows/[#WORKFLOW__ALIAS_WITH_NS#]/[#WORKFLOW__VERSION#]/33_WORKFLOW_EDGE.json');
     }
     
     /**

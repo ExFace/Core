@@ -186,6 +186,28 @@ Notes:
   - When adding a new column, remember that you can only access it in the 
     next batch. either use `GO` or `sp_executesql`.
 
+## Running and testing selected migrations
+
+To apply or revert specific migrations without a full app install/repair, run
+`axenox.PackageManager:InstallSqlMigrations` from the installation root:
+
+```sh
+vendor/bin/action axenox.PackageManager:InstallSqlMigrations <app_alias> UP "file1.sql,file2.sql"
+vendor/bin/action axenox.PackageManager:InstallSqlMigrations <app_alias> DOWN "file2.sql,file1.sql"
+```
+
+- Arguments: app alias, uppercase `UP` or `DOWN`, and a comma-separated list
+  of migration file names (with `.sql`, without paths), in execution order.
+- Only the first SQL installer of the app runs - no model import, no other
+  installers, no static SQL (views, procedures).
+- `UP` re-runs a file even if already applied. `DOWN` uses the script saved
+  in the migration log, so it works for deleted files too.
+- Use it to test new migrations: run `UP`, then `DOWN`, then `UP` again to
+  verify that DOWN reliably reverts UP. Check the output for errors.
+
+See [Running selected migrations](../../Docs/developer_docs/App_installers/SQL_Database_Installer.md#running-selected-migrations)
+for details.
+
 ## Migration logging expectations
 
 Installers log each migration execution with:

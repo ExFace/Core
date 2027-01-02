@@ -2,15 +2,18 @@
 namespace exface\Core\Uxon;
 
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\ComparatorDataType;
 use exface\Core\DataTypes\UxonSchemaDataType;
 use exface\Core\CommonLogic\QueryBuilder\AbstractQueryBuilder;
 use exface\Core\Exceptions\RuntimeException;
+use exface\Core\Facades\DocsFacade\MarkdownPrinters\QueryBuilderMarkdownPrinter;
+use exface\Core\Interfaces\Facades\MarkdownPrinterInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 
 /**
- * UXON-schema class for facade configuration.
+ * Describes object and attribute data address properties supported by query builders.
  * 
  * @see UxonSchema for general information.
  * 
@@ -34,6 +37,15 @@ class QueryBuilderSchema extends UxonSchema
     {
         parent::__construct($workbench, $parentSchema);
         $this->level = $level;
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see UxonSchema::getPrototypeDocsPrinter()
+     */
+    public function getPrototypeDocsPrinter(string $prototypeClassOrFilepath, int $headingLevel = 1) : MarkdownPrinterInterface
+    {
+        return new QueryBuilderMarkdownPrinter($this->getWorkbench(), $prototypeClassOrFilepath, $headingLevel, $this);
     }
     
     /**
@@ -85,6 +97,28 @@ class QueryBuilderSchema extends UxonSchema
         }
         
         return [];
+    }
+
+    /**
+     * @inheritdoc 
+     * @see UxonSchema::createPropertyDetailsSheet()
+     */
+    protected function createPropertyDetailsSheet(string $prototypeClass) : DataSheetInterface
+    {
+        $ds = DataSheetFactory::createFromObjectIdOrAlias($this->getWorkbench(), 'exface.Core.UXON_QUERY_BUILDER_ANNOTATION');
+        $ds->getColumns()->addMultiple([
+            'PROPERTY', 
+            'TYPE', 
+            'TEMPLATE', 
+            'DEFAULT', 
+            'TITLE', 
+            'REQUIRED',
+            'DESCRIPTION',
+            'TARGET'
+        ]);
+        $ds->getFilters()->addConditionFromString('FILE', $this->getFilenameForEntity($prototypeClass), ComparatorDataType::EQUALS);
+        $ds->getFilters()->addConditionFromString('TARGET', $this->getLevel(), ComparatorDataType::EQUALS);
+        return $ds;
     }
 
     /**

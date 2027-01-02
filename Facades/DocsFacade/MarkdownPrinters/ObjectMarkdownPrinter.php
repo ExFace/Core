@@ -94,6 +94,7 @@ class ObjectMarkdownPrinter extends AbstractMarkdownPrinter implements MarkdownI
             $queryBuilderClass = PhpClassDataType::findClassNameWithoutNamespace($queryBuilder);
             $queryBuilderLink = DocsFacade::buildUrlToDocsForUxonPrototype($queryBuilder);
             $dataSourceMarkdown = "- Data Source: **{$metaObject->getDataSource()->getName()}**, query builder: [{$queryBuilderClass}]($queryBuilderLink), connector: [{$connectorClass}]({$connectorLink})";
+            $dataSourceMarkdown .= PHP_EOL . "- Data address syntax depends on the query builder. Before writing object or attribute data addresses, follow the [{$queryBuilderClass} prototype documentation]({$queryBuilderLink}) and read its class description and data address properties.";
         } else {
             $dataSourceMarkdown = '- Data Source: **None**';
         }

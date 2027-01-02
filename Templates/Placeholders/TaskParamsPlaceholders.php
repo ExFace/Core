@@ -2,7 +2,6 @@
 namespace exface\Core\Templates\Placeholders;
 
 use exface\Core\CommonLogic\TemplateRenderer\AbstractPlaceholderResolver;
-use exface\Core\Facades\AbstractAjaxFacade\AbstractAjaxFacade;
 use exface\Core\Interfaces\Facades\FacadeInterface;
 use exface\Core\Interfaces\Tasks\TaskInterface;
 use exface\Core\CommonLogic\TemplateRenderer\Traits\SanitizedPlaceholderTrait;
@@ -39,20 +38,23 @@ class TaskParamsPlaceholders extends AbstractPlaceholderResolver
         $vals = [];
         foreach ($this->filterPlaceholders($placeholders) as $placeholder) {
             $phStripped = $this->stripPrefix($placeholder);
-            // TODO check if we can access JSON data directly without this case-when. 
-            // Detect if a parameters is a JSON string or an array? What is it acutally?
+            // The special placeholders (empty, prefill, data, input) are not task parameters, but the
+            // task itself or its data sheets, which can only be accessed via exportUxonObject().
+            // Regular parameters are read as-is: they can be scalars (e.g. CLI options) or arrays
+            // (e.g. from the UXON property `parameters`). Arrays are converted to JSON only if
+            // sanitizing as UXON is enabled - custom sanitizers receive the raw value.
             switch (true) {
                 case $phStripped === '':
                     $val = $this->task->exportUxonObject()->toJson();
                     break;
-                case $phStripped === AbstractAjaxFacade::REQUEST_PARAM_PREFILL_DATA:
+                case $phStripped === 'prefill':
                     if ($this->task->hasPrefillData()) {
                         $val = $this->task->getPrefillData()->exportUxonObject()->toJson();
                     } else {
                         $val = null;
                     }
                     break;
-                case $phStripped === AbstractAjaxFacade::REQUEST_PARAM_INPUT_DATA:
+                case $phStripped === 'data':
                 case $phStripped === 'input':
                     if ($this->task->hasInputData()) {
                         $val = $this->task->getInputData()->exportUxonObject()->toJson();
@@ -63,7 +65,7 @@ class TaskParamsPlaceholders extends AbstractPlaceholderResolver
                 default:
                     $val = $this->task->getParameter($phStripped);
             }
-            $vals[$placeholder] = $this->sanitizeValue($val);
+            $vals[$placeholder] = $val === null ? null : $this->sanitizeValue($val);
         }
         return $vals;
     }

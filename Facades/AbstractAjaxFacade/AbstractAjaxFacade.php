@@ -47,6 +47,7 @@ use exface\Core\Facades\AbstractHttpFacade\Middleware\DataUrlParamReader;
 use exface\Core\Facades\AbstractHttpFacade\Middleware\QuickSearchUrlParamReader;
 use exface\Core\Facades\AbstractHttpFacade\Middleware\PrefixedFilterUrlParamsReader;
 use exface\Core\Facades\AbstractHttpFacade\Middleware\ContextBarApi;
+use exface\Core\Facades\AbstractHttpFacade\Middleware\NodeEditorApi;
 use exface\Core\DataTypes\StringDataType;
 use exface\Core\Events\Widget\OnRemoveEvent;
 use exface\Core\Interfaces\Tasks\ResultTextContentInterface;
@@ -88,9 +89,6 @@ use Psr\Http\Message\UriInterface;
  */
 abstract class AbstractAjaxFacade extends AbstractHttpTaskFacade implements HtmlPageFacadeInterface
 {
-    const REQUEST_PARAM_INPUT_DATA = 'data';
-    const REQUEST_PARAM_PREFILL_DATA = 'prefill';
-    
     private $elements = [];
     
     /**
@@ -435,6 +433,7 @@ HTML;
         $middleware = parent::getMiddleware();
         
         $middleware[] = new ContextBarApi($this, $this->buildHeadersForAjax());
+        $middleware[] = new NodeEditorApi($this, $this->buildHeadersForAjax());
 
         $middleware[] = new TaskReader(
             $this, 

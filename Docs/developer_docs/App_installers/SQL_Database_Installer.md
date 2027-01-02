@@ -121,6 +121,32 @@ INSERT INTO ...;
 INSERT INTO ...;
 ```
 
+### Running selected migrations
+
+Run a comma-separated list of migration file names via CLI action:
+
+```console
+vendor/bin/action axenox.PackageManager:InstallSqlMigrations exface.Core UP "file1.sql,file2.sql"
+vendor/bin/action axenox.PackageManager:InstallSqlMigrations exface.Core DOWN "file2.sql,file1.sql"
+```
+
+The three positional arguments are required: app alias, uppercase `UP` or `DOWN`,
+and a non-empty, comma-separated list of file names.
+The action uses the first SQL database installer in the app's installer container
+(including nested containers). It does not run other installers or static SQL.
+Names must uniquely identify migration files and include the `.sql` extension,
+without directory paths. Files execute in the supplied order; duplicates run once.
+Unknown or ambiguous names fail before any migration executes.
+
+Explicit `UP` runs the current file even if already applied, updating its existing
+migration log entry. `DOWN` runs the script saved in the migration log, so a deleted
+file can still be reverted. The installer's disabled setting is respected.
+Normal app installation continues to select migrations automatically as before.
+
+PHP callers can use `AbstractSqlDatabaseInstaller::installFiles(array $upFiles, array $downFiles)`
+and iterate its output. All requested DOWN migrations execute before the UP migrations,
+using the same execution and failure handling as normal installation.
+
 ## <a name="schemacompare"></a>Schema compare
 
 Enable automatic DB schema compare by setting `INSTALLER.SQLDATABASEINSTALLER.

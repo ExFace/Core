@@ -2,6 +2,7 @@
 namespace exface\Core\Templates\Placeholders;
 
 use exface\Core\CommonLogic\TemplateRenderer\AbstractPlaceholderResolver;
+use exface\Core\CommonLogic\TemplateRenderer\Traits\SanitizedPlaceholderTrait;
 use exface\Core\Exceptions\TemplateRenderer\PlaceholderValueInvalidError;
 
 /**
@@ -18,6 +19,8 @@ use exface\Core\Exceptions\TemplateRenderer\PlaceholderValueInvalidError;
  */
 class SystemVariablePlaceholders extends AbstractPlaceholderResolver
 {
+    use SanitizedPlaceholderTrait;
+
     /**
      * Creates a resolver for server variables using the given placeholder prefix.
      *
@@ -40,7 +43,7 @@ class SystemVariablePlaceholders extends AbstractPlaceholderResolver
             if (! array_key_exists($key, $_SERVER)) {
                 throw new PlaceholderValueInvalidError($placeholder, 'Could not find server variable "' . $key . '". Make sure the variable is available in $_SERVER for this PHP request and is spelled correctly!');
             }
-            $result[$placeholder] = $_SERVER[$key];
+            $result[$placeholder] = $this->sanitizeValue($_SERVER[$key]);
         }
         return $result;
     }

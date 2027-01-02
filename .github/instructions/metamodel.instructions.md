@@ -1,5 +1,5 @@
 ---
-description: "Use when reading, generating, exporting, editing, installing, or repairing ExFace metamodel JSON in an app Model folder. Covers model DB synchronization, generated UIDs, aliases, and validation."
+description: "Use when reading, editing, generating, exporting, or importing the ExFace metamodel. Covers direct model tools, SQL migrations, generated UIDs, and file-based fallback workflows."
 name: "Working with the metamodel"
 ---
 
@@ -7,67 +7,92 @@ name: "Working with the metamodel"
 
 ## Mental model
 
-The metamodel has two representations. Always identify which one currently
-contains the newest changes before writing anything.
+The metamodel has two representations. Before writing, identify which one
+contains the latest changes and which one the task must update. Work in one
+representation at a time; synchronize only when the other needs the result.
 
 | Representation | Purpose | How it changes |
 |---|---|---|
-| Central model database | Combined runtime model of all installed apps | Administration UI, DataSheets, model builders, or app installation |
-| `<app>/Model/` JSON files | Version-controlled and deployable model of one app | App model export or deliberate file edits |
+| Central model database | Combined runtime model of all installed apps | Model tools, administration UI, DataSheets, model builders, or app installation |
+| `<app>/Model/` JSON files | Version-controlled and deployable model of one app | App model export or deliberate file edits as a fallback |
 
-The synchronization operations are destructive in their target direction:
+Export and import can overwrite changes in their destination:
 
 - **Export** replaces the app's `Model` folder with data from the model DB.
-- **Install/repair** replaces the app's records in the model DB with data from
+- **Model import via install/repair** replaces the app's records in the model DB with data from
   the app's `Model` folder.
 
-Never export after making uninstalled manual JSON changes: export would
-overwrite them. Never install before exporting newer UI/model-builder changes:
-install would remove them from the model DB.
+Do not export over unimported file edits or import over newer database changes.
+If both sides contain changes, reconcile them before synchronizing.
 
-The model can be read through model loader classes in
-`exface\Core\ModelLoaders\`, dedicated model tools, or DataSheets. Prefer a
-dedicated tool when one is available; otherwise inspect the app's model JSON.
+## Preferred workflow: edit the model directly
 
-## Choose the workflow
+**If the `WorkbenchMCP` server is available, use its tools for all metamodel
+reads and writes.** They come from `axenox.GenAI.ModelReadWrite` and apply
+the regular DataSheet logic: behaviors, validation, permissions and
+concurrency checks. Do not write ad-hoc PHP scripts or raw SQL against the
+model DB for changes these tools can perform.
 
-### Changes made in the administration UI or via DataSheets
+- The tools may be deferred. Before concluding a tool is missing, search for
+  it by its exact name (e.g. `WorkbenchMCP WriteModelData`). A search
+  returning other tools does not mean the tool is unavailable - search again
+  or call it directly once its schema is loaded.
+- Having a read tool does not imply write access. Follow each tool's declared
+  allowed operations, allowed objects and input schema.
+- Use scripts or other workarounds only for operations the tools do not
+  support (e.g. deletes, model generation, SQL migrations) - and say so
+  explicitly when doing it.
 
-1. Finish the changes in the model DB.
-2. Export the affected app.
-3. Review all changes under its `Model` folder.
-4. Revert only exporter collateral that is known to be unrelated. Do not
-   revert concurrent user changes.
-5. Commit the exported files.
+1. Use `FindObject` or `GetComponent` to identify the component and confirm
+   the metamodel object and attribute aliases. Use `ReadModelData` to read the
+   exact records and values stored in the model DB.
+2. Use `WriteModelData` to create or update only the intended records. For
+   updates, retain the UID and original concurrency values from the read.
+   Validate changed UXON with `ValidateUxon` when available.
+3. Read back the changed records and verify that the final aliases and
+   configuration resolve as expected.
+4. If the change must be version-controlled or packaged, export the affected
+   app once after all DB edits are complete. No import or repair is needed to
+   apply changes already in the model DB.
 
-Export from `Administration > Metamodel > Apps`, or run from the installation
-root:
+If the tools are unavailable or cannot perform the required change, prefer
+another supported direct workflow, such as the administration UI, CLI actions
+(`vendor/bin/action`) or DataSheets. For read-only
+work, fall back to the app's model JSON if dedicated read tools are unavailable.
+
+For changes made by any direct workflow, export from
+`Administration > Metamodel > Apps` or run from the installation root:
 
 ```sh
 vendor/bin/action axenox.PackageManager:ExportAppModel <app_alias>
 ```
 
-### Deliberate edits to model JSON
+Review the export diff and remove only collateral confirmed to be unrelated.
+Preserve concurrent user changes.
 
-Use this route when an agent must edit exported model files directly.
+## Fallback: edit model JSON and import only if needed
 
-1. Export the affected app first. This preserves newer model DB changes.
-2. Review the export diff before editing; exporters can rewrite unrelated
-   generated summaries, ordering, or final newlines.
-3. Edit only the required JSON records.
-4. Install the app to transfer the files into the model DB.
-5. Validate the installed model. Do not export again unless the DB was changed
-   afterward.
+Use file edits when a supported direct editing workflow is unavailable or
+the task explicitly targets the exported files.
+
+1. Make sure the files contain the latest relevant changes. Export first only
+   if newer DB changes need to be captured and the export will not overwrite
+   pending file edits. Review that export before editing.
+2. Edit only the required records, parse the changed JSON files, and review
+   the diff.
+3. If the file edits must take effect in the current installation, import
+   them with `InstallApp` (or `Administration > Metamodel > Apps > Repair`).
+   Verify the imported records. Do not export again unless a later DB change
+   needs to be captured in the files.
 
 ```sh
-vendor/bin/action axenox.PackageManager:ExportAppModel <app_alias>
 vendor/bin/action axenox.PackageManager:InstallApp <app_alias>
 ```
 
-Deployment runs the same metamodel installer automatically. In the UI,
-`Administration > Metamodel > Apps > Repair` is equivalent to `InstallApp`.
+Deployment runs the metamodel installer automatically. Local app repair is
+not needed for file-only changes or to run SQL migrations.
 
-### Generate objects or attributes from a data source
+## Generate objects or attributes from a data source
 
 Use `exface.Core:GenerateModelFromDataSource` after adding or changing tables
 or columns. The action writes to the model DB, not directly to model JSON.
@@ -77,23 +102,34 @@ When it discovers a new table, column, relation, or other physical database
 structure, it creates the corresponding model record and assigns its UID. Never
 compute, derive, invent, or hard-code a new UID programmatically or directly in
 model JSON for such an entity. This applies to objects, attributes, relations,
-and other generated records. Export the generator-assigned UID and preserve it
-through later normalization. Only copy an existing UID when intentionally
+and other generated records. Preserve generator-assigned UIDs during
+normalization and export. Only copy an existing UID when intentionally
 referring to the model record that already owns it.
 
 For a schema change, use this sequence:
 
 1. Add migrations for every SQL engine supported by the app.
-2. Run `InstallApp <app_alias>` to import the current app model and apply the
-   migration to the configured database.
+2. Run the required migration files explicitly with
+   `axenox.PackageManager:InstallSqlMigrations`. This runs the selected SQL
+   migrations without importing the model or repairing the app. Check the
+   migration output before generating model records.
 3. Run the model generator against the new table or existing object. It creates
    missing model records and their UIDs in the central model database.
-4. Export the app model so those generated records and UIDs are written to the
-   app's `Model` folder.
-5. Normalize inferred aliases, data types, relations, labels, and UXON while
-   preserving every generated UID and physical `DATA_ADDRESS`.
-6. If normalization was done in JSON, run `InstallApp <app_alias>` again and
-   validate the installed model.
+4. Normalize inferred aliases, data types, relations, labels, and UXON directly
+   in the model DB using the preferred workflow. Preserve every generated UID
+   and physical `DATA_ADDRESS`.
+5. Verify the normalized model, then export once if the records need to be
+   bundled with the app. If normalization must be done in JSON instead, export
+   the generated records first and follow the file-based fallback.
+
+Run selected migrations from the installation root, listing file names in
+execution order. Use file names with the `.sql` extension, not paths. See
+[Running selected migrations](../../Docs/developer_docs/App_installers/SQL_Database_Installer.md#running-selected-migrations)
+for installer selection and file matching rules.
+
+```sh
+vendor/bin/action axenox.PackageManager:InstallSqlMigrations <app_alias> UP "file1.sql,file2.sql"
+```
 
 For a new table:
 
@@ -110,9 +146,7 @@ vendor/bin/action exface.Core:GenerateModelFromDataSource --object=<namespaced_o
 Do not create a placeholder row with a made-up UID before running the generator;
 an existing row can make the builder treat the physical structure as already
 modeled and skip the record it should own. Normalize the generated model in the
-administration UI and export it. If direct JSON editing is necessary, export
-first, normalize the files without changing generated UIDs, and install them as
-described above.
+model DB before exporting it whenever possible.
 
 Model builders infer physical structure, not final domain semantics. Check all
 of the following before considering a generated model complete:
@@ -121,8 +155,9 @@ of the following before considering a generated model complete:
   semantic format, commonly uppercase such as `AI_NOTE` and `AI_AGENT`.
 - Keep physical table and column names in `DATA_ADDRESS`; changing an alias
   must not change its data address.
-- Rename the object directory to match the namespaced object alias, for example
-  `Model/axenox.GenAI.AI_NOTE/`.
+- Verify that the exported object directory matches the final namespaced alias,
+  for example `Model/axenox.GenAI.AI_NOTE/`. If editing JSON directly, rename
+  the object directory to match.
 - Check relation attributes. Set `RELATED_OBJ` when foreign-key relations were
   not inferred, and compare flags with equivalent relations on neighboring
   objects.
@@ -169,19 +204,16 @@ DataSheet exports.
 
 ## Validation checklist
 
-After changing model files:
-
-1. Parse every edited JSON file.
-2. Run `InstallApp <app_alias>` and confirm the expected model entity counts.
-3. Resolve generated or renamed objects by their final namespaced alias.
-4. For generated SQL objects, rerun `GenerateModelFromDataSource --object=...`;
-   it should report zero created attributes and all physical attributes as
-   existing.
-5. Confirm exported new records contain generator-assigned UIDs and that no UID
-  was introduced by application code, migration SQL, or manual calculation.
-6. Exercise the affected UI or behavior when practical.
-7. Review `git diff` and remove only unrelated exporter collateral.
-
-An installer can finish successfully while reporting a separate static SQL or
-schema warning. Report such warnings and determine whether they are related;
-do not hide them or expand the task to fix unrelated failures.
+- For DB edits or imports, read back the affected records, check the expected
+  records and values, and resolve generated or renamed objects by their final
+  namespaced alias.
+- For generated SQL objects, verify that the metamodel covers the intended
+  physical columns. When checking generation by rerunning
+  `GenerateModelFromDataSource --object=...`, expect zero newly created
+  attributes. This action writes missing records, so use it only when those
+  writes are acceptable.
+- For file edits or exports, parse changed JSON files and review the diff.
+  Confirm that generated records retain their generator-assigned UIDs and
+  physical data addresses.
+- Exercise the affected UI or behavior when practical. Report relevant
+  migration or installer warnings even if the command reports success.

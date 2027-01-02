@@ -120,6 +120,48 @@ class InputSelectButtons extends InputSelect
      */
     private ?array $optionDisabledIf = null;
 
+    private bool $refreshOnOptionSelected = false;
+
+    /**
+     * Set to `true` to save the selected value and refresh the table once the option's button succeeded.
+     * 
+     * In an editable table, selecting an option is an unsaved change of the cell. If the table is refreshed
+     * afterwards, the user is asked to confirm discarding that change. With `refresh_on_option_selected`, the 
+     * selected value is sent to the `on_option_selected` button of the option as part of the row data. 
+     * Thus, the button's action (and its `input_mappers`) can save it. Once the action succeeded, the change is 
+     * considered saved and the table is refreshed automatically without asking for confirmation. Unsaved
+     * changes of other cells still trigger the confirmation.
+     * 
+     * This option only has an effect for widgets inside a table column and only for options with an 
+     * `on_option_selected` button.
+     * 
+     * **NOTE:** the change is considered saved when the button is triggered. If the action fails, the 
+     * selected value remains visible until the table is refreshed.
+     * 
+     * @uxon-property refresh_on_option_selected
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * @param bool $trueOrFalse
+     * @return InputSelectButtons
+     */
+    public function setRefreshOnOptionSelected(bool $trueOrFalse) : InputSelectButtons
+    {
+        $this->refreshOnOptionSelected = $trueOrFalse;
+        $this->onOptionSelectedButtons = null;
+        return $this;
+    }
+
+    /**
+     * Returns TRUE if the table must be refreshed after an `on_option_selected` button succeeded.
+     * 
+     * @return bool
+     */
+    public function getRefreshOnOptionSelected() : bool
+    {
+        return $this->refreshOnOptionSelected;
+    }
+
     /**
      * Assigns a hidden button to be triggered when the given option is selected.
      * 
@@ -213,12 +255,16 @@ class InputSelectButtons extends InputSelect
         if ($this->onOptionSelectedButtons === null) {
             $this->onOptionSelectedButtons = [];
             $options = $this->getSelectableOptions();
+            $dataWidget = $this->isInTable() ? $this->getDataColumn()->getDataWidget() : null;
             foreach ($this->onOptionSelectedUxons as $optionKey => $buttonUxon) {
                 if (! array_key_exists($optionKey, $options)) {
                     throw new WidgetConfigurationError($this, 'Invalid option "' . $optionKey . '" in "on_option_selected" of widget "' . $this->getWidgetType() . '": no matching entry in "selectable_options"!');
                 }
                 $button = WidgetFactory::createFromUxonInParent($this, $buttonUxon, 'Button');
                 $button->setHidden(true);
+                if ($this->refreshOnOptionSelected && $dataWidget !== null) {
+                    $button->setRefreshWidgetIds(array_merge($button->getRefreshWidgetIds(false), [$dataWidget->getId()]));
+                }
                 $this->onOptionSelectedButtons[$optionKey] = $button;
             }
         }

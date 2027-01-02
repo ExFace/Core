@@ -724,6 +724,12 @@ class DataTable extends Data implements
      * This is useful for tables, that are used to collect items for a future common action - 
      * like a shopping cart, so to say. In particular, this feature is always used in the DataLookupDialog.
      * 
+     * Selected items remain selected when switching to another page or changing filters. However, if an action
+     * changes or deletes a selected item, so that it cannot be found in the table anymore at all, it will be
+     * deselected automatically when the table is refreshed after the action. Only filters the user cannot
+     * remove are taken into account here: hidden, disabled and readonly filters as well as filters linked
+     * to other widgets. Facades may not support this check.
+     * 
      * @uxon-property multi_select_saved_on_navigation
      * @uxon-type boolean
      * @uxon-default false

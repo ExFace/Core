@@ -98,11 +98,24 @@ class MetaObjectEffect implements MetaObjectEffectInterface
     public function getEffectedObject() : MetaObjectInterface
     {
         if ($this->effectedObject === null) {
-            $this->effectedObject = $this->effectedObjectAlias !== null
+            $object = $this->effectedObjectAlias !== null
                 ? MetaObjectFactory::createFromString($this->getWorkbench(), $this->effectedObjectAlias)
                 : $this->resolveEffectedObject();
+            // Validate only once - the result is cached below
+            $this->validateEffectedObject($object);
+            $this->effectedObject = $object;
         }
         return $this->effectedObject;
+    }
+
+    /**
+     * Hook for specialized effects to check a freshly resolved object before it is cached.
+     *
+     * @param MetaObjectInterface $object
+     * @return void
+     */
+    protected function validateEffectedObject(MetaObjectInterface $object) : void
+    {
     }
 
     /**
@@ -133,14 +146,23 @@ class MetaObjectEffect implements MetaObjectEffectInterface
     }
 
     /**
-     * Clears a previously supplied object when a specialized reference replaces it.
+     * Returns TRUE if an object selector was explicitly set via `effected_object`.
+     *
+     * @return bool
+     */
+    protected function hasEffectedObjectSelector() : bool
+    {
+        return $this->effectedObjectAlias !== null;
+    }
+
+    /**
+     * Drops the cached object so it gets resolved again, but keeps an explicit object selector.
      *
      * @return void
      */
-    protected function clearEffectedObject() : void
+    protected function resetResolvedEffectedObject() : void
     {
         $this->effectedObject = null;
-        $this->effectedObjectAlias = null;
     }
 
     /**

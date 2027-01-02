@@ -18,7 +18,8 @@ use exface\Core\Behaviors\StateMachineBehavior;
  * that can be reached from it via the `transitions` defined in the StateMachineBehavior. For new objects,
  * the default state of the behavior is used as the current one. This option has no effect if no transitions
  * are defined or if the widget is used in a filter. It is `false` by default. Transitions are always 
- * validated by the behavior when saving - regardless of this option.
+ * validated by the behavior when saving - regardless of this option. The restriction is applied by the 
+ * facade (see `getReachableStateIds()`), because the current state is only known after the prefill.
  *
  * ## Custom options for filters
  *
@@ -48,8 +49,6 @@ class StateInputSelect extends InputSelect
     private $show_state_ids = true;
     
     private $excludeInvalidOptions = false;
-    
-    private $validStateIds = null;
 
     /**
      * Set to FALSE to not show state ids in the dropdown - just the state names.
@@ -97,45 +96,45 @@ class StateInputSelect extends InputSelect
     }
     
     /**
-     * Sets the state ids reachable from the current state (NULL = do not restrict options).
+     * Returns the state ids selectable in each state (`[state id => [state ids]]`) or NULL if options are not restricted.
      * 
-     * Called by the StateMachineBehavior when the widget is prefilled.
+     * Each state can select itself and the targets of its transitions. The key `''` holds the ids
+     * for objects without a state (i.e. the default state). 
      * 
-     * @param string[]|null $stateIds
-     * @return StateInputSelect
+     * The current state is only known after the prefill, which facades may load asynchronously, so 
+     * the facades apply this restriction themselves. Options with comma-separated ids are to be kept 
+     * if any of the ids is selectable. Empty and NULL options are always kept.
+     * 
+     * @return string[][]|null
      */
-    public function setValidStateIds(?array $stateIds) : StateInputSelect
+    public function getReachableStateIds() : ?array
     {
-        $this->validStateIds = $stateIds;
-        return $this;
-    }
-    
-    /**
-     * Removes options for states not in the list of valid states.
-     * 
-     * Generic options (empty/none) are kept. Custom options with multiple comma-separated
-     * state ids are kept if at least one of the ids is valid.
-     * 
-     * @param array $options
-     * @return array
-     */
-    protected function excludeInvalidStates(array $options) : array
-    {
-        if ($this->excludeInvalidOptions !== true || $this->validStateIds === null) {
-            return $options;
+        if ($this->excludeInvalidOptions !== true || $this->getParent() instanceof Filter) {
+            return null;
         }
-        
-        $filtered = [];
-        foreach ($options as $key => $label) {
-            $keyStr = (string) $key;
-            $ids = array_map('trim', explode(',', $keyStr));
-            $isStateOption = $keyStr !== '' && $keyStr !== EXF_LOGICAL_NULL;
-            if ($isStateOption && empty(array_intersect($ids, $this->validStateIds))) {
-                continue;
+        $behavior = $this->getStateMachineBehavior();
+        if ($behavior === null || $behavior->hasTransitionRestrictions() !== true) {
+            return null;
+        }
+        $map = [];
+        foreach ($behavior->getStates() as $stateId => $state) {
+            $stateId = (string) $stateId;
+            
+            // Array keys that look like numbers are integers in PHP, so cast them back to strings
+            $reachableIds = [];
+            foreach (array_keys($state->getTransitions()) as $targetStateId) {
+                $reachableIds[] = (string) $targetStateId;
             }
-            $filtered[$key] = $label;
+            
+            // A state can always "select" itself - otherwise its own value would disappear from the options
+            if (! in_array($stateId, $reachableIds, true)) {
+                $reachableIds[] = $stateId;
+            }
+            
+            $map[$stateId] = $reachableIds;
         }
-        return $filtered;
+        $map[''] = $map[(string) $behavior->getDefaultStateId()] ?? [];
+        return $map;
     }
 
     public function getSelectableOptions() : array
@@ -159,7 +158,7 @@ class StateInputSelect extends InputSelect
         if ($this->show_state_ids) {
             $options = $this->addStateNumbers($options);
         }
-        return $this->excludeInvalidStates($options);
+        return $options;
     }
 
     protected function addStateNumbers($options)

@@ -93,6 +93,56 @@
             "APP": "0x31000000000000000000000000000000",
             "USE_IN_OBJECT_BASKET_FLAG": 0,
             "DOCS": ""
+        },
+        {
+            "_EXPORT_SUMMARY": "Object Behavior: Graph [BehaviorGraphDialog]",
+            "CREATED_ON": "2026-12-21 17:26:32",
+            "MODIFIED_ON": "2026-12-22 11:27:52",
+            "CREATED_BY_USER": "0x11eba2828d04fc0aa282025041000001",
+            "MODIFIED_BY_USER": "0x11eba2828d04fc0aa282025041000001",
+            "UID": "0x11f1a74c486f379ca74c025041000001",
+            "OBJECT": "0x11e60ad7563429b089840050568905af",
+            "ACTION_PROTOTYPE": "exface/core/Actions/ShowDialog.php",
+            "ALIAS": "BehaviorGraphDialog",
+            "NAME": "Workflow",
+            "SHORT_DESCRIPTION": "Show the configuration of the behavior as a graph - e.g. the states and transitions of a state machine",
+            "CONFIG_UXON": {
+                "alias": "exface.Core.ShowDialog",
+                "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>workflow</title><circle cx=\"5\" cy=\"4\" r=\"3\"/><path d=\"M5 2.9H16A4.35 4.35 0 0 1 16 11.6H8.5A1.1 1.1 0 0 1 8.5 9.4H16A2.15 2.15 0 0 0 16 5.1H5Z\"/><circle cx=\"20\" cy=\"18\" r=\"3\"/><rect x=\"11\" y=\"17.1\" width=\"6.5\" height=\"1.8\"/><path fill-rule=\"evenodd\" d=\"M1.5 18a5 5 0 1 0 10 0a5 5 0 1 0-10 0ZM3.5 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z\"/></svg>",
+                "icon_set": "svg",
+                "input_rows_min": 1,
+                "input_rows_max": 1,
+                "input_invalid_if": [
+                    {
+                        "error_text": "This behavior cannot be shown as a graph",
+                        "operator": "AND",
+                        "conditions": [
+                            {
+                                "expression": "=IsA(BEHAVIOR, 'exface/Core/Interfaces/Workflows/NodeGraphImplementationInterface')",
+                                "comparator": "==",
+                                "value": "0"
+                            }
+                        ]
+                    }
+                ],
+                "dialog": {
+                    "caption": "Behavior graph",
+                    "maximized": true,
+                    "widgets": [
+                        {
+                            "widget_type": "NodeEditor",
+                            "attribute_alias": "UID",
+                            "graph_prototype": "exface/core/CommonLogic/Workflows/AbstractBehaviorGraph.php",
+                            "hide_caption": true,
+                            "width": "100%",
+                            "height": "100%"
+                        }
+                    ]
+                }
+            },
+            "APP": "0x31000000000000000000000000000000",
+            "USE_IN_OBJECT_BASKET_FLAG": 0,
+            "DOCS": null
         }
     ],
     "totals_rows": [],

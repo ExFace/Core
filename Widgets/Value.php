@@ -78,6 +78,8 @@ class Value extends AbstractWidget implements iShowSingleAttribute, iHaveValue, 
     private $valueLink = null;
     
     private $calculationExpr = null;
+    
+    private $widgetLinksOverwrite = true;
 
     private $attributeRelationPathString = null;
     
@@ -787,6 +789,36 @@ class Value extends AbstractWidget implements iShowSingleAttribute, iHaveValue, 
         return $this->calculationExpr;
     }
 
+    /**
+     * 
+     * @return bool
+     */
+    public function getWidgetLinksOverwrite() : bool
+    {
+        return $this->widgetLinksOverwrite;
+    }
+    
+    /**
+     * Set FALSE to prevent widget links in `calculation` or `value` from overwriting existing values
+     * 
+     * By default, a live reference like `=some_combo!column` overwrites the widget value every time
+     * the referenced widget changes. With this option, the reference only writes if the widget is
+     * empty or still shows the value, that was placed there by the reference itself. A value
+     * entered by the user or loaded from the data source (prefill) is kept.
+     * 
+     * @uxon-property widget_links_overwrite
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * @param bool $trueOrFalse
+     * @return Value
+     */
+    public function setWidgetLinksOverwrite(bool $trueOrFalse) : Value
+    {
+        $this->widgetLinksOverwrite = $trueOrFalse;
+        return $this;
+    }
+    
     /**
      * 
      * @return MetaRelationPathInterface|null

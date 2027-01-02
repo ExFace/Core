@@ -51,7 +51,9 @@ use exface\Core\Interfaces\Widgets\iAmClosable;
  * 
  *  - Set `effected_object` to the object of the **container** that needs to reload (e.g. the dialog), not to
  *  the object of a single value widget. Do not add a `relation_path_to_effected_object` - effects with relation
- *  paths are treated as secondary and do not trigger container refreshes.
+ *  paths are treated as secondary and do not trigger container refreshes. This also applies to inherited
+ *  relations: an effect with a relation path and an `effected_object` inheriting from the end of the path is
+ *  still secondary.
  *  - A container with unsaved changes will not be refreshed by such an effect to prevent data loss. This is
  *  no problem for read-only dialogs.
  *  - The entire container reloads, not just a single widget. Every other container or data widget on the page

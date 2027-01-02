@@ -45,27 +45,34 @@ trait HtmlImageTrait
     
     /**
      * {@inheritdoc}
+     *
+     * Serialize the HTML template before inserting the runtime source so multiline
+     * hints and other HTML attributes remain valid JavaScript strings.
+     *
      * @see JsValueDecoratingInterface::buildJsValueDecorator
      */
     public function buildJsValueDecorator($value_js)
     {
+        $templateJs = $this->escapeString($this->buildHtmlImage('exfph-src'), true, false);
         if ($base = $this->getWidget()->getBaseUrl()) {
-            $value_js = "({$value_js} ? '{$base}' : '') + {$value_js}";
+            $baseJs = $this->escapeString($base, true, false);
+            $value_js = "({$value_js} ? {$baseJs} : '') + {$value_js}";
         }
         
         if ($this->getWidget()->getUseProxy()) {
+            $proxyUrlJs = $this->escapeString($this->getWidget()->buildProxyUrl('xxurixx'), true, false);
             return <<<JS
 function() {
     var url = encodeURI({$value_js});
-    var proxyUrl = "{$this->getWidget()->buildProxyUrl('xxurixx')}";
+    var proxyUrl = {$proxyUrlJs};
     proxyUrl = proxyUrl.replace("xxurixx", url);
-    return '{$this->buildHtmlImage("'+proxyUrl+'")}'
+    return {$templateJs}.replace('exfph-src', function() { return proxyUrl; });
 }()
 
 JS;
         }
         return <<<JS
-'{$this->buildHtmlImage("'+" . $value_js . "+'")}'
+{$templateJs}.replace('exfph-src', function() { return {$value_js}; })
 JS;
     }
     

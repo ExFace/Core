@@ -3,7 +3,6 @@ namespace exface\Core\CommonLogic\Model;
 
 use exface\Core\CommonLogic\Traits\ImportUxonObjectTrait;
 use exface\Core\CommonLogic\UxonObject;
-use exface\Core\DataTypes\StringDataType;
 use exface\Core\Factories\UxonSnippetFactory;
 use exface\Core\Interfaces\iCanBeConvertedToUxon;
 use exface\Core\Interfaces\WorkbenchDependantInterface;
@@ -14,6 +13,7 @@ use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\CommonLogic\Selectors\AppSelector;
 use exface\Core\Interfaces\Selectors\AppSelectorInterface;
 use exface\Core\Interfaces\Model\MessageInterface;
+use exface\Core\Templates\BracketHashStringTemplateRenderer;
 
 /**
  * Messages used in errors, warnings, etc. with additional information like hints, descriptions, etc.
@@ -48,6 +48,7 @@ class Message implements MessageInterface
     private ?string $hint = null;
     private ?string $description = null;
     private ?string $docsPath = null;
+    private ?BracketHashStringTemplateRenderer $renderer = null;
     
     private bool $modelLoaded = false;
     private UxonObject $uxon;
@@ -153,7 +154,7 @@ class Message implements MessageInterface
         if ($this->title === null) {
             $this->loadModelData();
         }
-        return $this->title ?? '';
+        return $this->renderText($this->title ?? '');
     }
 
     /**
@@ -185,7 +186,7 @@ class Message implements MessageInterface
         if ($this->hint === null) {
             $this->loadModelData();
         }
-        return $this->hint;
+        return $this->renderText($this->hint);
     }
 
     /**
@@ -216,7 +217,24 @@ class Message implements MessageInterface
         if ($this->description === null) {
             $this->loadModelData();
         }
-        return $this->description;
+        return $this->renderText($this->description);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function setTemplateRenderer(BracketHashStringTemplateRenderer $renderer) : MessageInterface
+    {
+        $this->renderer = $renderer;
+        return $this;
+    }
+
+    /**
+     * Render a text without modifying the loaded message template.
+     */
+    private function renderText(?string $text) : ?string
+    {
+        return $text === null || $this->renderer === null ? $text : $this->renderer->render($text);
     }
     
     /**

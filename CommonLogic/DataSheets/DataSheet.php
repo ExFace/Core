@@ -19,6 +19,7 @@ use exface\Core\Interfaces\Debug\DataLogBookInterface;
 use exface\Core\Interfaces\Model\ConditionGroupInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use exface\Core\Exceptions\DataSheets\DataSheetMergeError;
+use exface\Core\Interfaces\Log\LoggerInterface;
 use exface\Core\Factories\QueryBuilderFactory;
 use exface\Core\QueryBuilders\AbstractSqlBuilder;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
@@ -1388,6 +1389,8 @@ class DataSheet implements DataSheetInterface
         
         // Check if the data source already contains rows with matching UIDs
         $update_ds = null;
+        // Rows created here are counted separately to avoid counting them again as updates below
+        $createdCnt = 0;
         /* @var int[] $rowIdxsToCreate array of row indexes of $this, that are to be created instead of an update */
         $rowIdxsToCreate = [];
         if ($create_if_uid_not_found === true) {
@@ -1425,7 +1428,7 @@ class DataSheet implements DataSheetInterface
                         $create_ds->addRow($this->getRow($emptyUidIdx), false, false);
                     }
                     try {
-                        $counter += $create_ds->dataCreate(false, $transaction);
+                        $createdCnt = $create_ds->dataCreate(false, $transaction);
                         // Now update the columns of the original sheet with values from the create-sheet
                         // on all rows, that previously did not have a UID value. Doing this for all
                         // mutual columns instead of just the UID ensures, that default values and
@@ -1507,10 +1510,9 @@ class DataSheet implements DataSheetInterface
         // FIXME #update-create-separation currently $update_ds is not created, so it will always be $this
         if($update_ds === null ) {
             $update_ds = $this;
-            $rowIdxsToUpdate = array_keys($this->getRows());
-        } else {
-            $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         }
+        // Rows, that existed before and are really updated (not just created above)
+        $rowIdxsToUpdate = array_diff(array_keys($this->getRows()), $rowIdxsToCreate);
         
         // Fire OnBeforeUpdateDataEvent to allow additional checks, manipulations or custom update logic
         // Fire it after the create to be sure every row has UIDs now and are actually updates
@@ -1525,7 +1527,7 @@ class DataSheet implements DataSheetInterface
         
         // After all preparation is done, check to see if there are any rows to update left
         if ($update_ds->isEmpty()) {
-            return 0;
+            return $createdCnt;
         }
         
         // Create a query
@@ -1739,7 +1741,7 @@ class DataSheet implements DataSheetInterface
         $transaction->addDataConnection($connection);
         try {
             $result = $query->update($connection);
-            $counter += $result->getAffectedRowsCounter();
+            $updatedCnt = $result->getAffectedRowsCounter() ?? 0;
         } catch (\Throwable $e) {
             $transaction->rollback();
             $commit = false;
@@ -1770,7 +1772,7 @@ class DataSheet implements DataSheetInterface
         // Fire after events BEFORE commit - @see \exface\Core\Interfaces\DataSheets\DataSheetInterface
         // IDEA prevent commit or even roll back here if the event default is prevented?
         $update_ds->getWorkbench()->eventManager()->dispatch(
-            new OnUpdateDataEvent($update_ds, $transaction, $counter)
+            new OnUpdateDataEvent($update_ds, $transaction, $updatedCnt)
         );
         $this->getWorkbench()->eventManager()->dispatch(
             new OnSaveDataEvent($this, $transaction, OnBeforeSaveDataEvent::OPERATION_UPDATE)
@@ -1799,6 +1801,13 @@ class DataSheet implements DataSheetInterface
             }
         }
         */
+        
+        // Freshly created rows are also updated above, so they must not be counted twice: only rows
+        // that existed before can add to the update count.
+        if ($createdCnt > 0) {
+            $updatedCnt = min($updatedCnt, count($rowIdxsToUpdate));
+        }
+        $counter = $createdCnt + $updatedCnt;
         
         return $counter;
     }
@@ -3513,7 +3522,16 @@ class DataSheet implements DataSheetInterface
         // to dublicate them!
         
         // Merge columns
+        // Rows are matched by UID. If both sheets have the same UIDs in the same order (e.g. because one
+        // of them was calculated from the other one), the rows are matched by their position instead. This
+        // also allows to merge rows, that do not have a UID yet - e.g. new rows about to be created. If that
+        // is not possible and several rows have no UID, the rows may be duplicated: this is logged as a warning.
         $joinKey = $this->getMetaObject()->getUidAttributeAlias();
+        if ($this->hasSameUidsInSameOrder($other_sheet)) {
+            $joinKey = null;
+        } else {
+            $this->logMergeUidsAmbiguous($other_sheet);
+        }
         if ($overwriteValues) {
             $this->joinLeft($other_sheet, $joinKey, $joinKey);
         } else {
@@ -3530,6 +3548,52 @@ class DataSheet implements DataSheetInterface
         }
 
         return $this;
+    }
+
+    /**
+     * Returns TRUE if both sheets have UID columns with exactly the same values in the same row order
+     * 
+     * Empty UIDs are compared too, so rows without UIDs are only matched with rows at the same position.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return bool
+     */
+    protected function hasSameUidsInSameOrder(DataSheetInterface $otherSheet) : bool
+    {
+        $thisUidCol = $this->getUidColumn();
+        $otherUidCol = $otherSheet->getUidColumn();
+        if (! $thisUidCol || ! $otherUidCol || $this->countRows() !== $otherSheet->countRows()) {
+            return false;
+        }
+        $otherUids = array_values($otherUidCol->getValues(false));
+        foreach (array_values($thisUidCol->getValues(false)) as $i => $uid) {
+            if ((string) $uid !== (string) $otherUids[$i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Logs a warning if rows without UIDs cannot be matched unambiguously while merging
+     * 
+     * Joining over empty UIDs matches every empty row of one sheet with every empty row of the
+     * other sheet and multiplies the rows. These new rows may then be created multiple times when saving.
+     * The merge is still performed to keep existing logic working - the log entry helps to find the cause.
+     * 
+     * @param DataSheetInterface $otherSheet
+     * @return void
+     */
+    protected function logMergeUidsAmbiguous(DataSheetInterface $otherSheet) : void
+    {
+        $thisEmptyCnt = count($this->getUidColumn()?->findRowsByValue('') ?? []);
+        $otherEmptyCnt = count($otherSheet->getUidColumn()?->findRowsByValue('') ?? []);
+        if ($thisEmptyCnt > 0 && $otherEmptyCnt > 0 && ($thisEmptyCnt > 1 || $otherEmptyCnt > 1)) {
+            $this->getWorkbench()->getLogger()->logException(
+                new DataSheetMergeError($this, 'Merging data sheets with ' . $thisEmptyCnt . ' and ' . $otherEmptyCnt . ' rows without UID values: these rows cannot be matched unambiguously and may be duplicated!'),
+                LoggerInterface::WARNING
+            );
+        }
     }
 
     public function getMetaObjectRelationPath(MetaObjectInterface $related_object)
@@ -3808,12 +3872,17 @@ class DataSheet implements DataSheetInterface
      * {@inheritDoc}
      * @see DataSheetInterface::extractSystemColumns()
      */
-    public function extractSystemColumns() : DataSheetInterface
+    public function extractSystemColumns(bool $keepAggregated = true, bool $keepRelated = false) : DataSheetInterface
     {
         $copy = $this->copy();
         foreach ($copy->getColumns() as $col) {
-            if (! $col->isAttribute() || ! $col->getAttribute()->isSystem()) {
-                $copy->getColumns()->remove($col);
+            switch (true) {
+                case ! $col->isAttribute():
+                case ! $col->getAttribute()->isSystem():
+                case $keepAggregated === false && $col->hasAggregator():
+                case $keepRelated === false && $col->getAttribute()->isRelated():
+                    $copy->getColumns()->remove($col);
+                    break;
             }
         }
         return $copy;

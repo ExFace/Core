@@ -11,7 +11,7 @@ use exface\Core\CommonLogic\UxonObject;
  * @author Andrej Kabachnik
  *
  */
-interface iCanBeConvertedToUxon
+interface iCanBeConvertedToUxon extends UxonPrototypeInterface
 {
 
     /**
@@ -29,15 +29,4 @@ interface iCanBeConvertedToUxon
      * @return void
      */
     public function importUxonObject(UxonObject $uxon);
-    
-    /**
-     * Returns the PHP classname of the UXON schema (must implement UxonSchemaInterface!)
-     * or NULL if no special schema exists.
-     * 
-     * If the class does not need a specific UXON schema, this method should return
-     * NULL, so the caller can use a generic fallback as appropriate.
-     * 
-     * @return string|NULL
-     */
-    public static function getUxonSchemaClass() : ?string;
 }
