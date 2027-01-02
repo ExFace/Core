@@ -90,7 +90,8 @@ class FilePathDataType extends StringDataType
         $value = parent::parse($value);  
         
         if ($ext = $this->getExtension()) {
-            if (strcasecmp($ext, static::findExtension($value)) !== 0) {
+            // A path without an extension never matches the required one (findExtension() returns NULL then)
+            if (strcasecmp($ext, static::findExtension($value) ?? '') !== 0) {
                 throw new DataTypeValidationError($this, 'Invalid value "' . $value . '" for file path: extension "' . static::findExtension($value) . '" does not match required extension "' . $ext . '"!', null, null, $value);
             }
         }
@@ -163,6 +164,68 @@ class FilePathDataType extends StringDataType
         return self::isAbsolute($path) === false;
     }
     
+    /**
+     * Returns TRUE if a relative path cannot point outside the folder it is resolved against - without touching
+     * the file system.
+     *
+     * Rejected: absolute paths (`/x`, `\x`, `C:\x`, UNC), drive-relative paths (`C:x`), a leading `~` (expanded
+     * to the home folder by shells and by normalize()) and NUL bytes. Parent segments (`..`) are rejected
+     * completely by default. With `$allowParentSegments`, they are allowed as long as they never climb above the
+     * base, so `sub/../other` and `sub/..` are fine, while `..` and `sub/../../x` are not.
+     *
+     * WHY: CLI values and console working directories must stay inside the installation, but are not always
+     * existing files that makeSecure() could resolve. This keeps the string rules in one place.
+     *
+     * @param string $path
+     * @param bool $allowParentSegments
+     * @return bool
+     */
+    public static function isContainedRelative(string $path, bool $allowParentSegments = false) : bool
+    {
+        if ($path === '') {
+            return true;
+        }
+        if (static::isAbsolute($path) || strpos($path, "\0") !== false || $path[0] === '~') {
+            return false;
+        }
+        // Drive-relative paths (C:file) select another location than the base on Windows
+        if (strlen($path) > 1 && ctype_alpha($path[0]) && $path[1] === ':') {
+            return false;
+        }
+        $depth = 0;
+        foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
+            if ($segment === '..') {
+                if (! $allowParentSegments || --$depth < 0) {
+                    return false;
+                }
+            } elseif ($segment !== '' && $segment !== '.') {
+                $depth++;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns TRUE if the canonical path is the base folder itself or lies below it.
+     *
+     * Separators are compared uniformly and case-insensitively on Windows. A sibling with the same prefix
+     * (`/base-other` for `/base`) is not inside. Both paths should be canonical (e.g. from realpath()), so
+     * symlinks and `..` segments are already resolved.
+     *
+     * WHY: shared by makeSecure() and other containment checks (e.g. the working directory of web consoles),
+     * so every caller compares paths the same way.
+     *
+     * @param string $canonicalPath
+     * @param string $canonicalBase
+     * @return bool
+     */
+    public static function isInsideBase(string $canonicalPath, string $canonicalBase) : bool
+    {
+        $path = static::prepareSecurePathComparison($canonicalPath);
+        $base = rtrim(static::prepareSecurePathComparison($canonicalBase), '/');
+        return $path === $base || strpos($path, $base . '/') === 0;
+    }
+
     /**
      * Joins all paths given in the array and returns the resulting path
      *
@@ -268,7 +331,6 @@ class FilePathDataType extends StringDataType
         }
 
         $canonicalFileInfo = $pathExists ? new LocalFileInfo($canonicalPath) : null;
-        $pathForComparison = static::prepareSecurePathComparison($pathForContainment);
         $isAllowed = false;
         foreach ($allowedBasePaths as $allowedBasePath) {
             if (! is_string($allowedBasePath) || $allowedBasePath === '') {
@@ -282,8 +344,7 @@ class FilePathDataType extends StringDataType
             if ($canonicalBasePath === false) {
                 continue;
             }
-            $baseForComparison = rtrim(static::prepareSecurePathComparison($canonicalBasePath), '/') . '/';
-            if (strpos($pathForComparison, $baseForComparison) === 0) {
+            if (static::isInsideBase($pathForContainment, $canonicalBasePath)) {
                 $isAllowed = true;
                 break;
             }

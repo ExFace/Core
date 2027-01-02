@@ -201,4 +201,52 @@ class FilePathDataTypeTest extends TestCase
             }
         }
     }
+
+    /**
+     * Relative paths that must (not) stay inside their base - with and without allowed parent segments.
+     *
+     * @return array [path, expected without parent segments, expected with parent segments]
+     */
+    public static function containedRelativeProvider(): array
+    {
+        return [
+            'empty' => ['', true, true],
+            'current folder' => ['.', true, true],
+            'unix separators' => ['a/b', true, true],
+            'windows separators' => ['a\\b', true, true],
+            'parent first' => ['../x', false, false],
+            'parent inside' => ['a/../b', false, true],
+            'back to base' => ['a/..', false, true],
+            'climbs above base' => ['a/../../x', false, false],
+            'windows climbs above base' => ['a\\..\\..\\x', false, false],
+            'home folder' => ['~/x', false, false],
+            'drive relative' => ['C:x', false, false],
+            'drive absolute' => ['C:\\x', false, false],
+            'unix absolute' => ['/x', false, false],
+            'unc' => ['\\\\srv\\x', false, false],
+            'nul byte' => ["a\0b", false, false],
+        ];
+    }
+
+    /**
+     * Console working directories and CLI path values rely on this check to stay inside the installation.
+     */
+    #[DataProvider('containedRelativeProvider')]
+    public function testIsContainedRelative(string $path, bool $strict, bool $withParents): void
+    {
+        $this->assertSame($strict, FilePathDataType::isContainedRelative($path));
+        $this->assertSame($withParents, FilePathDataType::isContainedRelative($path, true));
+    }
+
+    /**
+     * The base itself and paths below it are inside; siblings sharing the prefix are not.
+     */
+    public function testIsInsideBase(): void
+    {
+        $this->assertTrue(FilePathDataType::isInsideBase('/srv/app', '/srv/app'));
+        $this->assertTrue(FilePathDataType::isInsideBase('/srv/app/vendor', '/srv/app/'));
+        $this->assertTrue(FilePathDataType::isInsideBase('C:\\srv\\app\\vendor', 'C:/srv/app'));
+        $this->assertFalse(FilePathDataType::isInsideBase('/srv/app-other', '/srv/app'));
+        $this->assertFalse(FilePathDataType::isInsideBase('/srv', '/srv/app'));
+    }
 }

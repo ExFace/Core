@@ -215,6 +215,28 @@
             "POLICY_PROTOTYPE_CLASS": "\\exface\\Core\\CommonLogic\\Security\\Authorization\\CommandLineAuthorizationPolicy",
             "DOCS": "exface/core/Docs/Security/Authorization/Authorization_points/Facade_AP.md",
             "TARGET_APP_APPLICABLE": 0
+        },
+        {
+            "_EXPORT_SUMMARY": "Privileged console commands",
+            "CREATED_ON": "2026-12-07 15:45:00",
+            "MODIFIED_ON": "2026-12-07 15:45:00",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f1d3f6e6a71a77cb7a47dd4732224f",
+            "NAME": "Privileged console commands",
+            "CLASS": "\\exface\\Core\\CommonLogic\\Security\\Authorization\\ConsoleCommandAuthorizationPoint",
+            "DESCR": "Who may use catch-all regular expressions and command chains in Console widgets",
+            "APP": "0x31000000000000000000000000000000",
+            "TARGET_USER_ROLE_APPLICABLE": 1,
+            "TARGET_PAGE_GROUP_APPLICABLE": 0,
+            "TARGET_FACADE_APPLICABLE": 0,
+            "TARGET_OBJECT_APPLICABLE": 0,
+            "TARGET_ACTION_APPLICABLE": 0,
+            "DEFAULT_EFFECT_IN_APP": "D",
+            "COMBINING_ALGORITHM_IN_APP": "deny-overrides",
+            "POLICY_PROTOTYPE_CLASS": "\\exface\\Core\\CommonLogic\\Security\\Authorization\\ConsoleCommandAuthorizationPolicy",
+            "DOCS": "exface/core/Docs/Security/Authorization/Authorization_points/Console_command_AP.md",
+            "TARGET_APP_APPLICABLE": 0
         }
     ],
     "totals_rows": [],
